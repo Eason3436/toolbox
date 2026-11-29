@@ -184,5 +184,6 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - 只改正在做的那個 App 的段落，不要動其他 App 或其他頁面。
 - 同一個 App 就改原本的內容，不要重複新增段落。
 - 不要把 API 金鑰、密碼、驗證碼寫進 Notion 或 commit 進 repo。
+- 寫進 Notion 的每一筆內容都要標明是 Claude 寫的：段落或項目後面加「（Claude Code，YYYY-MM-DD）」，傳話區的「寄件」填 Claude Code、「結果」開頭寫「Claude Code：」。
 - 這個 GitHub 帳號是哥哥的，只動這個 repo，不要碰其他 repo。
 - 刪除或無法復原的操作要先問我。
