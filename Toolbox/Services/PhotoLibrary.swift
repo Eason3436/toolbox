@@ -51,6 +51,11 @@ enum LivePhotoService {
 
         var finished: [PHAsset] = []
         for (index, asset) in assets.enumerated() {
+            // 背景時間用完或被取消：停在這張，已經做好的照收尾。
+            if Task.isCancelled {
+                summary.failures.append("中途停止，還有 \(assets.count - index) 張沒處理，可以再執行一次。")
+                break
+            }
             progress(index + 1, assets.count)
             guard asset.mediaSubtypes.contains(.photoLive) else {
                 summary.skipped += 1
@@ -89,6 +94,8 @@ enum LivePhotoService {
         let fullSize = resources.first { $0.type == .fullSizePhoto }
 
         let dir = try Workspace.newDirectory("LivePhoto")
+        // 新照片建立完（或失敗）就不需要這些副本了，不用等一天後的清理。
+        defer { try? FileManager.default.removeItem(at: dir) }
         let photoURL = dir.appendingPathComponent(photo.originalFilename)
         try await write(photo, to: photoURL)
 

@@ -24,7 +24,7 @@ enum DocumentJobs {
         case .rtf:
             try await renderer.load(html: try rtfHTML(url), baseURL: nil)
         case .office:
-            try await renderer.load(file: url, settleSeconds: 1.8)
+            try await renderer.load(file: url, settleSeconds: 1.8, allowsScripts: true)
         case .json:
             try await renderer.load(html: HTML.document(title: title, body: "<pre><code>\(HTML.escape(JSONTools.pretty(try Data(contentsOf: url))))</code></pre>"),
                                     baseURL: nil)
