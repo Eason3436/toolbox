@@ -36,7 +36,7 @@ Release 的 tag 每次建置都會被刪掉重建（同一個 tag 永遠放最�
 - PDF：轉 Markdown、合併、拆分、轉圖、加解密碼
 - 文件（MD/HTML/TXT/CSV/JSON/Office）：轉 PDF、DOCX、Markdown、繁簡轉換、修亂碼
 - **功能包**：JSON 檔把內建積木串成新功能，不用重新打包（格式見 `README.md`）
-- 捷徑／Siri（`Toolbox/Intents`）、長時間工作用 `BGContinuedProcessingTask`（系統 Live Activity）；在 LiveContainer 裡另外用 LC 通用即時動態顯示進度（`Toolbox/LiveContainer/`，`LCLiveActivityAttributes.swift` 從 `LiveContainer/overlay` 原封不動複製，改了要兩邊一起改）
+- 捷徑／Siri（`Toolbox/Intents`）、長時間工作用 `BGContinuedProcessingTask`（系統 Live Activity）；在 LiveContainer 裡另外用 LC 通用即時動態顯示進度（`Toolbox/LiveContainer/`，`LCLiveActivityAttributes.swift` 從 `LiveContainer/overlay` 原封不動複製，Recap 的 `Services/` 也有一份，改了三份一起改，`livecontainer.yml` 會比對）
 - 結構：`Engine/`（積木註冊、功能包）、`Operations/`（各類處理）、`Views/`、`Services/`
 - iOS 26 起；Bundle ID `com.eason3436.toolbox`；Swift 5
 
@@ -57,6 +57,7 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - 介面（1.1.0，2026-12-02 依畫布 https://claude.ai/artifact/9hezYnrx1bSj9hbKZUcAvZ 的合併版）：今天頁＝深色錄音卡＋一天色帶（`DayRibbon`）＋Recap＋待辦／下一節課＋追問，時間軸是一張張卡片（`MomentCard`，待辦直接加提醒事項／行事曆，課堂也在時間軸）；上課畫面「閱讀／字幕」兩種模式（`LectureLiveView`，預設在設定 → 外觀）；即時字幕時螢幕不熄（`isIdleTimerDisabled`），15 秒沒碰進專注畫面（藏導覽列／分頁列／控制列，只留字幕＋摘要鍵，`Theme.oled` 純黑）；課堂的最近 N 分鐘重點會整理「老師提問」（`LectureQA`，英文問題附英文答）；紀錄頁最上面熱度月曆（`ActivityCalendar`）。元件在 `Views/DayViews.swift`
 - 配色：`Views/Theme.swift`（`AppPalette` 9 組、淺色／深色各一套，跟 EnRecall 同一批色票；`ThemeStore` 存 UserDefaults；畫面用 `Theme.bg/card/accent/hero/lecture/rec…`，顏色只寫在這個檔案）。List／Form 用 `.themedList()`＋各 Section `.listRowBackground(Theme.card)`
 - iOS 27、**Swift 5 語言模式**（刻意選的，避免音訊 tap callback 的 Swift 6 isolation crash）
+- 1.5.1：裝在 LiveContainer 裡時，錄音的即時動態改用 LC 的通用格式（`Services/LiveActivityManager.swift`＋`Services/LCLiveActivityAttributes.swift` 副本），沒有暫停／停止按鈕，點了打開 Recap
 - HealthMi 曾經內嵌在 Recap，已移除（免費帳號拿不到 HealthKit 權限），除非使用者要求不要加回去
 
 ### Ledger 記帳（`Ledger/`）
