@@ -11,6 +11,9 @@ struct ChangelogView: View {
     }
 
     static let entries: [Entry] = [
+        Entry(version: "0.25.1", date: day(2, month: 12), notes: [
+            "助理的＋選「從照片選」會打開照片了（以前只能掃描文件）",
+        ]),
         Entry(version: "0.25.0", date: day(23), notes: [
             "設定新增「儲存空間」：一條長條看 App 本體、單字與進度、PDF 講義、快取各佔多少",
             "快取可以一鍵清除，單字和進度不受影響",

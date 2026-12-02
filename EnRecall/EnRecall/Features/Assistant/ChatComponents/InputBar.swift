@@ -12,6 +12,7 @@ struct InputBar: View {
     let send: () -> Void
 
     @State private var photoItems: [PhotosPickerItem] = []
+    @State private var isPickingPhotos = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var canSend: Bool {
@@ -39,11 +40,8 @@ struct InputBar: View {
                     if DocumentScanner.isAvailable {
                         Button("掃描文件", systemImage: "doc.viewfinder") { isScanning = true }
                     }
-                    PhotosPicker(selection: $photoItems,
-                                 maxSelectionCount: max(AssistantConfig.maxImages - images.count, 1),
-                                 matching: .images) {
-                        Label("從照片選", systemImage: "photo.on.rectangle")
-                    }
+                    // PhotosPicker 放在 Menu 裡，選單收起來時選擇器會跟著被關掉（點了沒反應），所以用按鈕＋.photosPicker
+                    Button("從照片選", systemImage: "photo.on.rectangle") { isPickingPhotos = true }
                 } label: {
                     Image(systemName: "plus")
                         .font(.title3.weight(.medium))
@@ -88,6 +86,9 @@ struct InputBar: View {
             }
             .ignoresSafeArea()
         }
+        .photosPicker(isPresented: $isPickingPhotos, selection: $photoItems,
+                      maxSelectionCount: max(AssistantConfig.maxImages - images.count, 1),
+                      matching: .images)
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
             Task {
