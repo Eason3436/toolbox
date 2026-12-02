@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(RecapStore.self) private var store
     @Environment(ProcessingQueue.self) private var queue
+    @Environment(ThemeStore.self) private var theme
 
     private var aiModelLabel: String {
         switch settings.aiProvider {
@@ -40,6 +41,7 @@ struct SettingsView: View {
                         Label(ModelReadiness.current.message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                     }
                 }
+                .listRowBackground(Theme.card)
 
                 Section("錄音與辨識") {
                     NavigationLink {
@@ -58,6 +60,21 @@ struct SettingsView: View {
                         SettingsRow(title: "課表", detail: settings.timetable.isEmpty ? "未設定" : "\(settings.timetable.count) 節", symbol: "calendar.badge.clock", tint: .green)
                     }
                 }
+                .listRowBackground(Theme.card)
+
+                Section("外觀") {
+                    NavigationLink {
+                        AppearanceSettingsView()
+                    } label: {
+                        SettingsRow(title: "配色與模式", detail: "\(theme.palette.title)・\(theme.appearance.title)", symbol: "paintpalette", tint: .pink)
+                    }
+                    NavigationLink {
+                        AppearanceSettingsView()
+                    } label: {
+                        SettingsRow(title: "上課時預設顯示", detail: theme.lectureMode.title, symbol: "captions.bubble", tint: .orange)
+                    }
+                }
+                .listRowBackground(Theme.card)
 
                 Section("資料") {
                     NavigationLink {
@@ -72,6 +89,7 @@ struct SettingsView: View {
                     }
                     .disabled(queue.isRunning)
                 }
+                .listRowBackground(Theme.card)
 
                 Section {
                     NavigationLink {
@@ -85,7 +103,9 @@ struct SettingsView: View {
                         Text("Recap \(Changelog.appVersion)")
                     }
                 }
+                .listRowBackground(Theme.card)
             }
+            .themedList()
             .navigationTitle("設定")
         }
     }

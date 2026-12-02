@@ -40,7 +40,7 @@ struct Card<Content: View>: View {
         VStack(alignment: .leading, spacing: 12) { content }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.background.secondary, in: .rect(cornerRadius: 22))
+            .background(Theme.card, in: .rect(cornerRadius: 24))
     }
 }
 

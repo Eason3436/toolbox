@@ -65,6 +65,7 @@ struct AskView: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 6)
         }
+        .background(Theme.bg)
         .navigationTitle("追問")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -113,19 +114,25 @@ private struct TurnView: View {
             HStack {
                 Spacer(minLength: 40)
                 Text(turn.question)
+                    .foregroundStyle(Theme.onAccent)
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(Color.accentColor.opacity(0.18), in: .rect(cornerRadius: 18))
+                    .background(Theme.accent, in: UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6, topTrailingRadius: 20))
             }
             if let answer = turn.answer {
-                Text(answer).textSelection(.enabled)
-                if !turn.sources.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("出處").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        ForEach(turn.sources) { source in
-                            SourceRow(passage: source)
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(answer).textSelection(.enabled)
+                    if !turn.sources.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("出處").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            ForEach(turn.sources) { source in
+                                SourceRow(passage: source)
+                            }
                         }
                     }
                 }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.card, in: .rect(cornerRadius: 22))
             } else if let error = turn.error {
                 Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             }
@@ -156,6 +163,6 @@ private struct SourceRow: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.tertiary, in: .rect(cornerRadius: 12))
+        .background(Theme.bg, in: .rect(cornerRadius: 14))
     }
 }

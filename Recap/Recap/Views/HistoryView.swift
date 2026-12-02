@@ -31,6 +31,7 @@ struct HistoryView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 8)
             }
+            .themedList()
             .navigationTitle("紀錄")
             .searchable(text: $query, prompt: category == .days ? "搜尋日期或內容" : "搜尋課名或科目")
             .toolbar {
@@ -74,10 +75,15 @@ struct HistoryView: View {
             ContentUnavailableView("還沒有紀錄", systemImage: "calendar", description: Text("開始錄音後，每天的 Recap 會出現在這裡。"))
                 .listRowBackground(Color.clear)
         }
+        if trimmed.isEmpty, !store.dayKeys.isEmpty {
+            ActivityCalendar()
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
+        }
         ForEach(filteredDays, id: \.self) { key in
             let record = store.day(key)
             NavigationLink(value: DayRoute(dayKey: key)) {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     Text(record.date.formatted(.dateTime.month().day().weekday(.wide)))
                         .font(.subheadline).foregroundStyle(.secondary)
                     Text(record.recap?.title ?? (record.spokenSegments.isEmpty ? "沒有全天錄音" : "尚未整理")).font(.headline)
@@ -88,9 +94,13 @@ struct HistoryView: View {
                         }
                     }
                     .font(.caption).foregroundStyle(.secondary)
+                    if !record.spokenSegments.isEmpty || !record.lectures.isEmpty {
+                        DayRibbon(record: record, height: 6)
+                    }
                 }
                 .padding(.vertical, 4)
             }
+            .listRowBackground(Theme.card)
             .swipeActions {
                 Button("刪除", role: .destructive) { store.deleteDay(key) }
             }
@@ -117,6 +127,7 @@ struct HistoryView: View {
                     NavigationLink(value: LectureRoute(id: lecture.id)) {
                         HistoryLectureRow(lecture: lecture)
                     }
+                    .listRowBackground(Theme.card)
                     .appEntityIdentifier(EntityIdentifier(for: LectureEntity.self, identifier: lecture.id))
                     .swipeActions {
                         Button("刪除", role: .destructive) { store.deleteLecture(lecture) }
@@ -139,7 +150,7 @@ private struct HistoryLectureRow: View {
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.white)
                 .frame(width: 34, height: 34)
-                .background(Color.accentColor.gradient, in: .rect(cornerRadius: 9))
+                .background(Theme.accent.gradient, in: .rect(cornerRadius: 9))
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.body.weight(.medium)).lineLimit(2)
                 HStack(spacing: 4) {
@@ -185,6 +196,7 @@ struct DayDetailView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
         }
+        .background(Theme.bg)
         .navigationTitle(store.day(dayKey).date.formatted(.dateTime.month().day().weekday()))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

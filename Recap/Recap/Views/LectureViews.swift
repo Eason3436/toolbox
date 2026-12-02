@@ -87,6 +87,7 @@ struct LectureStartView: View {
             } footer: {
                 Text(isForeign ? "上課時即時顯示字幕和翻譯。" : "中文課只錄音，下課後才轉文字並由 \(AIConfig.engineName) 整理，比較省電。")
             }
+            .listRowBackground(Theme.card)
             Section {
                 Button { importing = true } label: {
                     Label("匯入錄音檔整理", systemImage: "waveform.badge.plus")
@@ -105,7 +106,9 @@ struct LectureStartView: View {
             } footer: {
                 Text("語音備忘錄或其他錄音也能匯進來整理。過去的課在「紀錄 → 課堂」。")
             }
+            .listRowBackground(Theme.card)
         }
+        .themedList()
         .navigationTitle("課堂模式")
         .sheet(isPresented: $importing) {
             ImportAudioView { id in router.lecturePath.append(LectureRoute(id: id)) }
@@ -167,7 +170,7 @@ struct LectureStartView: View {
             .disabled(starting)
         }
         .padding(16)
-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        .background(Theme.card, in: .rect(cornerRadius: 24))
     }
 
     @ViewBuilder
@@ -188,6 +191,7 @@ struct LectureStartView: View {
                     .opacity(isPast(entry) ? 0.45 : 1)
                 }
             }
+            .listRowBackground(Theme.card)
         }
     }
 
@@ -262,128 +266,264 @@ struct LectureStartView: View {
     }
 }
 
-/// 上課中：即時字幕＋翻譯。
+/// 上課中：「閱讀」中文翻譯為主、可往回看；「字幕」深色底大字，只顯示最新幾句。上方切換，預設在設定 → 外觀。
 struct LectureLiveView: View {
     let session: LectureSession
     @Environment(RecordingController.self) private var recorder
     @Environment(Router.self) private var router
     @Environment(QuickRecap.self) private var quick
     @Environment(AppSettings.self) private var settings
+    @Environment(ThemeStore.self) private var theme
+    @Environment(\.colorScheme) private var colorScheme
     @State private var follow = true
+    @State private var chosenMode: LectureDisplayMode?
 
     private var noTranslation: Bool { session.translatorName == "不需翻譯" }
+    private var showSource: Bool { settings.lectureShowSource || noTranslation }
+    private var mode: LectureDisplayMode { chosenMode ?? theme.lectureMode }
+    private var isCaptions: Bool { mode == .captions && session.isLive }
 
     var body: some View {
         @Bindable var settings = settings
-        ScrollViewReader { proxy in
+        Group {
+            if !session.isLive {
+                recordOnly
+            } else if mode == .captions {
+                captions
+            } else {
+                reading
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom) { controls }
+        .background(Theme.bg)
+        .environment(\.colorScheme, isCaptions ? .dark : colorScheme)
+        .toolbarColorScheme(isCaptions ? .dark : nil, for: .navigationBar)
+        .animation(.smooth, value: mode)
+        .sensoryFeedback(.selection, trigger: mode)
+        .navigationTitle(session.lecture.displayTitle)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if session.isLive {
+                ToolbarItem(placement: .principal) {
+                    Picker("顯示方式", selection: Binding { mode } set: { chosenMode = $0 }) {
+                        ForEach(LectureDisplayMode.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Toggle("顯示原文", isOn: $settings.lectureShowSource)
+                    Toggle("自動捲到最新", isOn: $follow)
+                } label: {
+                    Image(systemName: "textformat")
+                }
+                .accessibilityLabel("文字設定")
+            }
+        }
+    }
+
+    // MARK: 閱讀
+
+    private var reading: some View {
+        let lines = session.lecture.lines
+        let currentID = session.volatileText.isEmpty ? lines.last?.id : nil
+        return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    ForEach(session.lecture.lines) { line in
-                        LineView(line: line, showSource: settings.lectureShowSource || noTranslation, sourceIsMain: noTranslation)
+                LazyVStack(alignment: .leading, spacing: 18) {
+                    ForEach(lines) { line in
+                        ReadingLine(line: line, showSource: showSource, sourceIsMain: noTranslation, current: line.id == currentID)
                             .id(line.id)
                     }
                     if !session.volatileText.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            if settings.lectureShowSource || noTranslation {
-                                Text(session.volatileText).font(noTranslation ? .title3 : .subheadline).foregroundStyle(.tertiary)
-                            }
-                            if !session.volatileTranslation.isEmpty {
-                                Text(session.volatileTranslation).font(.title3).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 6) {
+                            if noTranslation {
+                                Text(session.volatileText).font(ReadingLine.currentFont)
+                            } else {
+                                if !session.volatileTranslation.isEmpty {
+                                    Text(session.volatileTranslation).font(ReadingLine.currentFont)
+                                }
+                                if showSource || session.volatileTranslation.isEmpty {
+                                    Text(session.volatileText).font(.subheadline).foregroundStyle(.secondary)
+                                }
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    if !session.isLive {
-                        ContentUnavailableView {
-                            Label(session.lecture.subject.map { $0 == .general ? "錄音中" : "\($0.title)課錄音中" } ?? "錄音中", systemImage: "waveform")
-                        } description: {
-                            Text("中文課只錄音，比較省電。下課後會轉成文字，並整理上課重點、摘要和老師提醒的事項。")
-                        }
-                    } else if session.lecture.lines.isEmpty && session.volatileText.isEmpty {
+                    if lines.isEmpty && session.volatileText.isEmpty {
                         ContentUnavailableView("正在聽…", systemImage: "ear", description: Text("老師開始說話後，原文和翻譯會出現在這裡。第一次使用某個語言時要先下載語音模型。"))
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
-                .padding(16)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
             }
             .scrollEdgeEffectStyle(.soft, for: .all)
-            .onChange(of: session.lecture.lines.count) {
+            .onChange(of: lines.count) {
                 if follow { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
             }
             .onChange(of: session.volatileText) {
                 if follow { proxy.scrollTo("bottom", anchor: .bottom) }
             }
+            .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
         }
-        .safeAreaInset(edge: .bottom) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Image(systemName: recorder.state == .interrupted ? "pause.circle.fill" : "record.circle")
-                            .foregroundStyle(recorder.state == .interrupted ? .orange : .red)
-                        if let started = recorder.startedAt {
-                            Text(started, style: .timer).font(.headline.monospacedDigit())
-                        }
-                    }
-                    Text(session.translatorName).font(.caption2).foregroundStyle(.secondary)
-                }
-                LevelMeter(level: recorder.level).frame(width: 60)
-                Spacer()
-                if recorder.state == .interrupted || recorder.state == .paused {
-                    Button("繼續") { Task { await recorder.resume() } }.buttonStyle(.glassProminent)
-                } else {
-                    Button { recorder.pause() } label: { Image(systemName: "pause.fill").padding(.vertical, 4) }
-                        .buttonStyle(.glass)
-                }
-                Button(role: .destructive) {
-                    Task { await recorder.stop() }
-                } label: {
-                    Label("下課", systemImage: "stop.fill").padding(.vertical, 4)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(.red)
+    }
+
+    // MARK: 字幕
+
+    private var captions: some View {
+        let hasVolatile = !session.volatileText.isEmpty
+        let recent = Array(session.lecture.lines.suffix(hasVolatile ? 2 : 3))
+        return VStack(alignment: .leading, spacing: 22) {
+            Spacer(minLength: 0)
+            ForEach(Array(recent.enumerated()), id: \.element.id) { index, line in
+                let fromEnd = recent.count - 1 - index
+                CaptionLine(source: line.source, translation: line.translation,
+                            showSource: showSource, sourceIsMain: noTranslation,
+                            emphasis: hasVolatile ? max(0, 1 - fromEnd) : 2 - min(2, fromEnd))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .glassEffect(.regular, in: .rect(cornerRadius: 24))
-            .padding(.horizontal, 12)
+            if hasVolatile {
+                CaptionLine(source: session.volatileText, translation: session.volatileTranslation,
+                            showSource: showSource, sourceIsMain: noTranslation, emphasis: 2)
+            }
+            if recent.isEmpty && !hasVolatile {
+                Text("正在聽…").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
+            }
         }
-        .navigationTitle("上課中")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+        .padding(.horizontal, 24)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        .animation(.smooth, value: session.lecture.lines.count)
+    }
+
+    // MARK: 只錄音（中文課）
+
+    private var recordOnly: some View {
+        ContentUnavailableView {
+            Label(session.lecture.subject.map { $0 == .general ? "錄音中" : "\($0.title)課錄音中" } ?? "錄音中", systemImage: "waveform")
+        } description: {
+            Text("中文課只錄音，比較省電。下課後會轉成文字，並整理上課重點、摘要和老師提醒的事項。")
+        }
+    }
+
+    // MARK: 下方控制列
+
+    private var isHeld: Bool { recorder.state == .interrupted || recorder.state == .paused }
+
+    private var controls: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Image(systemName: isHeld ? "pause.circle.fill" : "record.circle")
+                        .foregroundStyle(isHeld ? Color.orange : Theme.rec)
+                        .symbolEffect(.pulse, isActive: recorder.state == .recording)
+                    if let started = recorder.startedAt {
+                        Text(started, style: .timer).font(.headline.monospacedDigit())
+                    }
+                }
+                Text(session.translatorName).font(.caption2).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
             Button {
+                Haptics.tap()
                 router.showQuickRecap = true
                 Task { await quick.run(minutes: 15) }
             } label: {
-                Label("最近 15 分鐘重點", systemImage: "sparkles")
+                Image(systemName: "sparkles").padding(.vertical, 4)
             }
-            Menu {
-                Toggle("顯示原文", isOn: $settings.lectureShowSource)
-                Toggle("自動捲到最新", isOn: $follow)
+            .buttonStyle(.glass)
+            .accessibilityLabel("最近 15 分鐘重點")
+            if isHeld {
+                Button { Task { await recorder.resume() } } label: { Image(systemName: "play.fill").padding(.vertical, 4) }
+                    .buttonStyle(.glass)
+                    .accessibilityLabel("繼續")
+            } else {
+                Button { recorder.pause() } label: { Image(systemName: "pause.fill").padding(.vertical, 4) }
+                    .buttonStyle(.glass)
+                    .accessibilityLabel("暫停")
+            }
+            Button(role: .destructive) {
+                Task { await recorder.stop() }
             } label: {
-                Image(systemName: "textformat")
+                Text("下課").fontWeight(.semibold).padding(.vertical, 4)
             }
+            .buttonStyle(.glassProminent)
+            .tint(Theme.rec)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        .padding(.horizontal, 12)
     }
 }
 
-private struct LineView: View {
+/// 閱讀模式的一句：翻譯用襯線字，最新一句加大加粗，原文小字放下面。
+private struct ReadingLine: View {
     let line: LiveLine
     let showSource: Bool
-    var sourceIsMain = false
+    let sourceIsMain: Bool
+    let current: Bool
+
+    static let currentFont = Font.system(.title2, design: .serif).weight(.bold)
+    static let pastFont = Font.system(.title3, design: .serif).weight(.medium)
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if showSource {
-                Text(line.source).font(sourceIsMain ? .title3 : .subheadline).foregroundStyle(sourceIsMain ? .primary : .secondary)
-            }
+        VStack(alignment: .leading, spacing: 6) {
             if sourceIsMain {
-                EmptyView()
-            } else if let t = line.translation {
-                if !t.isEmpty { Text(t).font(.title3) }
+                Text(line.source)
+                    .font(current ? Self.currentFont : Self.pastFont)
+                    .foregroundStyle(current ? .primary : .secondary)
             } else {
-                Text("翻譯中…").font(.footnote).foregroundStyle(.tertiary)
+                if let t = line.translation {
+                    if !t.isEmpty {
+                        Text(t)
+                            .font(current ? Self.currentFont : Self.pastFont)
+                            .foregroundStyle(current ? .primary : .secondary)
+                    }
+                } else {
+                    Text("翻譯中…").font(.footnote).foregroundStyle(.tertiary)
+                }
+                if showSource {
+                    Text(line.source).font(.subheadline).foregroundStyle(.secondary)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .textSelection(.enabled)
+    }
+}
+
+/// 字幕模式的一句。emphasis：0 最舊（最淡）、1、2 最新（最大）。
+private struct CaptionLine: View {
+    let source: String
+    let translation: String?
+    let showSource: Bool
+    let sourceIsMain: Bool
+    let emphasis: Int
+
+    private var opacity: Double { [0.35, 0.6, 1][min(max(emphasis, 0), 2)] }
+    private var mainFont: Font { emphasis == 2 ? .title.weight(.semibold) : .title3 }
+    private var subFont: Font { emphasis == 2 ? .title3.weight(.medium) : .body }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if sourceIsMain {
+                Text(source).font(mainFont)
+            } else if showSource {
+                Text(source).font(mainFont)
+                if let translation, !translation.isEmpty {
+                    Text(translation).font(subFont).foregroundStyle(.secondary)
+                }
+            } else if let translation, !translation.isEmpty {
+                Text(translation).font(mainFont)
+            } else {
+                Text(source).font(subFont).foregroundStyle(.secondary)
+            }
+        }
+        .opacity(opacity)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
