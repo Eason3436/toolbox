@@ -7,7 +7,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.26.1"
+    MARKETING_VERSION: "0.27.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
 packages:
@@ -38,8 +38,9 @@ targets:
     info:
       path: EnRecall/Info.plist
       properties:
-        CFBundleDisplayName: EnRecall
-        CFBundleName: EnRecall
+        # 主畫面顯示 Lexi（0.27.0）；Bundle ID、資料檔名（EnRecall.store）維持不變
+        CFBundleDisplayName: Lexi
+        CFBundleName: Lexi
         CFBundleDevelopmentRegion: zh-Hant
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
