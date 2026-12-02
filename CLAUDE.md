@@ -153,3 +153,39 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - 方向用 leading／trailing，不要用 left／right；有方向性的圖示（返回、播放進度、箭頭）要能在 RTL 語系鏡像。數字、金額、日期與時間軸用 `formatted()`／`FormatStyle` 依語系處理，不要手動拼字串
 - 觸覺回饋用系統的 `sensoryFeedback`／`UIFeedbackGenerator`（success、warning、error、selection、impact），要跟視覺事件同步，不要過度使用
 - Bundle ID 前綴 `com.eason3436.`
+
+## Notion 共同記憶（AI記憶庫）
+
+這個 repo 裡有我所有的 iOS App：工具箱（Toolbox）、EnRecall iOS 版、Driveplay、照片清理 App、Recap。
+我會在不同 AI（Claude App、Claude Code、Muse、ChatGPT）之間切換，大家透過 Notion 的「AI記憶庫」共享進度。
+
+相關頁面：
+- AI記憶庫（目錄與規則）：https://app.notion.com/p/42705847cad0807388f3e9cd6b9fdb25
+- iOS App 開發：https://app.notion.com/p/42705847cad0811782c3ecea368c5018
+- AI 傳話區：https://app.notion.com/p/42705847cad0819cb5f9e30bba151df4
+
+### 開始工作前
+1. 判斷這次要改的是哪個 App。
+2. 讀「iOS App 開發」頁中該 App 的段落，尤其是「目前進度」，確認有沒有在別的 AI 做過的規劃或決定，不要問我已經寫在上面的事。
+3. 看「AI 傳話區」有沒有「收件」是 Claude Code、「狀態」是「待處理」的請求；有的話先改成「進行中」再處理，做完把結果寫進「結果」並改成「完成」，做不到就寫原因並改成「失敗」。
+
+### 工作中
+- 每完成一個功能、修好一個 bug、或做出設計決定時，更新該 App 的「目前進度」。
+- 該 App 還沒有「目前進度」區塊的話，在它的段落最後新增，格式如下：
+  ### 目前進度
+  - 狀態：開發中／規劃中／暫停
+  - 正在做：
+  - 下一步：
+  - 最後更新：YYYY-MM-DD HH:mm（Claude Code）
+- 需要上網設定、Supabase、建立 API 等工作，到「AI 傳話區」新增一筆請求：寄件填 Claude Code、收件填 Muse、相關專案填 iOS App 開發，內容寫清楚到不用再問。
+
+### 結束工作前
+- 一定要更新一次「目前進度」。
+
+### 規則
+- 只改正在做的那個 App 的段落，不要動其他 App 或其他頁面。
+- 同一個 App 就改原本的內容，不要重複新增段落。
+- 不要把 API 金鑰、密碼、驗證碼寫進 Notion 或 commit 進 repo。
+- 寫進 Notion 的每一筆內容都要標明是 Claude 寫的：段落或項目後面加「（Claude Code，YYYY-MM-DD）」，傳話區的「寄件」填 Claude Code、「結果」開頭寫「Claude Code：」。
+- 這個 GitHub 帳號是哥哥的，只動這個 repo，不要碰其他 repo。
+- 刪除或無法復原的操作要先問我。
