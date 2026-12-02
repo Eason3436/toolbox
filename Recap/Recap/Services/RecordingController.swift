@@ -100,7 +100,7 @@ final class RecordingController {
                 let entry = settings.timetableEntry(at: now)
                 let chosen = subject ?? entry?.subject
                 // 非中文授課才開即時字幕與翻譯；中文課只錄音，下課後再轉文字
-                let foreign = chosen == .english || (chosen == nil && settings.lectureForeign)
+                let foreign = subject.map { $0 == .english } ?? settings.isLectureForeign(entry: entry, at: now)
                 let locale = foreign ? (settings.lectureSourceLocale.hasPrefix("zh") ? "en-US" : settings.lectureSourceLocale) : settings.transcriptionLocale
                 var lecture = Lecture(start: now, sourceLocale: locale, targetLanguage: settings.translationTarget)
                 lecture.subject = chosen

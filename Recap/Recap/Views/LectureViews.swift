@@ -112,7 +112,7 @@ struct LectureStartView: View {
         }
         .sensoryFeedback(.selection, trigger: settings.lectureSourceLocale)
         .sensoryFeedback(.selection, trigger: settings.translationTarget)
-        .sensoryFeedback(.selection, trigger: settings.lectureForeign)
+        .sensoryFeedback(.selection, trigger: isForeign)
         .task {
             locales = await SpeechSupport.supportedLocales().sorted { $0.identifier < $1.identifier }
             await refreshStatus()
@@ -201,13 +201,10 @@ struct LectureStartView: View {
     private var currentEntry: TimetableEntry? { settings.timetableEntry() }
 
     /// 課表上是英文課就自動開即時字幕；沒有課表時看開關
-    private var isForeign: Bool {
-        if let entry = currentEntry { return entry.subject == .english }
-        return settings.lectureForeign
-    }
+    private var isForeign: Bool { settings.isLectureForeign(entry: currentEntry) }
 
     private var foreignBinding: Binding<Bool> {
-        Binding { isForeign } set: { settings.lectureForeign = $0 }
+        Binding { isForeign } set: { settings.setLectureForeign($0, entry: currentEntry) }
     }
 
     @ViewBuilder

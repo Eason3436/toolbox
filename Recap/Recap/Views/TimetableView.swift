@@ -22,6 +22,24 @@ struct TimetableEntry: Codable, Identifiable, Hashable, Sendable {
 }
 
 extension AppSettings {
+    /// 這節課要不要即時字幕和翻譯：手動切過就照手動，否則課表上是英文課才開；不在課表時間照開關
+    func isLectureForeign(entry: TimetableEntry?, at date: Date = .now) -> Bool {
+        guard let entry else { return lectureForeign }
+        let parts = lectureForeignOverride.split(separator: "|")
+        if parts.count == 3, "\(parts[0])|\(parts[1])" == foreignOverrideKey(entry, date) { return parts[2] == "1" }
+        return entry.subject == .english
+    }
+
+    /// 在課表時間內切換只影響這一節（當天），下一節回到依課表判斷
+    func setLectureForeign(_ value: Bool, entry: TimetableEntry?, at date: Date = .now) {
+        guard let entry else { lectureForeign = value; return }
+        lectureForeignOverride = value == (entry.subject == .english) ? "" : "\(foreignOverrideKey(entry, date))|\(value ? 1 : 0)"
+    }
+
+    private func foreignOverrideKey(_ entry: TimetableEntry, _ date: Date) -> String {
+        "\(entry.id.uuidString)|\(Int(Calendar.current.startOfDay(for: date).timeIntervalSince1970))"
+    }
+
     /// 現在（或指定時間）是課表上的哪一節。開始前 10 分鐘到下課都算。
     func timetableEntry(at date: Date = .now) -> TimetableEntry? {
         let calendar = Calendar.current

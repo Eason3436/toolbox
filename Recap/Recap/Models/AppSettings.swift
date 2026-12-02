@@ -58,6 +58,8 @@ final class AppSettings {
     }
     /// 非中文授課（例如英文課）：即時字幕與翻譯
     var lectureForeign: Bool { didSet { defaults.set(lectureForeign, forKey: "lectureForeign") } }
+    /// 課表上這一節手動切過「非中文授課」：「節次 id|當天|0 或 1」，空字串＝照課表
+    var lectureForeignOverride: String { didSet { defaults.set(lectureForeignOverride, forKey: "lectureForeignOverride") } }
     /// 課堂模式目前的科目
     var lectureSubject: SchoolSubject { didSet { defaults.set(lectureSubject.rawValue, forKey: "lectureSubject") } }
     /// 用 Groq Whisper 重新辨識 AI 覺得轉得不好的段落
@@ -123,6 +125,7 @@ final class AppSettings {
         highSchoolMode = defaults.bool(forKey: "highSchoolMode")
         learningMemory = defaults.bool(forKey: "learningMemory")
         lectureForeign = defaults.bool(forKey: "lectureForeign")
+        lectureForeignOverride = defaults.string(forKey: "lectureForeignOverride") ?? ""
         if let data = defaults.data(forKey: "timetable"), let saved = try? JSONDecoder().decode([TimetableEntry].self, from: data) {
             timetable = saved
         } else {
