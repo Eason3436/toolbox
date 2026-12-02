@@ -137,6 +137,8 @@ enum Theme {
     static var onAccent: Color { p.color(\.onAccent) }
     static var lecture: Color { p.color(\.lecture) }
     static var rec: Color { p.color(\.rec) }
+    /// 上課專注畫面：OLED 純黑，像素不發光最省電
+    static let oled = Color(uiColor: .black)
 }
 
 /// 膠囊按鈕：自己的底色、按下時變淡

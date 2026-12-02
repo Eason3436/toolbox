@@ -279,6 +279,10 @@ struct LectureLiveView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var follow = true
     @State private var chosenMode: LectureDisplayMode?
+    /// 一段時間沒碰螢幕就進專注畫面：藏起導覽列、分頁列和控制列，只留字幕和摘要鍵，純黑底省電
+    @State private var dimmed = false
+    @State private var wakeToken = 0
+    private static let dimAfter: Duration = .seconds(15)
 
     private var noTranslation: Bool { session.translatorName == "不需翻譯" }
     private var showSource: Bool { settings.lectureShowSource || noTranslation }
@@ -297,10 +301,27 @@ struct LectureLiveView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .safeAreaInset(edge: .bottom) { controls }
-        .background(Theme.bg)
-        .environment(\.colorScheme, isCaptions ? .dark : colorScheme)
+        .safeAreaInset(edge: .bottom) {
+            if dimmed { focusControls } else { controls }
+        }
+        .background(dimmed ? Theme.oled : Theme.bg)
+        .environment(\.colorScheme, isCaptions || dimmed ? .dark : colorScheme)
         .toolbarColorScheme(isCaptions ? .dark : nil, for: .navigationBar)
+        .toolbar(dimmed ? .hidden : .visible, for: .navigationBar)
+        .toolbar(dimmed ? .hidden : .visible, for: .tabBar)
+        .statusBarHidden(dimmed)
+        // 碰一下螢幕就把控制項叫回來
+        .simultaneousGesture(TapGesture().onEnded { wake() })
+        .task(id: wakeToken) {
+            guard session.isLive else { return }
+            try? await Task.sleep(for: Self.dimAfter)
+            guard !Task.isCancelled else { return }
+            withAnimation(.smooth(duration: 0.6)) { dimmed = true }
+        }
+        // 即時字幕時螢幕不要自動熄掉
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = session.isLive }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onChange(of: session.isLive) { _, live in UIApplication.shared.isIdleTimerDisabled = live }
         .animation(.smooth, value: mode)
         .sensoryFeedback(.selection, trigger: mode)
         .navigationTitle(session.lecture.displayTitle)
@@ -363,6 +384,9 @@ struct LectureLiveView: View {
                 .padding(.vertical, 16)
             }
             .scrollEdgeEffectStyle(.soft, for: .all)
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting { wake() }
+            }
             .onChange(of: lines.count) {
                 if follow { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
             }
@@ -413,6 +437,32 @@ struct LectureLiveView: View {
     // MARK: 下方控制列
 
     private var isHeld: Bool { recorder.state == .interrupted || recorder.state == .paused }
+
+    private func wake() {
+        if dimmed { withAnimation(.smooth(duration: 0.3)) { dimmed = false } }
+        wakeToken += 1
+    }
+
+    /// 專注畫面只留摘要鍵
+    private var focusControls: some View {
+        HStack {
+            Spacer()
+            Button {
+                Haptics.tap()
+                router.showQuickRecap = true
+                Task { await quick.run(minutes: 15) }
+            } label: {
+                Label("最近 15 分鐘重點", systemImage: "sparkles")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+            }
+            .buttonStyle(.glass)
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
+        .transition(.opacity)
+    }
 
     private var controls: some View {
         HStack(spacing: 10) {

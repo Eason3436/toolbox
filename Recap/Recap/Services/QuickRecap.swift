@@ -91,12 +91,15 @@ final class QuickRecap {
                 }
                 transcript += (transcript.isEmpty ? "" : "\n") + newText
                 state = .working("\(AIConfig.engineName) 把新內容併進重點…")
-                digest = try await AIConfig.$light.withValue(true) {
-                    try await Summarizer.digest(
-                        text: newText,
-                        header: "先前已整理好的重點：\n\(Self.describe(previous))\n\n以下是之後新增的逐字稿。請把新內容併進去，輸出更新後的整份重點（保留先前仍然重要的內容，不要只寫新的部分）："
-                    )
+                let isLecture = lectureSession != nil
+                let mergeHeader = "先前已整理好的重點：\n\(Self.describe(previous))\n\n以下是之後新增的逐字稿。請把新內容併進去，輸出更新後的整份重點（保留先前仍然重要的內容，不要只寫新的部分）"
+                    + (isLecture ? "；「老師提問」只寫這段新逐字稿裡的問題：" : "：")
+                var updated = try await AIConfig.$light.withValue(true) {
+                    try await Summarizer.digest(text: newText, header: mergeHeader, questions: isLecture)
                 }
+                // 之前的老師提問留著，新的接在後面
+                updated.questions = previous.questions + updated.questions
+                digest = updated
                 note = "只送出上次之後新增的內容，併進原本的重點。"
                 state = .done
                 Haptics.success()
@@ -109,7 +112,7 @@ final class QuickRecap {
                 return
             }
             let header = lectureSession != nil
-                ? "以下是課堂最近 \(minutes) 分鐘的逐字稿，請用繁體中文整理："
+                ? "以下是課堂最近 \(minutes) 分鐘的逐字稿，請用繁體中文整理；老師若有向學生提問，也一併找出來並回答："
                 : "以下是最近 \(minutes) 分鐘（\(cutoff.hm)–\(now.hm)）錄到的逐字稿："
             state = .working("\(AIConfig.engineName) 摘要中…")
             digest = try await AIConfig.$light.withValue(true) {
@@ -117,7 +120,7 @@ final class QuickRecap {
                 var parts: [SegmentDigest] = []
                 var lastError: Error?
                 for piece in chunks {
-                    do { parts.append(try await Summarizer.digest(text: piece, header: header)) } catch { lastError = error }
+                    do { parts.append(try await Summarizer.digest(text: piece, header: header, questions: lectureSession != nil)) } catch { lastError = error }
                 }
                 guard !parts.isEmpty else { throw lastError ?? RecapError.modelUnavailable("無法摘要") }
                 return try await Summarizer.merge(parts, header: "以下是最近 \(minutes) 分鐘幾個部分的摘要，請合併：")
