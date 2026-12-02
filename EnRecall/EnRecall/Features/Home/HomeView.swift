@@ -20,6 +20,9 @@ struct HomeView: View {
         studyCache.summary(decks: decks, logs: logs, globalNewLimit: dailyNewLimit)
     }
 
+    private var examDecks: [Deck] { decks.filter(\.isExam) }
+    private var wordbookDecks: [Deck] { decks.filter { !$0.isExam } }
+
     /// 句型卡要有句型牌組才出現在練習模式
     private var practiceCategories: [DeckCategory] {
         DeckCategory.allCases.filter { $0 != .pattern || decks.contains { $0.category == .pattern } }
@@ -53,6 +56,22 @@ struct HomeView: View {
                 TodayHeroCard(summary: summary) {
                     session = ReviewSession(category: nil)
                 }
+
+                // 兩條學習路徑：有考試日期的考前清單、沒有期限的自主單字書，分開不混
+                SectionHeader(title: "學習路徑")
+                VStack(spacing: 0) {
+                    NavigationLink(value: Route.examLists) {
+                        ExamPathRow(decks: examDecks)
+                    }
+                    .buttonStyle(.plain)
+                    Divider().overlay(Color.er.outline).padding(.leading, 64)
+                    NavigationLink(value: Route.wordbook) {
+                        WordbookPathRow(bookCount: wordbookDecks.count,
+                                        counts: studyCache.summary(decks: wordbookDecks, logs: logs, globalNewLimit: dailyNewLimit).all)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .erCard(padding: 0, elevated: true)
 
                 SectionHeader(title: "練習模式")
                 VStack(spacing: 0) {
@@ -208,6 +227,91 @@ private struct DistributionBar: View {
                 .monospacedDigit()
         }
         .font(.caption)
+    }
+}
+
+// MARK: - 學習路徑
+
+/// 考前清單：今日排定、逾期分開顯示（還沒考完的清單才算）
+private struct ExamPathRow: View {
+    let decks: [Deck]
+
+    var body: some View {
+        let today = Calendar.current.startOfDay(for: Date())
+        let upcoming = decks.filter { ($0.examDate ?? .distantPast) >= today }
+        let counts = upcoming.reduce(ExamStudyPlanner.Counts()) { $0 + ExamStudyPlanner.counts(of: $1) }
+        let next = upcoming.min { ($0.examDate ?? .distantFuture) < ($1.examDate ?? .distantFuture) }
+        HStack(spacing: Theme.Spacing.row) {
+            PathIcon(systemImage: "calendar.badge.clock", style: .info)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("考前清單")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.er.text)
+                if upcoming.isEmpty {
+                    Text(decks.isEmpty ? "家教、學校雜誌、課堂的考試單字" : "目前沒有要考的清單")
+                        .font(.caption)
+                        .foregroundStyle(Color.er.textSecondary)
+                } else {
+                    ExamCountsLine(counts: counts)
+                    if let next, let date = next.examDate {
+                        Text("\(next.name) · \(ExamDateText.countdown(to: date))")
+                            .font(.caption)
+                            .foregroundStyle(Color.er.textTertiary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.forward")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.er.textTertiary)
+        }
+        .padding(Theme.Spacing.card)
+        .contentShape(Rectangle())
+    }
+}
+
+/// 自主單字書：沒有期限、不算逾期；數字是這些牌組今天到期的複習和新卡
+private struct WordbookPathRow: View {
+    let bookCount: Int
+    let counts: StudyCounts
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.row) {
+            PathIcon(systemImage: "books.vertical", style: .muted)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("自主單字書")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.er.text)
+                Text("\(bookCount.formatted()) 本 · 到期 \(counts.due.formatted()) · 新卡 \(counts.new.formatted())")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.er.textSecondary)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.forward")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.er.textTertiary)
+        }
+        .padding(Theme.Spacing.card)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct PathIcon: View {
+    let systemImage: String
+    let style: IconTile.Style
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous)
+            .fill(style == .info ? Color.er.infoContainer : Color.er.fill)
+            .frame(width: 40, height: 40)
+            .overlay {
+                Image(systemName: systemImage)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(style == .info ? Color.er.info : Color.er.text)
+            }
+            .accessibilityHidden(true)
     }
 }
 
