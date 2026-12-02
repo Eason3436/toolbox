@@ -612,7 +612,7 @@ struct LectureDetailView: View {
                     }
                     .pickerStyle(.menu)
                     Button("重新整理重點", systemImage: "sparkles") { queue.resummarizeLecture(lecture.id) }
-                    if AIConfig.usesGemini {
+                    if AIConfig.usesCloud {
                         Button("重新製作詳細筆記", systemImage: "doc.richtext") { queue.regenerateRichNotes(lecture.id) }
                     }
                     Section("用其他 AI 做筆記") {
@@ -714,13 +714,13 @@ struct LectureDetailView: View {
             }
             .buttonStyle(.plain)
             .sheet(isPresented: $showingNotes) { RichNotesSheet(lecture: lecture, html: html) }
-        } else if !AIConfig.usesMuse, !AIConfig.usesGemini || lecture.richNotesError != nil, !lecture.lines.isEmpty {
+        } else if !AIConfig.usesMuse, !AIConfig.usesCloud || lecture.richNotesError != nil, !lecture.lines.isEmpty {
             Card {
                 Label("用任何 AI 做課程筆記", systemImage: "doc.richtext").font(.headline)
                 Text("1. 按「匯出」複製逐字稿和提示詞，貼給 ChatGPT、Claude、Gemini 等任何 AI。\n2. 把 AI 產生的 notes.html 檔案或回覆內容匯回來，這裡就會用整理好的排版顯示。")
                     .font(.footnote).foregroundStyle(.secondary)
                 if let error = lecture.richNotesError {
-                    Label("Gemini 失敗：\(error)", systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.footnote)
+                    Label("\(AIConfig.engineName) 失敗：\(error)", systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.footnote)
                 }
                 HStack {
                     Button("匯出", systemImage: "doc.on.doc") { copyExport(lecture) }
@@ -730,13 +730,13 @@ struct LectureDetailView: View {
                     } label: {
                         Label("匯入", systemImage: "square.and.arrow.down")
                     }
-                    if AIConfig.usesGemini {
-                        Button("Gemini 再試") { queue.regenerateRichNotes(lecture.id) }
+                    if AIConfig.usesCloud {
+                        Button("\(AIConfig.engineName) 再試") { queue.regenerateRichNotes(lecture.id) }
                     }
                 }
                 .buttonStyle(.glass)
             }
-        } else if AIConfig.usesGemini, lecture.summary != nil {
+        } else if AIConfig.usesCloud, lecture.summary != nil {
             Card {
                 if let error = lecture.richNotesError {
                     Label("課程筆記失敗：\(error)", systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.footnote)
@@ -744,7 +744,7 @@ struct LectureDetailView: View {
                 } else {
                     HStack {
                         ThinkingIndicator(activity: .writingNotes)
-                        Text("Gemini 正在製作詳細課程筆記…").foregroundStyle(.secondary)
+                        Text("\(AIConfig.engineName) 正在製作詳細課程筆記…").foregroundStyle(.secondary)
                     }
                     Button("現在製作") { queue.kick(summaries: true) }.buttonStyle(.glass)
                 }

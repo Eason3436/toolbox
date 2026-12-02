@@ -51,7 +51,7 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 全天錄音 → 裝置端轉文字 → AI 每日摘要，加上課堂模式。
 - 背景錄音（AVAudioEngine，5 分鐘一段 m4a，中斷自動恢復）、SpeechAnalyzer 轉錄、Foundation Models 分段摘要 → 每日 Recap
 - 課堂模式：英文即時字幕＋中文即時翻譯；中文課只錄音，下課後轉錄。課表（使用者自己貼上，不要寫死在程式裡，repo 是公開的）決定科目，課後筆記
-- AI 供應者：Apple 裝置端 / Gemini（免費額度）；Groq Whisper（免費額度，有每日分鐘上限）提升辨識
+- AI 供應者：Apple 裝置端 / Gemini（免費額度）/ **Claude**（1.2.0，使用者 2026-12-02 要求；用使用者自己在 App 輸入的 API Key，存鑰匙圈，不進 repo／IPA）；Groq Whisper（免費額度，有每日分鐘上限）提升辨識。Claude：`AI/ClaudeClient.swift`，URLSession 直接打 Messages API（串流 SSE），模型固定 `claude-sonnet-5-5`（使用者指定），只送逐字稿文字、不送音檔；`AIConfig.cloudGenerate` 依供應者分派，`usesCloud` = Gemini 或 Claude；追問帶入上限 `askContextTokens`（設定可調）；用量累計 `ClaudeUsage`
 - 追問（附引用來源）、Siri App Intents、Live Activity／動態島（widget extension `com.eason3436.recap.widget`）、匯入音訊、完整備份還原（`.recapbackup`）、更新紀錄頁 `Views/ChangelogView.swift`（每次更新加一筆）
 - Supabase 同步（`Recap/supabase/schema.sql`、`Services/RecapSync.swift`）程式已寫好，但使用者 2026-11-06 說先不用，預設關閉、表也沒建
 - 介面（1.1.0，2026-12-02 依畫布 https://claude.ai/artifact/9hezYnrx1bSj9hbKZUcAvZ 的合併版）：今天頁＝深色錄音卡＋一天色帶（`DayRibbon`）＋Recap＋待辦／下一節課＋追問，時間軸是一張張卡片（`MomentCard`，待辦直接加提醒事項／行事曆，課堂也在時間軸）；上課畫面「閱讀／字幕」兩種模式（`LectureLiveView`，預設在設定 → 外觀）；紀錄頁最上面熱度月曆（`ActivityCalendar`）。元件在 `Views/DayViews.swift`

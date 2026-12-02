@@ -8,12 +8,14 @@ enum AIConfig {
     enum Provider: String, CaseIterable, Identifiable, Sendable {
         case apple
         case gemini
+        case claude
         case muse
         var id: String { rawValue }
         var title: String {
             switch self {
             case .apple: "Apple Intelligence（裝置上）"
             case .gemini: "Google Gemini（雲端）"
+            case .claude: "Claude（雲端，用自己的 API Key）"
             case .muse: "Muse（同步後由 Muse 整理）"
             }
         }
@@ -23,26 +25,51 @@ enum AIConfig {
     nonisolated(unsafe) private static var _provider: Provider = .apple
     nonisolated(unsafe) private static var _model = GeminiClient.defaultModel
     nonisolated(unsafe) private static var _apiKey = ""
+    nonisolated(unsafe) private static var _claudeKey = ""
+    nonisolated(unsafe) private static var _askTokens = 8_000
 
-    static func update(provider: Provider, model: String, apiKey: String) {
+    static func update(provider: Provider, model: String, apiKey: String, claudeKey: String, askTokens: Int) {
         lock.lock(); defer { lock.unlock() }
         _provider = provider
         _model = model.trimmingCharacters(in: .whitespacesAndNewlines)
         _apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        _claudeKey = claudeKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        _askTokens = askTokens
     }
 
     static var provider: Provider { lock.lock(); defer { lock.unlock() }; return _provider }
     static var model: String { lock.lock(); defer { lock.unlock() }; return _model.isEmpty ? GeminiClient.defaultModel : _model }
     static var apiKey: String { lock.lock(); defer { lock.unlock() }; return _apiKey }
+    static var claudeKey: String { lock.lock(); defer { lock.unlock() }; return _claudeKey }
+    /// 追問時最多帶入多少 tokens 的逐字稿（Claude 用；控制每次追問的花費）
+    static var askTokens: Int { lock.lock(); defer { lock.unlock() }; return _askTokens }
 
     /// 選了 Gemini 而且有填 API Key
     static var usesGemini: Bool { provider == .gemini && !apiKey.isEmpty }
+
+    /// 選了 Claude 而且有填 API Key
+    static var usesClaude: Bool { provider == .claude && !claudeKey.isEmpty }
+
+    /// 用雲端大模型（上下文大，可以一次讀整份逐字稿）
+    static var usesCloud: Bool { usesGemini || usesClaude }
+
+    /// 雲端產生文字：Claude 或 Gemini。只送文字，不送錄音。
+    static func cloudGenerate(system: String, prompt: String, maxTokens: Int = 8_000, effort: ClaudeClient.Effort = .low) async throws -> String {
+        if usesClaude {
+            return try await ClaudeClient.generate(system: system, prompt: prompt, maxTokens: maxTokens, effort: effort)
+        }
+        return try await GeminiClient.generate(system: system, prompt: prompt)
+    }
 
     /// 選了 Muse：筆記、摘要、Recap 都交給 Muse，App 裡的 AI 只做小事（判斷科目、標題、檢查辨識品質）
     static var usesMuse: Bool { provider == .muse }
 
     /// 顯示用名稱（整理摘要與筆記的是誰）
-    static var engineName: String { usesGemini ? "Gemini" : (usesMuse ? "Muse" : "Apple Intelligence") }
+    static var engineName: String {
+        if usesClaude { return "Claude" }
+        if usesGemini { return "Gemini" }
+        return usesMuse ? "Muse" : "Apple Intelligence"
+    }
 }
 
 // MARK: - Gemini API

@@ -7,6 +7,11 @@ import WebKit
 enum RichNotes {
     static func generate(lecture: Lecture, transcript: String, memory: String) async throws -> String {
         let (system, prompt) = prompts(lecture: lecture, transcript: transcript, memory: memory)
+        if AIConfig.usesClaude {
+            // Claude：只送逐字稿文字；筆記很長，給足輸出空間、思考深度中等
+            let html = try await ClaudeClient.generate(system: system, prompt: prompt, maxTokens: 32_000, effort: .medium)
+            return sanitize(html)
+        }
         let html: String
         do {
             // 可以上網查證，事實查核比較準

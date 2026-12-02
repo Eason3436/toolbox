@@ -281,13 +281,13 @@ final class ProcessingQueue {
         }
     }
 
-    /// 選了 Gemini：每堂整理好的課再做一份詳細筆記。
+    /// 選了 Gemini 或 Claude：每堂整理好的課再做一份詳細筆記。
     private func buildRichNotes() async {
-        guard AIConfig.usesGemini else { return }
+        guard AIConfig.usesCloud else { return }
         let pending = store.allLectures.filter { $0.end != nil && $0.summary != nil && $0.richNotes == nil && $0.richNotesError == nil && !$0.lines.isEmpty }
         for lecture in pending {
             guard !Task.isCancelled, allowSummaries else { return }
-            statusText = "Gemini 製作課程筆記：\(lecture.displayTitle)"
+            statusText = "\(AIConfig.engineName) 製作課程筆記：\(lecture.displayTitle)"
             let transcript = lecture.refinedTranscript ?? lecture.lines.map { "[\($0.offset.clockText)] \($0.source)" }.joined(separator: "\n")
             var notes: String?
             var failure: String?

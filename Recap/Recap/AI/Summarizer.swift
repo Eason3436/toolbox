@@ -39,7 +39,7 @@ enum ModelReadiness: Equatable {
     case other(String)
 
     static var current: ModelReadiness {
-        if AIConfig.usesGemini { return .available }
+        if AIConfig.usesCloud { return .available }
         switch SystemLanguageModel.default.availability {
         case .available: return .available
         case .unavailable(.appleIntelligenceNotEnabled): return .appleIntelligenceOff
@@ -51,7 +51,7 @@ enum ModelReadiness: Equatable {
 
     var message: String {
         switch self {
-        case .available: AIConfig.usesGemini ? "使用 Gemini（\(AIConfig.model)）" : "Apple Intelligence 已就緒"
+        case .available: AIConfig.usesClaude ? "使用 \(ClaudeClient.displayName)" : (AIConfig.usesCloud ? "使用 Gemini（\(AIConfig.model)）" : "Apple Intelligence 已就緒")
         case .appleIntelligenceOff: "Apple Intelligence 尚未開啟。請到「設定 → Apple Intelligence 與 Siri」開啟，摘要會先排著等。"
         case .notReady: "Apple Intelligence 模型還在下載或準備中，好了之後會自動整理。"
         case .unsupported: "這台裝置不支援 Apple Intelligence，只能轉文字、不能摘要。"
@@ -66,7 +66,7 @@ enum ModelReadiness: Equatable {
 enum Summarizer {
     /// 每次送進模型的文字上限（估算 tokens）。留空間給指示和輸出。
     /// Gemini 的上下文很大，整份直接送；裝置上的模型要切小塊。
-    static var inputTokenBudget: Int { AIConfig.usesGemini ? 200_000 : 2_000 }
+    static var inputTokenBudget: Int { AIConfig.usesCloud ? 200_000 : 2_000 }
 
     private static let baseInstructions = """
     你是貼心的個人助理，負責整理使用者錄下來的對話與聲音轉成的文字。
@@ -92,11 +92,11 @@ enum Summarizer {
 
     /// 產生純文字回應。選了 Gemini 就送到雲端；沒網路時若裝置模型可用就改用裝置模型。
     static func respondText(instructions: String, prompt: String) async throws -> String {
-        if AIConfig.usesGemini {
+        if AIConfig.usesCloud {
             do {
-                return try await GeminiClient.generate(system: instructions, prompt: prompt)
+                return try await AIConfig.cloudGenerate(system: instructions, prompt: prompt)
             } catch let error as URLError where SystemLanguageModel.default.isAvailable && estimateTokens(prompt) < 3_000 {
-                appLog.info("Gemini 連不上（\(error.code.rawValue)），改用裝置上的模型")
+                appLog.info("\(AIConfig.engineName) 連不上（\(error.code.rawValue)），改用裝置上的模型")
             }
         }
         return try await makeSession(instructions).respond(to: prompt).content
@@ -213,6 +213,7 @@ enum Summarizer {
     static func isGuardrail(_ error: Error) -> Bool {
         if let error = error as? LanguageModelSession.GenerationError, case .guardrailViolation = error { return true }
         if let error = error as? GeminiError, case .blocked = error { return true }
+        if let error = error as? ClaudeError, case .refused = error { return true }
         return false
     }
 
@@ -267,7 +268,7 @@ enum Summarizer {
             let sections = parseSections(output)
             var title = first(sections, ["標題"])
             if title.isEmpty { title = String(text.prefix(14)) }
-            return SegmentDigest(title: title, points: Array(all(sections, ["重點"]).prefix(AIConfig.usesGemini ? 12 : 8)), todos: all(sections, ["待辦", "提醒"]))
+            return SegmentDigest(title: title, points: Array(all(sections, ["重點"]).prefix(AIConfig.usesCloud ? 12 : 8)), todos: all(sections, ["待辦", "提醒"]))
         } catch {
             guard (isTooLong(error) || isGuardrail(error)), depth < 2, estimateTokens(text) > 120 else { throw error }
             let halves = chunk(text, budget: max(100, estimateTokens(text) / 2 + 1))
@@ -287,8 +288,8 @@ enum Summarizer {
     /// 評估每段逐字稿「需要重新辨識」的程度 0～10：越不通順、錯字越多、內容越專業（術語、中英夾雜、公式）分數越高。
     static func rateForWhisper(_ excerpts: [String]) async -> [Int] {
         var scores = Array(repeating: 0, count: excerpts.count)
-        let perItem = AIConfig.usesGemini ? 1_500 : 280
-        let batch = AIConfig.usesGemini ? 60 : 6
+        let perItem = AIConfig.usesCloud ? 1_500 : 280
+        let batch = AIConfig.usesCloud ? 60 : 6
         let instructions = """
         你是語音辨識品質審查員。使用者給你幾段編號的語音辨識結果（台灣，中文為主，可能中英夾雜）。
         每段給一個 0～10 的分數，代表「值得用更好的模型重新辨識」的程度：
@@ -317,7 +318,7 @@ enum Summarizer {
 
     static func mergeMixed(_ windows: [AlignedWindow], primaryName: String, secondaryName: String, vocabulary: [String], context: String) async -> String? {
         guard !windows.isEmpty else { return nil }
-        let budget = AIConfig.usesGemini ? 30_000 : 650
+        let budget = AIConfig.usesCloud ? 30_000 : 650
         var groups: [[AlignedWindow]] = [[]]
         var used = 0
         for w in windows {
@@ -362,7 +363,7 @@ enum Summarizer {
     /// 先通讀全文，抓出主題和專有名詞，之後每一小塊校正時都附上，讓模型知道整份在講什麼。
     static func contextBrief(_ text: String, context: String) async -> String {
         // 從頭、中、尾各取一段，裝置模型也看得完
-        let sampleBudget = AIConfig.usesGemini ? 60_000 : 1_500
+        let sampleBudget = AIConfig.usesCloud ? 60_000 : 1_500
         var sample = text
         if estimateTokens(text) > sampleBudget {
             let parts = chunk(text, budget: sampleBudget / 3)
@@ -388,7 +389,7 @@ enum Summarizer {
     }
 
     static func correctTranscript(_ text: String, vocabulary: [String], context: String = "") async -> String? {
-        let pieces = chunk(text, budget: AIConfig.usesGemini ? 30_000 : 600)
+        let pieces = chunk(text, budget: AIConfig.usesCloud ? 30_000 : 600)
         guard !pieces.isEmpty else { return nil }
         let brief = pieces.count > 1 ? await contextBrief(text, context: context) : ""
         let hint = vocabulary.isEmpty ? "" : "\n可能出現的專有名詞（照這個寫法）：\(vocabulary.prefix(80).joined(separator: "、"))"

@@ -10,6 +10,7 @@ struct SettingsView: View {
     private var aiModelLabel: String {
         switch settings.aiProvider {
         case .gemini: settings.geminiAPIKey.isEmpty ? "Gemini（未設定 Key）" : "Gemini"
+        case .claude: settings.claudeAPIKey.isEmpty ? "Claude（未設定 Key）" : "Claude Sonnet"
         case .muse: settings.canSync ? "Muse" : "Muse（未連線）"
         case .apple: "Apple Intelligence"
         }
@@ -631,6 +632,8 @@ struct AIProviderView: View {
     @State private var loading = false
     @State private var message: String?
     @State private var customModel = ""
+    @State private var claudeDraft = ""
+    @State private var usageTick = 0
 
     var body: some View {
         @Bindable var settings = settings
@@ -642,7 +645,7 @@ struct AIProviderView: View {
                 .pickerStyle(.inline)
                 .labelsHidden()
             } footer: {
-                Text("Apple Intelligence 完全離線、免費，但一次只能看一小段。Gemini 需要網路和 API Key，能一次讀完整天的逐字稿，摘要和追問更完整。選 Muse 的話，App 不自己整理筆記和摘要，逐字稿同步給 Muse，由 Muse 整理後寫回來。")
+                Text("Apple Intelligence 完全離線、免費，但一次只能看一小段。Gemini 需要網路和 API Key，能一次讀完整天的逐字稿，摘要和追問更完整。Claude 用你自己的 API Key（依用量付費），筆記品質最好，只送逐字稿文字、不送錄音。選 Muse 的話，App 不自己整理筆記和摘要，逐字稿同步給 Muse，由 Muse 整理後寫回來。")
             }
 
             if settings.aiProvider == .muse {
@@ -655,6 +658,10 @@ struct AIProviderView: View {
                 } footer: {
                     Text("Apple Intelligence 只用在小事：確認是不是課表上的那堂課、檢查辨識品質、回答追問。")
                 }
+            }
+
+            if settings.aiProvider == .claude {
+                claudeSections
             }
 
             if settings.aiProvider == .gemini {
@@ -719,7 +726,89 @@ struct AIProviderView: View {
         .navigationTitle("AI 模型")
         .navigationBarTitleDisplayMode(.inline)
         .sensoryFeedback(.selection, trigger: settings.aiProvider)
-        .onAppear { keyDraft = settings.geminiAPIKey }
+        .onAppear {
+            keyDraft = settings.geminiAPIKey
+            claudeDraft = settings.claudeAPIKey
+        }
+    }
+
+    @ViewBuilder
+    private var claudeSections: some View {
+        @Bindable var settings = settings
+        Section {
+            SecureField("貼上 API Key（sk-ant-…）", text: $claudeDraft)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("儲存並測試") { Task { await saveClaude() } }
+                .disabled(claudeDraft.trimmingCharacters(in: .whitespaces).isEmpty || loading)
+            if !settings.claudeAPIKey.isEmpty {
+                Button("移除 API Key", role: .destructive) {
+                    settings.claudeAPIKey = ""
+                    claudeDraft = ""
+                    message = nil
+                    Haptics.warning()
+                }
+            }
+            if loading { ProgressView() }
+            if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
+        } header: {
+            Text("API Key")
+        } footer: {
+            Text("到 platform.claude.com 建立 API Key（帳戶要先儲值，依用量計費）。Key 只存在這支手機的鑰匙圈。模型固定用 \(ClaudeClient.displayName)。整理重點、筆記、摘要和追問都只送逐字稿文字，不送錄音檔。")
+        }
+
+        Section {
+            Picker("追問最多帶入", selection: $settings.askContextTokens) {
+                ForEach([4_000, 8_000, 16_000, 32_000], id: \.self) { tokens in
+                    Text("約 \(tokens.formatted()) tokens").tag(tokens)
+                }
+            }
+        } header: {
+            Text("追問")
+        } footer: {
+            Text("追問時先在手機上找出最相關的逐字稿片段，只把這些送給 Claude；上一題只帶開頭幾十個字。數字越小越省，但可能漏掉內容。")
+        }
+
+        Section {
+            LabeledContent("請求", value: "\(ClaudeUsage.requests.formatted()) 次")
+            LabeledContent("輸入", value: "\(ClaudeUsage.input.formatted()) tokens")
+            LabeledContent("輸出（含思考）", value: "\(ClaudeUsage.output.formatted()) tokens")
+            LabeledContent("約略花費", value: ClaudeUsage.estimatedCost.formatted(.currency(code: "USD")))
+            Button("歸零", role: .destructive) {
+                ClaudeUsage.reset()
+                usageTick += 1
+                Haptics.warning()
+            }
+        } header: {
+            Text("用量")
+        } footer: {
+            if let since = ClaudeUsage.since {
+                Text("從 \(since.formatted(date: .abbreviated, time: .omitted)) 起，這支手機的累計。實際費用以 Anthropic 帳單為準。")
+            } else {
+                Text("還沒有用過。實際費用以 Anthropic 帳單為準。")
+            }
+        }
+        .id(usageTick)
+    }
+
+    private func saveClaude() async {
+        let key = claudeDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        loading = true
+        defer { loading = false }
+        do {
+            let reply = try await ClaudeClient.test(apiKey: key)
+            settings.claudeAPIKey = key
+            message = "連線成功（回覆：\(reply.prefix(20))）"
+            usageTick += 1
+            Haptics.success()
+        } catch ClaudeError.overloaded {
+            settings.claudeAPIKey = key
+            message = "Key 已儲存。Claude 現在太忙，整理時會自動重試。"
+            Haptics.success()
+        } catch {
+            message = "測試失敗：\(error.localizedDescription)"
+            Haptics.error()
+        }
     }
 
     private func modelRow(id: String, title: String, detail: String) -> some View {
