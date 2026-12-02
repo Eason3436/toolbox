@@ -10,6 +10,10 @@ enum Changelog {
     }
 
     static let entries: [Entry] = [
+        Entry(date: "2026-12-02", title: "在 LiveContainer 裡顯示即時動態", items: [
+            "裝在 LiveContainer 裡時，錄音的即時動態改用 LiveContainer 的格式，一樣會出現在動態島和鎖定畫面",
+            "LiveContainer 裡的即時動態沒有暫停、停止按鈕，點一下會打開 Recap",
+        ]),
         Entry(date: "2026-12-02", title: "追問換新樣子", items: [
             "追問頁改成跟 EnRecall 助理一樣的版面：上面一層淡淡的主題色漸層，中間一句話，輸入框上面一排可以橫滑的建議（依課堂、某一天或最近幾天換內容）",
             "標題點一下可以切換範圍（那天、最近 7 天、最近 30 天），右上角開新對話",
