@@ -1,4 +1,5 @@
 import SwiftUI
+import ThinkingOrbsKit
 
 /// 使用者的訊息：靠 trailing、主色底
 struct UserBubble: View {
@@ -136,14 +137,14 @@ struct MarkdownText: View {
     }
 }
 
-/// 執行中：目前的步驟
+/// 執行中：目前的步驟。左邊是跟 Recap 一樣的點狀光球（ThinkingOrbsKit），依步驟換動畫
 struct ProgressLine: View {
     let text: String
 
     var body: some View {
         HStack(spacing: 8) {
-            ProgressView()
-                .controlSize(.small)
+            ThinkingOrb(state: Self.orb(for: text), size: .px20)
+                .accessibilityHidden(true)
             Text(text)
                 .font(.subheadline)
                 .foregroundStyle(Color.er.textSecondary)
@@ -153,5 +154,16 @@ struct ProgressLine: View {
         .padding(.horizontal, 4)
         .accessibilityElement(children: .combine)
         .animation(.easeOut(duration: 0.15), value: text)
+    }
+
+    /// 步驟文字來自 ChatSession 和 ToolRegistry.progressTitle
+    static func orb(for text: String) -> OrbState {
+        if text.contains("圖片") { return .shaping }
+        if text.contains("查詢") || text.contains("讀取") || text.contains("挑選") { return .searching }
+        if text.contains("學習紀錄") { return .solving }
+        if text.contains("加入") || text.contains("寫入") { return .connecting }
+        if text.contains("PDF") { return .weaving }
+        if text.contains("確認") { return .breathing }
+        return .composing
     }
 }

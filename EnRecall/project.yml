@@ -7,9 +7,15 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.25.1"
+    MARKETING_VERSION: "0.26.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
+packages:
+  # ThinkingOrbsKit（MIT，Jakub Antalik）：助理思考中的點狀光球，跟 Recap 同一個動畫。
+  # 只有 main 分支有 Package.swift
+  Libraries.dev:
+    url: https://github.com/Jakubantalik/Libraries.dev
+    branch: main
 targets:
   EnRecall:
     type: application
@@ -26,6 +32,9 @@ targets:
       - path: EnRecall/AppIcon.icon
         type: file
         buildPhase: resources
+    dependencies:
+      - package: Libraries.dev
+        product: ThinkingOrbsKit
     info:
       path: EnRecall/Info.plist
       properties:
