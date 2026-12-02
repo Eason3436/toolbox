@@ -210,6 +210,7 @@ struct AppearanceSettingsView: View {
     }
 }
 
+/// 配色縮圖：用那組配色的底色畫一張小小的今天頁（深色錄音卡、色帶），下面是名字。
 private struct PaletteSwatch: View {
     let palette: AppPalette
     let selected: Bool
@@ -217,25 +218,47 @@ private struct PaletteSwatch: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 4) {
-                    Circle().fill(palette.color(\.hero)).frame(width: 14, height: 14)
-                    Circle().fill(palette.color(\.accent)).frame(width: 14, height: 14)
-                    Circle().fill(palette.color(\.lecture)).frame(width: 14, height: 14)
+            VStack(alignment: .leading, spacing: 6) {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(palette.color(\.hero))
+                    .frame(height: 16)
+                    .overlay(alignment: .leading) {
+                        Circle().fill(palette.color(\.rec)).frame(width: 5, height: 5).padding(.leading, 6)
+                    }
+                HStack(spacing: 0) {
+                    Rectangle().fill(palette.color(\.track))
+                    Rectangle().fill(palette.color(\.accent)).frame(width: 14)
+                    Rectangle().fill(palette.color(\.track)).frame(width: 8)
+                    Rectangle().fill(palette.color(\.lecture)).frame(width: 12)
+                    Rectangle().fill(palette.color(\.track))
                 }
-                Spacer(minLength: 16)
-                Text(palette.title)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(palette.color(\.sub))
-                    .lineLimit(1)
+                .frame(height: 6)
+                .clipShape(.capsule)
+                HStack(spacing: 4) {
+                    Text(palette.title)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(palette.color(\.sub))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(palette.color(\.accent))
+                    }
+                }
+                .padding(.top, 2)
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-            .background(palette.color(\.card), in: .rect(cornerRadius: 16))
+            .padding(8)
+            .background(palette.color(\.card), in: .rect(cornerRadius: 10))
+            .padding(6)
+            .frame(maxWidth: .infinity)
+            .background(palette.color(\.bg), in: .rect(cornerRadius: 16))
             .overlay {
                 RoundedRectangle(cornerRadius: 16)
-                    .strokeBorder(selected ? Theme.accent : palette.color(\.track), lineWidth: selected ? 2.5 : 1)
+                    .strokeBorder(selected ? palette.color(\.accent) : palette.color(\.track), lineWidth: selected ? 2.5 : 1)
             }
+            .contentShape(.rect(cornerRadius: 16))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(palette.title)

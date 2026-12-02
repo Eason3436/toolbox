@@ -285,6 +285,8 @@ struct LectureMomentCard: View {
 
 /// 最近三週，每天說話越多格子越深；點有紀錄的日子進去看。
 struct ActivityCalendar: View {
+    /// 點有紀錄的日子（交給紀錄頁推進去；放在 List 裡用 NavigationLink 會多一個箭頭、格子被擠扁）
+    var onSelect: (String) -> Void = { _ in }
     @Environment(RecapStore.self) private var store
 
     private var days: [Date] {
@@ -307,7 +309,7 @@ struct ActivityCalendar: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("最近三週").font(.subheadline.weight(.bold))
                 Spacer()
-                Text("顏色越深，說話越多").font(.caption).foregroundStyle(.secondary)
+                Text("顏色越深，錄得越多").font(.caption).foregroundStyle(.secondary)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 7), spacing: 5) {
                 ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
@@ -322,9 +324,13 @@ struct ActivityCalendar: View {
         .background(Theme.card, in: .rect(cornerRadius: 24))
     }
 
+    /// 對話加上課的分鐘數
     private func spokenMinutes(_ key: String, hasRecord: Bool) -> Double {
         guard hasRecord else { return 0 }
-        return store.day(key).spokenSegments.reduce(0) { $0 + $1.duration } / 60
+        let record = store.day(key)
+        let talk = record.spokenSegments.reduce(0) { $0 + $1.duration }
+        let lectures = record.lectures.reduce(0) { $0 + ($1.end ?? .now).timeIntervalSince($1.start) }
+        return (talk + lectures) / 60
     }
 
     private func heatLevel(_ minutes: Double) -> Int {
@@ -350,18 +356,19 @@ struct ActivityCalendar: View {
         let level: Int = heatLevel(minutes)
         let isToday = Calendar.current.isDateInToday(day)
         let label = Text(day.formatted(.dateTime.day()))
-            .font(.caption2.weight(.semibold).monospacedDigit())
+            .font(.caption.weight(.semibold).monospacedDigit())
+            .lineLimit(1)
+            .fixedSize()
             .foregroundStyle(ink(level, future: day > .now))
-            .frame(maxWidth: .infinity)
-            .aspectRatio(1, contentMode: .fit)
-            .background(fill(level), in: .rect(cornerRadius: 7))
+            .frame(maxWidth: .infinity, minHeight: 34)
+            .background(fill(level), in: .rect(cornerRadius: 8))
             .overlay {
-                if isToday { RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.rec, lineWidth: 2) }
+                if isToday { RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.rec, lineWidth: 2) }
             }
         if hasRecord {
-            NavigationLink(value: DayRoute(dayKey: key)) { label }
+            Button { onSelect(key) } label: { label }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(day.formatted(.dateTime.month().day()))，說話 \(Int(minutes)) 分鐘")
+                .accessibilityLabel("\(day.formatted(.dateTime.month().day()))，錄了 \(Int(minutes)) 分鐘")
         } else {
             label.accessibilityHidden(true)
         }

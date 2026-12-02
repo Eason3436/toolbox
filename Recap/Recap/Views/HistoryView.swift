@@ -47,6 +47,16 @@ struct HistoryView: View {
         }
     }
 
+    /// 沒有全天錄音、只有上課的日子，用課名當標題
+    private func dayTitle(_ record: DayRecord) -> String {
+        if let title = record.recap?.title { return title }
+        if record.spokenSegments.isEmpty {
+            let names = record.lectures.map(\.displayTitle)
+            return names.isEmpty ? "沒有錄音" : names.joined(separator: "、")
+        }
+        return "尚未整理"
+    }
+
     private var trimmed: String { query.trimmingCharacters(in: .whitespaces) }
 
     private var filteredDays: [String] {
@@ -76,7 +86,7 @@ struct HistoryView: View {
                 .listRowBackground(Color.clear)
         }
         if trimmed.isEmpty, !store.dayKeys.isEmpty {
-            ActivityCalendar()
+            ActivityCalendar { path.append(DayRoute(dayKey: $0)) }
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
         }
@@ -86,9 +96,11 @@ struct HistoryView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(record.date.formatted(.dateTime.month().day().weekday(.wide)))
                         .font(.subheadline).foregroundStyle(.secondary)
-                    Text(record.recap?.title ?? (record.spokenSegments.isEmpty ? "沒有全天錄音" : "尚未整理")).font(.headline)
+                    Text(dayTitle(record)).font(.headline)
                     HStack(spacing: 12) {
-                        Label("\(record.spokenSegments.count) 段", systemImage: "waveform")
+                        if !record.spokenSegments.isEmpty {
+                            Label("\(record.spokenSegments.count) 段", systemImage: "waveform")
+                        }
                         if !record.lectures.isEmpty {
                             Label("\(record.lectures.count) 堂課", systemImage: "graduationcap")
                         }
