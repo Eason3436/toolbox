@@ -10,6 +10,9 @@ enum Changelog {
     }
 
     static let entries: [Entry] = [
+        Entry(date: "2026-12-02", title: "非中文授課開關", items: [
+            "課表上有課的時段，「非中文授課」開關又可以切換了：課表只決定預設（英文課開、其他課只錄音），手動切換只影響今天這一節",
+        ]),
         Entry(date: "2026-12-02", title: "Claude", items: [
             "設定 → 整理筆記與摘要 → 新增 Claude：貼上自己的 API Key，整理重點、課程筆記、每日摘要和追問改用 Claude Sonnet 5.5",
             "只送逐字稿文字，不送錄音檔；筆記用串流接收，長筆記不會逾時",

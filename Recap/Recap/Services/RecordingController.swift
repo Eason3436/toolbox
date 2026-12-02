@@ -100,7 +100,8 @@ final class RecordingController {
                 let entry = settings.timetableEntry(at: now)
                 let chosen = subject ?? entry?.subject
                 // 非中文授課才開即時字幕與翻譯；中文課只錄音，下課後再轉文字
-                let foreign = chosen == .english || (chosen == nil && settings.lectureForeign)
+                // Siri 指定了科目就照科目；否則照課堂頁的開關（課表的課可以手動改）
+                let foreign = subject.map { $0 == .english } ?? settings.lectureIsForeign(entry: entry, date: now)
                 let locale = foreign ? (settings.lectureSourceLocale.hasPrefix("zh") ? "en-US" : settings.lectureSourceLocale) : settings.transcriptionLocale
                 var lecture = Lecture(start: now, sourceLocale: locale, targetLanguage: settings.translationTarget)
                 lecture.subject = chosen

@@ -85,7 +85,12 @@ struct LectureStartView: View {
             } header: {
                 Text("語言")
             } footer: {
-                Text(isForeign ? "上課時即時顯示字幕和翻譯。" : "中文課只錄音，下課後才轉文字並由 \(AIConfig.engineName) 整理，比較省電。")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(isForeign ? "上課時即時顯示字幕和翻譯。" : "中文課只錄音，下課後才轉文字並由 \(AIConfig.engineName) 整理，比較省電。")
+                    if let entry = currentEntry {
+                        Text("課表上的「\(entry.title)」預設\(entry.subject == .english ? "開" : "不開")即時字幕；在這裡切換只影響今天這一節。")
+                    }
+                }
             }
             .listRowBackground(Theme.card)
             Section {
@@ -115,7 +120,7 @@ struct LectureStartView: View {
         }
         .sensoryFeedback(.selection, trigger: settings.lectureSourceLocale)
         .sensoryFeedback(.selection, trigger: settings.translationTarget)
-        .sensoryFeedback(.selection, trigger: settings.lectureForeign)
+        .sensoryFeedback(.selection, trigger: isForeign)
         .task {
             locales = await SpeechSupport.supportedLocales().sorted { $0.identifier < $1.identifier }
             await refreshStatus()
@@ -205,13 +210,10 @@ struct LectureStartView: View {
     private var currentEntry: TimetableEntry? { settings.timetableEntry() }
 
     /// 課表上是英文課就自動開即時字幕；沒有課表時看開關
-    private var isForeign: Bool {
-        if let entry = currentEntry { return entry.subject == .english }
-        return settings.lectureForeign
-    }
+    private var isForeign: Bool { settings.lectureIsForeign(entry: currentEntry) }
 
     private var foreignBinding: Binding<Bool> {
-        Binding { isForeign } set: { settings.lectureForeign = $0 }
+        Binding { isForeign } set: { settings.setLectureForeign($0, entry: currentEntry) }
     }
 
     @ViewBuilder
