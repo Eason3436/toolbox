@@ -3,8 +3,8 @@ import SwiftData
 
 enum AppTab: Hashable {
     case home
-    case decks
     case stats
+    case assistant
     case dictionary
     case settings
 }
@@ -14,6 +14,7 @@ struct RootView: View {
     @Environment(StoreModel.self) private var store
     @Environment(InboxService.self) private var inbox
     @Environment(ToastCenter.self) private var toasts
+    @Environment(ChatSession.self) private var assistant
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
 
@@ -26,19 +27,20 @@ struct RootView: View {
             } label: {
                 TabIcon(title: "首頁", systemImage: "house")
             }
-            Tab(value: AppTab.decks) {
-                NavigationStack {
-                    DecksView().appDestinations()
-                }
-            } label: {
-                TabIcon(title: "牌組", systemImage: "rectangle.stack")
-            }
             Tab(value: AppTab.stats) {
                 NavigationStack {
                     StatsView()
                 }
             } label: {
                 TabIcon(title: "紀錄", systemImage: "chart.bar")
+            }
+            // 助理放在分頁列正中間
+            Tab(value: AppTab.assistant) {
+                NavigationStack {
+                    ChatView()
+                }
+            } label: {
+                TabIcon(title: "助理", systemImage: "bubble.left.and.text.bubble.right")
             }
             Tab(value: AppTab.dictionary) {
                 NavigationStack {
@@ -49,7 +51,7 @@ struct RootView: View {
             }
             Tab(value: AppTab.settings) {
                 NavigationStack {
-                    SettingsView()
+                    SettingsView().appDestinations()
                 }
             } label: {
                 TabIcon(title: "設定", systemImage: "gearshape")
@@ -74,6 +76,8 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active:
+                // 離開超過 30 分鐘：助理換成新的對話
+                assistant.willEnterForeground()
                 // 每次回到前景都領一次 Claude 送來的字，順便更新學習紀錄
                 Task {
                     await importFromClaude()
@@ -81,6 +85,7 @@ struct RootView: View {
                     await refreshReminders()
                 }
             case .background:
+                assistant.didEnterBackground()
                 Task {
                     await refreshReminders()
                     await inbox.uploadSnapshot(context: context, force: true)

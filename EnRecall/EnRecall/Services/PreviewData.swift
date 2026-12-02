@@ -153,6 +153,8 @@ extension View {
             .environment(PreviewData.store)
             .environment(ToastCenter())
             .environment(PreviewData.inbox)
+            .environment(ChatSession())
+            .environment(StudySummaryCache())
             .tint(Color.er.primary)
     }
 }
