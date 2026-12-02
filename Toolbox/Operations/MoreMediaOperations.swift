@@ -661,18 +661,7 @@ struct AudioTranscribeOp: ToolOperation {
     }
 
     func run(inputs: [URL], params: Params, context: RunContext) async throws -> [URL] {
-        let status = await withCheckedContinuation { (c: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
-            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) }
-        }
-        guard status == .authorized else { throw ToolError("需要語音辨識權限，請到「設定 › 工具箱」開啟") }
         let language = params.string("language", "zh-TW")
-        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language)), recognizer.isAvailable else {
-            throw ToolError("這台裝置目前不能辨識這個語言")
-        }
-        // 只在手機上辨識：不支援離線的語言就停下來，不偷偷改送到 Apple 的伺服器。
-        guard recognizer.supportsOnDeviceRecognition else {
-            throw ToolError("這台裝置不能離線辨識這個語言。可以到「設定 › 一般 › 鍵盤 › 聽寫語言」下載這個語言後再試。")
-        }
         let srt = params.string("format", "txt") == "srt"
         return try await eachInput(inputs, context) { input in
             var source = input
@@ -682,12 +671,105 @@ struct AudioTranscribeOp: ToolOperation {
                 try await MediaExport.export(AVURLAsset(url: input), to: source, preset: AVAssetExportPresetAppleM4A, fileType: .m4a)
             }
             defer { if source != input { try? FileManager.default.removeItem(at: source) } }
-            context.report("辨識中，長的錄音需要一點時間…")
-            let transcription = try await Self.recognize(source, recognizer: recognizer)
+            let transcript: Transcript
+            if let analyzed = try await Self.analyze(source, language: language, context: context) {
+                transcript = analyzed
+            } else {
+                transcript = try await Self.legacy(source, language: language, context: context)
+            }
             let out = context.output(for: input, ext: srt ? "srt" : "txt")
-            try TextIO.write(srt ? Self.subtitles(transcription) : transcription.formattedString, to: out)
+            try TextIO.write(srt ? Self.subtitles(transcript.words) : transcript.text, to: out)
             return [out]
         }
+    }
+
+    /// 一個字（或一小段）和它在音訊裡的時間。text 保留辨識器給的空白，直接接起來就是原文。
+    struct Word: Sendable {
+        let start: Double
+        let end: Double
+        let text: String
+    }
+
+    struct Transcript: Sendable {
+        let text: String
+        let words: [Word]
+    }
+
+    /// iOS 26 的 SpeechAnalyzer：在手機上跑、專為長錄音設計，比舊的辨識器準，也會加標點。
+    /// 回傳 nil 代表這台裝置或這個語言不支援，改用舊的辨識器。
+    static func analyze(_ url: URL, language: String, context: RunContext) async throws -> Transcript? {
+        guard SpeechTranscriber.isAvailable,
+              let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: language)) else {
+            return nil
+        }
+        let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [],
+                                            attributeOptions: [.audioTimeRange])
+        if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            context.report("第一次用這個語言，下載語音模型中（只要一次）…")
+            try await request.downloadAndInstall()
+        }
+        context.report("辨識中，長的錄音需要一點時間…")
+        let file = try AVAudioFile(forReading: url)
+        let rate = file.processingFormat.sampleRate
+        let total = rate > 0 ? Double(file.length) / rate : 0
+        let report = ProgressScope.report
+        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        let collector = Task { () throws -> Transcript in
+            var lines: [String] = []
+            var words: [Word] = []
+            for try await result in transcriber.results {
+                let line = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !line.isEmpty { lines.append(line) }
+                for run in result.text.runs {
+                    let piece = String(result.text[run.range].characters)
+                    guard !piece.isEmpty else { continue }
+                    let range = run.audioTimeRange ?? result.range
+                    let start = range.start.seconds, end = range.end.seconds
+                    words.append(Word(start: start.isFinite ? start : 0, end: end.isFinite ? end : 0, text: piece))
+                }
+                let reached = result.range.end.seconds
+                if total > 0, reached.isFinite { report?(reached / total) }
+            }
+            return Transcript(text: lines.joined(separator: "\n"), words: words)
+        }
+        do {
+            if let last = try await analyzer.analyzeSequence(from: file) {
+                try await analyzer.finalizeAndFinish(through: last)
+            } else {
+                await analyzer.cancelAndFinishNow()
+            }
+        } catch {
+            collector.cancel()
+            throw error
+        }
+        return try await collector.value
+    }
+
+    /// 舊的辨識器（SFSpeechRecognizer），一樣只在手機上辨識。
+    static func legacy(_ url: URL, language: String, context: RunContext) async throws -> Transcript {
+        let status = await withCheckedContinuation { (c: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
+            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) }
+        }
+        guard status == .authorized else { throw ToolError("需要語音辨識權限，請到「設定 › 工具箱」開啟") }
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language)), recognizer.isAvailable else {
+            throw ToolError("這台裝置目前不能辨識這個語言")
+        }
+        // 只在手機上辨識：不支援離線的語言就停下來，不偷偷改送到 Apple 的伺服器。
+        guard recognizer.supportsOnDeviceRecognition else {
+            throw ToolError("這台裝置不能離線辨識這個語言。可以到「設定 › 一般 › 鍵盤 › 聽寫語言」下載這個語言後再試。")
+        }
+        context.report("辨識中，長的錄音需要一點時間…")
+        let transcription = try await recognize(url, recognizer: recognizer)
+        var words: [Word] = []
+        var previous: Character?
+        for segment in transcription.segments {
+            let needsSpace = previous != nil && !(previous.map(MD.isCJK) ?? false)
+                && !(segment.substring.first.map(MD.isCJK) ?? false)
+            words.append(Word(start: segment.timestamp, end: segment.timestamp + segment.duration,
+                              text: (needsSpace ? " " : "") + segment.substring))
+            previous = segment.substring.last ?? previous
+        }
+        return Transcript(text: transcription.formattedString, words: words)
     }
 
     static func recognize(_ url: URL, recognizer: SFSpeechRecognizer) async throws -> SFTranscription {
@@ -719,20 +801,22 @@ struct AudioTranscribeOp: ToolOperation {
     }
 
     /// 依停頓和長度把字詞分成一句句字幕。
-    static func subtitles(_ transcription: SFTranscription) -> String {
+    static func subtitles(_ words: [Word]) -> String {
         var cues: [(Double, Double, String)] = []
         var start = 0.0, end = 0.0, text = ""
-        for segment in transcription.segments {
-            let s = segment.timestamp, e = segment.timestamp + segment.duration
-            if !text.isEmpty && (s - end > 0.8 || e - start > 6 || text.count > 22) {
-                cues.append((start, end, text)); text = ""
-            }
-            if text.isEmpty { start = s }
-            let needsSpace = !text.isEmpty && !(text.last.map(MD.isCJK) ?? false) && !(segment.substring.first.map(MD.isCJK) ?? false)
-            text += (needsSpace ? " " : "") + segment.substring
-            end = e
+        func flush() {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { cues.append((start, end, trimmed)) }
+            text = ""
         }
-        if !text.isEmpty { cues.append((start, end, text)) }
+        for word in words {
+            let length = text.trimmingCharacters(in: .whitespaces).count
+            if length > 0 && (word.start - end > 0.8 || word.end - start > 6 || length > 22) { flush() }
+            if text.trimmingCharacters(in: .whitespaces).isEmpty { start = word.start }
+            text += word.text
+            end = Swift.max(end, word.end)
+        }
+        flush()
         func stamp(_ t: Double) -> String {
             let ms = Int((t * 1000).rounded())
             return String(format: "%02ld:%02ld:%02ld,%03ld", ms / 3_600_000, (ms / 60_000) % 60, (ms / 1000) % 60, ms % 1000)
