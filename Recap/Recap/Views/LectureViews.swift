@@ -456,6 +456,8 @@ struct LectureLiveView: View {
         .padding(.vertical, 10)
         .glassEffect(.regular, in: .rect(cornerRadius: 24))
         .padding(.horizontal, 12)
+        // 跟下面的分頁列留一點距離，兩塊玻璃才不會黏在一起
+        .padding(.bottom, 12)
     }
 }
 
