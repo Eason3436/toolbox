@@ -105,8 +105,8 @@ enum ReceiptService {
         }
     }
 
-    /// 用 Vision 在 iPhone 上辨識文字（照片用完就丟，不會存）
-    static func recognizeText(_ data: Data) async throws -> String {
+    /// 用 Vision 在 iPhone 上辨識文字（照片用完就丟，不會存），保留每段文字的位置
+    static func recognizeObservations(_ data: Data) async throws -> [ReceiptLayoutParser.Observation] {
         guard let image = UIImage(data: data)?.cgImage else { throw ReceiptError.noText }
         return try await Task.detached(priority: .userInitiated) {
             let request = VNRecognizeTextRequest()
@@ -114,57 +114,98 @@ enum ReceiptService {
             request.recognitionLanguages = ["zh-Hant", "en-US"]
             request.usesLanguageCorrection = true
             try VNImageRequestHandler(cgImage: image).perform([request])
-            // 把同一列（高度相近）的文字接成一行，品名、數量、金額才不會被拆開
-            let obs = (request.results ?? []).compactMap { o -> (box: CGRect, text: String)? in
+            return (request.results ?? []).compactMap { o -> ReceiptLayoutParser.Observation? in
                 guard let t = o.topCandidates(1).first?.string else { return nil }
-                return (o.boundingBox, t)
+                let b = o.boundingBox
+                return .init(text: t, minX: b.minX, minY: b.minY, width: b.width, height: b.height)
             }
-            .sorted { $0.box.midY > $1.box.midY }
-            var rows: [[(box: CGRect, text: String)]] = []
-            for o in obs {
-                if let last = rows.last?.first,
-                   abs(last.box.midY - o.box.midY) < max(last.box.height, o.box.height) * 0.55 {
-                    rows[rows.count - 1].append(o)
-                } else {
-                    rows.append([o])
-                }
-            }
-            let lines = rows.map { row in
-                row.sorted { $0.box.minX < $1.box.minX }.map(\.text).joined(separator: "   ")
-            }
-            return lines.joined(separator: "\n")
         }.value
     }
 
-    /// 照片 → 文字 → Apple Intelligence 整理成發票＋建議分類
+    /// 照片 → 文字 → 版面解析品項／金額，Apple Intelligence 補店名＋建議分類
     @MainActor
     static func analyze(imageData: Data, income: Bool) async throws -> (Receipt, categoryName: String) {
-        let text = try await recognizeText(imageData)
+        let observations = try await recognizeObservations(imageData)
+        // 把同一列（高度相近）的文字接成一行，品名、數量、金額才不會被拆開
+        let lines = ReceiptLayoutParser.lines(from: observations)
+        let text = lines.map { $0.map(\.text).joined(separator: "   ") }.joined(separator: "\n")
         guard text.trimmingCharacters(in: .whitespacesAndNewlines).count > 3 else { throw ReceiptError.noText }
-        guard NoticeParser.aiAvailable else { throw ReceiptError.aiUnavailable(NoticeParser.aiStatusText) }
+        let layout = ReceiptLayoutParser.parse(lines)
+        let layoutItems: [Receipt.Item]? = layout.itemsAreReliable
+            ? layout.items.map { .init(name: $0.name, quantity: $0.quantity, price: $0.price) }
+            : nil
+
+        // 照版面讀得到的就不讓 AI 猜：品項、合計、發票號碼、日期、地址
+        func merged(store: String, invoiceNumber: String, date: String, items: [Receipt.Item],
+                    total: Double, address: String) -> Receipt {
+            let finalItems = layoutItems ?? items.map(sanitized)
+            var finalTotal = layout.total ?? total
+            if finalTotal <= 0 { finalTotal = finalItems.reduce(0) { $0 + $1.price } }
+            let aiAddress = address.trimmingCharacters(in: .whitespaces)
+            // 地址：發票上「地址：」那行最準；沒有就用 AI 的，再沒有從文字裡找地址或「○○門市／○○店」
+            let place: String? = layout.address
+                ?? (aiAddress.isEmpty ? (BranchMatcher.address(in: text) ?? Self.branchName(in: text)) : aiAddress)
+            var storeName = store.trimmingCharacters(in: .whitespaces)
+            if storeName.isEmpty, let c = layout.company { storeName = ReceiptLayoutParser.shortStoreName(c) }
+            return Receipt(store: storeName,
+                           invoiceNumber: layout.invoiceNumber ?? invoiceNumber,
+                           date: layout.date ?? date,
+                           items: finalItems,
+                           total: max(finalTotal, 0),
+                           address: place)
+        }
+
+        // 沒有 Apple Intelligence：版面讀得出來就照樣用，只是沒有建議分類
+        guard NoticeParser.aiAvailable else {
+            if layoutItems != nil || layout.total != nil {
+                return (merged(store: "", invoiceNumber: "", date: "", items: [], total: 0, address: ""), "")
+            }
+            throw ReceiptError.aiUnavailable(NoticeParser.aiStatusText)
+        }
         let pool = Store.categories(income: income)
         let names = pool.map(\.name)
         let session = LanguageModelSession(instructions: """
         你是記帳 App 的發票整理助理。使用者會給你一張台灣電子發票或收據照片辨識出來的文字（可能有錯字或順序亂掉），
         請整理出店名、發票號碼、日期、購買品項與總金額，並依照「買了什麼東西」選出最適合的分類。
         例如奶茶、咖啡是飲料或下午茶；便當是午餐或晚餐；洗衣精是日用品。只能使用文字裡出現的資訊，不要編造品項。
-        每一行通常是「品名   數量   金額」。品名要用商品的名字（例如「重乳黑烏龍奶茶4C」），
+        每一行通常是「品名   數量   小計」：「x1」「×2」是數量，每一行最右邊的數字是這一項的小計金額，不是數量。
+        沒有寫數量就是 1。品名要用商品的名字（例如「重乳黑烏龍奶茶4C」），
         絕對不要把表頭或統計字樣（品名、數量、單價、小計、合計、總計、應稅、找零、載具）當成品名。
         """)
-        let prompt = "分類清單：\(names.joined(separator: "、"))\n\n發票文字：\n\(text.prefix(2500))"
+        var prompt = "分類清單：\(names.joined(separator: "、"))\n\n發票文字：\n\(text.prefix(2500))"
+        if let items = layoutItems {
+            let list = items.map { "\($0.name) ×\($0.quantity.formatted()) 小計 \($0.price.formatted())" }
+            prompt += "\n\n已確認的品項：\n" + list.joined(separator: "\n")
+        }
         do {
             let r = try await session.respond(to: prompt, generating: AIReceipt.self).content
-            let aiAddress: String = r.address.trimmingCharacters(in: .whitespaces)
-            // AI 沒抓到時，從辨識文字裡找地址或「○○門市／○○店」
-            let place: String? = aiAddress.isEmpty ? (BranchMatcher.address(in: text) ?? Self.branchName(in: text)) : aiAddress
-            let receipt = Receipt(store: r.store, invoiceNumber: r.invoiceNumber, date: r.date,
-                                  items: r.items.map { .init(name: $0.name, quantity: $0.quantity, price: $0.price) },
-                                  total: r.total,
-                                  address: place)
+            let receipt = merged(store: r.store, invoiceNumber: r.invoiceNumber, date: r.date,
+                                 items: r.items.map { .init(name: $0.name, quantity: $0.quantity, price: $0.price) },
+                                 total: r.total, address: r.address)
             return (receipt, r.category)
         } catch {
+            if layoutItems != nil || layout.total != nil {
+                return (merged(store: "", invoiceNumber: "", date: "", items: [], total: 0, address: ""), "")
+            }
             throw ReceiptError.failed(error.localizedDescription)
         }
+    }
+
+    /// AI 的品項：數量明顯是把小計看成數量時改回來
+    private static func sanitized(_ item: Receipt.Item) -> Receipt.Item {
+        var i = item
+        if !i.quantity.isFinite || i.quantity <= 0 { i.quantity = 1 }
+        if i.quantity > 1 {
+            // 數量跟小計一樣（45 ×45）、或小計是 0（數量其實是金額）
+            if i.price == 0 { i.price = i.quantity; i.quantity = 1 }
+            else if i.quantity == abs(i.price) { i.quantity = 1 }
+            // 數量比小計還大、小計又像數量（45 ×… 小計 1）
+            else if i.price > 0, i.quantity >= 10, i.quantity > i.price, i.price <= 20, i.price.rounded() == i.price {
+                swap(&i.quantity, &i.price)
+            }
+        }
+        if i.quantity > 999 || (i.quantity.rounded() != i.quantity && i.quantity > 50) { i.quantity = 1 }
+        return i
     }
 
     /// 發票上的分店名稱，例如「彰化林森門市」「信義店」
