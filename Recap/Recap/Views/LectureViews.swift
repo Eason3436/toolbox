@@ -673,8 +673,7 @@ struct LectureDetailView: View {
                     }
                 } label: { Image(systemName: "ellipsis") }
             }
-            .fileImporter(isPresented: $importingFile, allowedContentTypes: Self.importTypes) { result in
-                guard case .success(let url) = result else { return }
+            .documentPicker(isPresented: $importingFile, types: Self.importTypes) { url in
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 let data = (try? Data(contentsOf: url)) ?? Data()
