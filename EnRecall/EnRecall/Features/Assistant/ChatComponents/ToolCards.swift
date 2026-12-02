@@ -152,8 +152,13 @@ struct WordProposalView: View {
     let proposal: WordProposal
     @Environment(ChatSession.self) private var session
     @State private var editing: WordProposal.Item?
+    @State private var showsAll = false
+
+    /// 卡片裡直接列幾個字；更多的到「全部」那頁看（一張很長的卡放在對話裡，捲動會卡、畫面會錯）
+    static let inlineLimit = 6
 
     private var included: Int { proposal.items.filter(\.included).count }
+    private var visibleItems: ArraySlice<WordProposal.Item> { proposal.items.prefix(Self.inlineLimit) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -165,16 +170,36 @@ struct WordProposalView: View {
                 }
             }
             VStack(spacing: 0) {
-                ForEach(proposal.items) { item in
+                ForEach(visibleItems) { item in
                     WordProposalRow(item: item, isEditable: isPending) {
-                        toggle(item.id)
+                        session.toggleWord(item.id, in: cardID)
                     } edit: {
                         editing = item
                     }
-                    if item.id != proposal.items.last?.id {
+                    if item.id != visibleItems.last?.id {
                         Divider().overlay(Color.er.outline)
                     }
                 }
+            }
+            if proposal.items.count > Self.inlineLimit {
+                Button {
+                    showsAll = true
+                } label: {
+                    HStack {
+                        Text("全部 \(proposal.items.count.formatted()) 個字")
+                        Spacer()
+                        Image(systemName: "chevron.forward")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Color.er.textTertiary)
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Color.er.text)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 40)
+                    .background(Color.er.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
             if !proposal.rejected.isEmpty {
                 Text("沒加入：" + proposal.rejected.map { "\($0.word)（\($0.reason)）" }.joined(separator: "、"))
@@ -188,13 +213,11 @@ struct WordProposalView: View {
         }
         .erCard()
         .sheet(item: $editing) { item in
-            WordEditSheet(item: item) { updated in
-                session.editCard(cardID) { kind in
-                    guard case .words(var p) = kind, let index = p.items.firstIndex(where: { $0.id == updated.id }) else { return }
-                    p.items[index] = updated
-                    kind = .words(p)
-                }
-            }
+            WordEditSheet(item: item) { session.updateWord($0, in: cardID) }
+        }
+        .sheet(isPresented: $showsAll) {
+            WordListSheet(cardID: cardID)
+                .environment(session)
         }
         .sensoryFeedback(.success, trigger: proposal.state) { _, new in
             if case .added = new { return true }
@@ -203,12 +226,112 @@ struct WordProposalView: View {
     }
 
     private var isPending: Bool { proposal.state == .pending && session.isAwaiting(cardID) }
+}
 
-    private func toggle(_ id: UUID) {
-        session.editCard(cardID) { kind in
+/// 確認卡上的勾選、編輯（卡片和「全部」那頁共用）
+private extension ChatSession {
+    func toggleWord(_ id: UUID, in cardID: UUID) {
+        editCard(cardID) { kind in
             guard case .words(var p) = kind, let index = p.items.firstIndex(where: { $0.id == id }) else { return }
             p.items[index].included.toggle()
             kind = .words(p)
+        }
+    }
+
+    func setAllWords(included: Bool, in cardID: UUID) {
+        editCard(cardID) { kind in
+            guard case .words(var p) = kind else { return }
+            for index in p.items.indices { p.items[index].included = included }
+            kind = .words(p)
+        }
+    }
+
+    func updateWord(_ updated: WordProposal.Item, in cardID: UUID) {
+        editCard(cardID) { kind in
+            guard case .words(var p) = kind, let index = p.items.firstIndex(where: { $0.id == updated.id }) else { return }
+            p.items[index] = updated
+            kind = .words(p)
+        }
+    }
+}
+
+/// 確認卡的「全部 N 個字」：用 List 一個一個畫（很長也不卡），可以勾選、編輯，直接加入
+private struct WordListSheet: View {
+    let cardID: UUID
+    @Environment(ChatSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @State private var editing: WordProposal.Item?
+
+    private var proposal: WordProposal? {
+        if case .words(let p) = session.card(cardID)?.kind { return p }
+        return nil
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let proposal {
+                    list(proposal)
+                }
+            }
+            .erPageBackground()
+            .navigationTitle(proposal?.deck ?? "")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成", systemImage: "checkmark") { dismiss() }
+                }
+            }
+            .sheet(item: $editing) { item in
+                WordEditSheet(item: item) { session.updateWord($0, in: cardID) }
+            }
+        }
+    }
+
+    private func list(_ proposal: WordProposal) -> some View {
+        let isPending = proposal.state == .pending && session.isAwaiting(cardID)
+        let included = proposal.items.filter(\.included).count
+        return List {
+            Section {
+                ForEach(proposal.items) { item in
+                    WordProposalRow(item: item, isEditable: isPending) {
+                        session.toggleWord(item.id, in: cardID)
+                    } edit: {
+                        editing = item
+                    }
+                    .listRowBackground(Color.er.surface)
+                }
+            } header: {
+                HStack {
+                    Text("\(included.formatted())／\(proposal.items.count.formatted()) 個字")
+                    Spacer()
+                    if isPending {
+                        Button(included == proposal.items.count ? "全部取消" : "全選") {
+                            session.setAllWords(included: included != proposal.items.count, in: cardID)
+                        }
+                        .font(.footnote.weight(.medium))
+                        .buttonStyle(.borderless)
+                    }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .safeAreaInset(edge: .bottom) {
+            if isPending {
+                Button {
+                    session.resolve(cardID, .confirm)
+                    dismiss()
+                } label: {
+                    Text("加入〈\(proposal.deck)〉 · \(included.formatted())")
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(included == 0)
+                .padding(.horizontal, Theme.Spacing.page)
+                .padding(.bottom, 8)
+            }
         }
     }
 }

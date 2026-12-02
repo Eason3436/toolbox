@@ -11,6 +11,11 @@ struct ChangelogView: View {
     }
 
     static let entries: [Entry] = [
+        Entry(version: "0.26.1", date: day(2, month: 12), notes: [
+            "拍單字表後關掉螢幕不會再失敗：請求交給系統繼續傳，回到 App 就接著做完",
+            "辨識圖片比較快：單字表只列英文字、查單字庫和辨識同時進行，單字庫有的字不用再重寫一次",
+            "確認卡只列前幾個字，其他的點「全部 N 個字」看，可以全選、編輯、直接加入；卡片和輸入框一樣寬，很長的清單不會再畫錯",
+        ]),
         Entry(version: "0.26.0", date: day(2, month: 12), notes: [
             "助理思考時，旁邊的轉圈圈換成跟 Recap 一樣的光球動畫：查單字、看照片、加進牌組、做 PDF 各有自己的動畫",
         ]),

@@ -16,13 +16,13 @@ enum ToolRegistry {
 [
   {
     "name": "report_image_content",
-    "description": "使用者上傳圖片時必須最先呼叫。完整轉錄圖片中的英文內容（含手寫），供後續步驟使用。好幾張圖就合在一起轉錄，用空行分開。",
+    "description": "使用者上傳圖片時在第一輪呼叫（要加單字的話，同一輪一起呼叫 lookup_words，不用等這個的結果）。轉錄圖片中的英文內容（含手寫），供後續步驟使用。好幾張圖就合在一起轉錄，用空行分開。",
     "input_schema": {
       "type": "object",
       "properties": {
         "transcript": {
           "type": "string",
-          "description": "圖片中的完整內容，保留原本的條列與換行"
+          "description": "單字表、課本單字：只列英文單字與片語，一行一個（不抄中文、例句、音標、頁碼）。文章或要整理句型：完整轉錄，保留原本的段落與換行"
         },
         "image_type": {
           "type": "string",
@@ -48,7 +48,7 @@ enum ToolRegistry {
   },
   {
     "name": "lookup_words",
-    "description": "查單字庫（學測 Level 1–6、學測片語總表）裡有沒有這些字。found 的字直接用回傳的資料。",
+    "description": "查單字庫（學測 Level 1–6、學測片語總表）裡有沒有這些字。found 的字直接用單字庫的內容，加入時只要給 word 和 library_word_id。",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -69,7 +69,7 @@ enum ToolRegistry {
   },
   {
     "name": "add_words",
-    "description": "把單字加進 App 的牌組（牌組不存在會自動建立）。會先給使用者看確認卡，使用者按加入才寫入；取消會回 cancelled。單字庫有的字一律用單字庫的內容。",
+    "description": "把單字加進 App 的牌組（牌組不存在會自動建立）。會先給使用者看確認卡，使用者按加入才寫入；取消會回 cancelled。單字庫有的字一律用單字庫的內容：這些字只給 word 和 library_word_id，不要重寫中文和例句（App 會自己補）。只有 not_found 的字才要 pos、zh、example、example_zh。",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -101,7 +101,7 @@ enum ToolRegistry {
               },
               "library_word_id": {
                 "type": "string",
-                "description": "lookup_words 回傳的 id；有就填"
+                "description": "lookup_words 回傳的 id；有就填，而且其他欄位都不用給"
               }
             },
             "required": [

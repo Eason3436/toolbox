@@ -38,9 +38,8 @@ enum WordTools {
             "word": .string(entry.word),
             "zh": .string(entry.zh),
         ]
+        // 例句不回給模型：加入時 App 自己從單字庫補，模型只要 id（回傳越短、下一輪越快）
         dict["pos"] = entry.pos.map(JSONValue.string) ?? .null
-        dict["example"] = entry.example.map(JSONValue.string) ?? .null
-        dict["example_zh"] = entry.exampleZh.map(JSONValue.string) ?? .null
         return .object(dict)
     }
 

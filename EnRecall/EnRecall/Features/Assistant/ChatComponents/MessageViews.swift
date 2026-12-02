@@ -38,7 +38,8 @@ struct UserBubble: View {
     }
 }
 
-/// 模型的回覆：靠 leading、卡片底，支援粗體、條列；下面接工具卡片
+/// 模型的回覆：靠 leading、卡片底，支援粗體、條列；上面接工具卡片。
+/// 工具卡片跟輸入框一樣寬，只有文字泡泡在 trailing 留空（像對話）
 struct ModelReply: View {
     let message: ChatMessage
     @Environment(ChatSession.self) private var session
@@ -55,6 +56,7 @@ struct ModelReply: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.er.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card + 4, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card + 4, style: .continuous).strokeBorder(Color.er.outline))
+                    .padding(.trailing, 24)
             }
             if let error = message.error {
                 HStack(spacing: 10) {
@@ -72,7 +74,6 @@ struct ModelReply: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.trailing, 24)
     }
 }
 

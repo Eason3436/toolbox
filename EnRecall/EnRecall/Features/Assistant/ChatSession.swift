@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftData
+import UIKit
 
 /// 助理的對話：訊息、送給模型的紀錄、工具呼叫迴圈、30 分鐘重置。
 /// 跟著 App 活著（EnRecallApp 放進 environment），離開聊天頁再回來對話還在
@@ -22,6 +23,12 @@ final class ChatSession: ToolHost {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var pending: [UUID: CheckedContinuation<ConfirmDecision, Never>] = [:]
     @ObservationIgnored private var backgroundedAt: Date?
+    /// 進背景幾次了：請求途中有沒有離開 App 用這個比
+    @ObservationIgnored private var backgroundCount = 0
+    /// 在背景時要送下一個請求：等回到 App 再送
+    @ObservationIgnored private var activeWaiters: [CheckedContinuation<Void, Never>] = []
+    /// 關螢幕後系統多給的一點時間（跑完手上的工具、收尾）
+    @ObservationIgnored private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     /// 目前正在寫的那則模型回覆
     @ObservationIgnored private var replyID: UUID?
     /// 這一次執行的代號：重置後舊的迴圈不能再動畫面
@@ -95,6 +102,7 @@ final class ChatSession: ToolHost {
         progress = "思考中…"
         let run = UUID()
         runID = run
+        holdBackgroundTime()
         task = Task { [weak self] in
             await self?.runLoop(effort: precise ? AssistantConfig.preciseEffort : AssistantConfig.normalEffort, run: run)
         }
@@ -106,17 +114,28 @@ final class ChatSession: ToolHost {
         let client = ClaudeClient()
         var rounds = 0
         var errorCounts: [String: Int] = [:]
+        var autoRetries = 0
         defer { finish(run) }
 
         while !Task.isCancelled {
+            // 在背景開始的請求系統會延後送，所以等回到 App 再送；已經送出的請求關螢幕也會傳完（AssistantTransport）
+            await waitUntilActive()
+            guard !Task.isCancelled else { return }
             let payload = RequestBuilder.messages(history: history, messages: messages)
             progress = RequestBuilder.imageCount(payload) > 0 && rounds == 0 ? "看圖片中…" : "思考中…"
             let response: ClaudeResponse
+            let leftBefore = backgroundCount
             do {
                 response = try await client.send(RequestBuilder.request(messages: payload, effort: effort))
             } catch {
                 guard !Task.isCancelled else { return }
                 let failure = error as? AssistantError ?? .network
+                // 途中離開 App 而斷線：回到 App 後自動從同一步接著送，不用按重試
+                if failure == .network, backgroundCount != leftBefore || !isAppActive,
+                   autoRetries < AssistantConfig.maxAutoRetries {
+                    autoRetries += 1
+                    continue
+                }
                 updateReply { $0.error = failure.errorDescription; $0.canRetry = failure.isRetryable }
                 return
             }
@@ -163,6 +182,7 @@ final class ChatSession: ToolHost {
         runID = nil
         progress = nil
         task = nil
+        releaseBackgroundTime()
         retireRecognizedImages()
         if let replyID, let index = messages.firstIndex(where: { $0.id == replyID }),
            messages[index].text == nil, messages[index].cards.isEmpty, messages[index].error == nil {
@@ -290,16 +310,54 @@ final class ChatSession: ToolHost {
         progress = nil
         replyID = nil
         runID = nil
+        releaseBackgroundTime()
+        resumeActiveWaiters()
     }
 
     func didEnterBackground(at date: Date = Date()) {
         backgroundedAt = date
+        backgroundCount += 1
     }
 
     func willEnterForeground(at date: Date = Date()) {
-        defer { backgroundedAt = nil }
-        guard let backgroundedAt, date.timeIntervalSince(backgroundedAt) > AssistantConfig.resetAfter else { return }
+        defer {
+            backgroundedAt = nil
+            resumeActiveWaiters()
+        }
+        // 還在跑（請求傳到一半、回覆剛到）就接著做完，不重置；等確認卡的照舊重置
+        guard let backgroundedAt, date.timeIntervalSince(backgroundedAt) > AssistantConfig.resetAfter,
+              task == nil || !pending.isEmpty else { return }
         reset()
+    }
+
+    // MARK: 背景
+
+    private var isAppActive: Bool { UIApplication.shared.applicationState != .background }
+
+    private func waitUntilActive() async {
+        while !isAppActive, !Task.isCancelled {
+            await withCheckedContinuation { activeWaiters.append($0) }
+        }
+    }
+
+    private func resumeActiveWaiters() {
+        let waiters = activeWaiters
+        activeWaiters = []
+        waiters.forEach { $0.resume() }
+    }
+
+    private func holdBackgroundTime() {
+        guard backgroundTaskID == .invalid else { return }
+        backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "EnRecall assistant") { [weak self] in
+            // 時間到：交還給系統。送出去的請求由背景 session 繼續傳，回到 App 再接著做
+            MainActor.assumeIsolated { self?.releaseBackgroundTime() }
+        }
+    }
+
+    private func releaseBackgroundTime() {
+        guard backgroundTaskID != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTaskID)
+        backgroundTaskID = .invalid
     }
 
     var isEmpty: Bool { messages.isEmpty }

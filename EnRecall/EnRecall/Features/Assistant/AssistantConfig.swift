@@ -25,6 +25,8 @@ enum AssistantConfig {
 
     /// 代理那邊用串流等完整回覆，這裡要等久一點
     static let requestTimeout: TimeInterval = 180
+    /// 離開 App 時斷線：回到 App 後自動接著送幾次
+    static let maxAutoRetries = 2
 }
 
 enum AssistantMode: String, CaseIterable, Identifiable {

@@ -211,13 +211,18 @@ struct ERCardModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-        content
+        let card = content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.er.surface, in: shape)
             .overlay(shape.strokeBorder(Color.er.outline, lineWidth: 1))
-            // 深色模式的 shadow 色是全透明，靠 surface 分層
-            .shadow(color: elevated ? Color.er.shadow : Color.clear, radius: 1, y: 1)
+        // 陰影（連透明的也是）要把整張卡另外畫一層，很長的卡會變慢、畫錯，所以只有 elevated 才加。
+        // 深色模式的 shadow 色是全透明，靠 surface 分層
+        if elevated {
+            card.shadow(color: Color.er.shadow, radius: 1, y: 1)
+        } else {
+            card
+        }
     }
 }
 

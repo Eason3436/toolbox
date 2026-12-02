@@ -129,7 +129,8 @@ struct ClaudeClient: Sendable {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: urlRequest)
+            // 背景 session：送出後關螢幕也會傳完（AssistantTransport）
+            (data, response) = try await AssistantTransport.shared.data(for: urlRequest)
         } catch {
             throw AssistantError.network
         }
