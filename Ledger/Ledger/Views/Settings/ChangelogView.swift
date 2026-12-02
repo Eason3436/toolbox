@@ -14,6 +14,12 @@ enum Changelog {
     static var current: String { releases.first?.version ?? "" }
 
     static let releases: [Release] = [
+        Release(version: "1.17.0", date: "2026-12-02", title: "發票辨識更準", items: [
+            "掃發票時照發票的版面讀品名、數量、小計，不會再把小計看成數量",
+            "折扣（例如促銷折扣 -4）照負數記；品項加起來會跟合計對一下",
+            "發票號碼、日期、地址直接照發票上的字，不會把「115年11-12月」的期別當成日期",
+            "沒有 Apple Intelligence 時也能從發票讀出品項和金額（只是不會建議分類）",
+        ]),
         Release(version: "1.16.1", date: "2026-11-12", title: "設定頁修正", items: [
             "修正：捷徑預設帳戶、觸覺回饋、Face ID、主要幣別等列的圖示沒有外框",
             "修正：新增帳戶、選擇 iCloud 資料夾等按鈕文字變成藍色",

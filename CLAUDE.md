@@ -36,7 +36,7 @@ Release 的 tag 每次建置都會被刪掉重建（同一個 tag 永遠放最�
 - PDF：轉 Markdown、合併、拆分、轉圖、加解密碼
 - 文件（MD/HTML/TXT/CSV/JSON/Office）：轉 PDF、DOCX、Markdown、繁簡轉換、修亂碼
 - **功能包**：JSON 檔把內建積木串成新功能，不用重新打包（格式見 `README.md`）
-- 捷徑／Siri（`Toolbox/Intents`）、長時間工作用 `BGContinuedProcessingTask`（系統 Live Activity）；在 LiveContainer 裡另外用 LC 通用即時動態顯示進度（`Toolbox/LiveContainer/`，`LCLiveActivityAttributes.swift` 從 `LiveContainer/overlay` 原封不動複製，改了要兩邊一起改）
+- 捷徑／Siri（`Toolbox/Intents`）、長時間工作用 `BGContinuedProcessingTask`（系統 Live Activity）；在 LiveContainer 裡另外用 LC 通用即時動態顯示進度（`Toolbox/LiveContainer/`，`LCLiveActivityAttributes.swift` 從 `LiveContainer/overlay` 原封不動複製，Recap 的 `Services/` 也有一份，改了三份一起改，`livecontainer.yml` 會比對）
 - 結構：`Engine/`（積木註冊、功能包）、`Operations/`（各類處理）、`Views/`、`Services/`
 - iOS 26 起；Bundle ID `com.eason3436.toolbox`；Swift 5
 
@@ -57,6 +57,7 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - 介面（1.1.0，2026-12-02 依畫布 https://claude.ai/artifact/9hezYnrx1bSj9hbKZUcAvZ 的合併版）：今天頁＝深色錄音卡＋一天色帶（`DayRibbon`）＋Recap＋待辦／下一節課＋追問，時間軸是一張張卡片（`MomentCard`，待辦直接加提醒事項／行事曆，課堂也在時間軸）；上課畫面「閱讀／字幕」兩種模式（`LectureLiveView`，預設在設定 → 外觀）；即時字幕時螢幕不熄（`isIdleTimerDisabled`），15 秒沒碰進專注畫面（藏導覽列／分頁列／控制列，只留字幕＋摘要鍵，`Theme.oled` 純黑）；課堂的最近 N 分鐘重點會整理「老師提問」（`LectureQA`，英文問題附英文答）；紀錄頁最上面熱度月曆（`ActivityCalendar`）。元件在 `Views/DayViews.swift`
 - 配色：`Views/Theme.swift`（`AppPalette` 9 組、淺色／深色各一套，跟 EnRecall 同一批色票；`ThemeStore` 存 UserDefaults；畫面用 `Theme.bg/card/accent/hero/lecture/rec…`，顏色只寫在這個檔案）。List／Form 用 `.themedList()`＋各 Section `.listRowBackground(Theme.card)`
 - iOS 27、**Swift 5 語言模式**（刻意選的，避免音訊 tap callback 的 Swift 6 isolation crash）
+- 1.5.1：裝在 LiveContainer 裡時，錄音的即時動態改用 LC 的通用格式（`Services/LiveActivityManager.swift`＋`Services/LCLiveActivityAttributes.swift` 副本），沒有暫停／停止按鈕，點了打開 Recap
 - HealthMi 曾經內嵌在 Recap，已移除（免費帳號拿不到 HealthKit 權限），除非使用者要求不要加回去
 
 ### Ledger 記帳（`Ledger/`）
@@ -82,6 +83,7 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 ### LiveContainer 捷徑版（`LiveContainer/`）
 [LiveContainer](https://github.com/LiveContainer/LiveContainer)（AGPL-3.0）的修改版。使用者把自己的 App 裝在 LiveContainer 裡跑，但裝在裡面的 App 的捷徑動作系統看不到，所以在 LiveContainer 自己的 App Intents 延伸功能加了動作：開啟裡面的 App、傳資料到 App 收件匣、記帳：從通知記帳／快速記一筆。背景動作把 JSON 放到 `<guest home>/Library/LCShortcutInbox/`，Ledger 回到前景時讀取（`Ledger/Ledger/Services/LiveContainerInbox.swift`）。另加「App 更新」：比對 GitHub release asset 的 `updated_at`，一鍵更新上面這些 App。另加即時動態：裡面的 App 用通用格式 `LCLiveActivityAttributes` 開即時動態，由 `LiveContainer/LiveActivityWidget/`（CI 另外用 XcodeGen 編、複製進 PlugIns）畫在動態島。
 - 新檔案放 `overlay/`（複製進上游），修改用 `patches/*.patch`（git apply）；上游 commit 釘在 `9108ae6`，可用 workflow_dispatch 輸入換
+- 上游缺的翻譯放 `strings/<語言>.json`，CI 用 `scripts/merge_strings.py` 合併進 `Localizable.xcstrings`（不要用 patch 改那個 3 萬行的檔案）
 - Bundle ID 跟官方一樣（`com.kdt.livecontainer`），會覆蓋原本的；安裝時要選「保留 App 延伸功能」
 - 細節見 `LiveContainer/README.md`
 
@@ -116,6 +118,8 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - **Bundle ID 是 `com.yueze.driveplayer`**（規劃書指定，Google OAuth iOS 用戶端綁這個），不是 `com.eason3436.` 前綴；使用者照規劃書用 Sideloadly（不改 Bundle ID）安裝
 - iOS 18 起、**Swift 6 語言模式**（strict concurrency complete）；SwiftData 存在 `Application Support/DrivePlayer.store`
 - 0.3.0（使用者給了參考 App 的截圖）：詳細頁整張海報＋片名 logo＋海報主色底（`UI/Detail/DetailComponents.swift`）、規格 logo、播放／字幕設定（`Util/Prefs.swift`、`UI/Settings/PlaybackSettingsView.swift`、`SubtitleSettingsView.swift`）、外掛字幕自己畫（`Core/Subtitles.swift`、`Player/PlayerView.swift`）、全 App `softScrollEdges()`。TMDB 資料加欄位時把 `MetadataMatcher.metadataVersion` 加 1，讀規格加欄位時把 `SpecProbe.version` 加 1，舊資料會自己補
+- 0.4.2：MP4 裡只有杜比 TrueHD 音軌時，代理把它換成邊播邊解的 PCM（`Packages/Core/Sources/Core/TrueHD/`，解碼器照 FFmpeg mlpdec 移植、LGPL；`App/Streaming/TrueHDTranscoder.swift`），播放器還是 AVPlayer。DTS 還是不行
+- 0.5.0：播放前的載入畫面（片名 logo 當進度條，`Player/PlayerLoadingView.swift`）；音軌選單（`Core/AudioTracks.swift`，電影記 `MediaItem.audioTrackChoice`、劇集記 `Show.audioKey`），所有 TrueHD 音軌都轉；首頁輪播海報不動、logo 層滑動，首頁底色跟著輪播海報的主色（`CarouselTint`）
 - 0.4.0：首頁推薦輪播＋分類（類型／評分／年代／分級）、詳細頁用 TMDB 無字海報疊 logo、集數橫排、「不需要配對」（`MatchState.ignored`，放首頁「其他影片」）。更新日誌：`DrivePlayer/App/UI/Settings/ChangelogView.swift`（設定 → 關於 → 更新日誌），每次更新加一筆並同步改 `DrivePlayer/project.yml` 的 `MARKETING_VERSION`
 - 細節、跟規劃書不同的地方、驗收步驟見 `DrivePlayer/README.md`
 
@@ -154,3 +158,39 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - 方向用 leading／trailing，不要用 left／right；有方向性的圖示（返回、播放進度、箭頭）要能在 RTL 語系鏡像。數字、金額、日期與時間軸用 `formatted()`／`FormatStyle` 依語系處理，不要手動拼字串
 - 觸覺回饋用系統的 `sensoryFeedback`／`UIFeedbackGenerator`（success、warning、error、selection、impact），要跟視覺事件同步，不要過度使用
 - Bundle ID 前綴 `com.eason3436.`
+
+## Notion 共同記憶（AI記憶庫）
+
+這個 repo 裡有我所有的 iOS App：工具箱（Toolbox）、EnRecall iOS 版、Driveplay、照片清理 App、Recap。
+我會在不同 AI（Claude App、Claude Code、Muse、ChatGPT）之間切換，大家透過 Notion 的「AI記憶庫」共享進度。
+
+相關頁面：
+- AI記憶庫（目錄與規則）：https://app.notion.com/p/42705847cad0807388f3e9cd6b9fdb25
+- iOS App 開發：https://app.notion.com/p/42705847cad0811782c3ecea368c5018
+- AI 傳話區：https://app.notion.com/p/42705847cad0819cb5f9e30bba151df4
+
+### 開始工作前
+1. 判斷這次要改的是哪個 App。
+2. 讀「iOS App 開發」頁中該 App 的段落，尤其是「目前進度」，確認有沒有在別的 AI 做過的規劃或決定，不要問我已經寫在上面的事。
+3. 看「AI 傳話區」有沒有「收件」是 Claude Code、「狀態」是「待處理」的請求；有的話先改成「進行中」再處理，做完把結果寫進「結果」並改成「完成」，做不到就寫原因並改成「失敗」。
+
+### 工作中
+- 每完成一個功能、修好一個 bug、或做出設計決定時，更新該 App 的「目前進度」。
+- 該 App 還沒有「目前進度」區塊的話，在它的段落最後新增，格式如下：
+  ### 目前進度
+  - 狀態：開發中／規劃中／暫停
+  - 正在做：
+  - 下一步：
+  - 最後更新：YYYY-MM-DD HH:mm（Claude Code）
+- 需要上網設定、Supabase、建立 API 等工作，到「AI 傳話區」新增一筆請求：寄件填 Claude Code、收件填 Muse、相關專案填 iOS App 開發，內容寫清楚到不用再問。
+
+### 結束工作前
+- 一定要更新一次「目前進度」。
+
+### 規則
+- 只改正在做的那個 App 的段落，不要動其他 App 或其他頁面。
+- 同一個 App 就改原本的內容，不要重複新增段落。
+- 不要把 API 金鑰、密碼、驗證碼寫進 Notion 或 commit 進 repo。
+- 寫進 Notion 的每一筆內容都要標明是 Claude 寫的：段落或項目後面加「（Claude Code，YYYY-MM-DD）」，傳話區的「寄件」填 Claude Code、「結果」開頭寫「Claude Code：」。
+- 這個 GitHub 帳號是哥哥的，只動這個 repo，不要碰其他 repo。
+- 刪除或無法復原的操作要先問我。
