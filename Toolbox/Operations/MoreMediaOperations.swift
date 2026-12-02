@@ -559,6 +559,7 @@ struct VideoMergeOp: ToolOperation {
         }
         var cursor = CMTime.zero
         var hasAudio = false
+        var segments: [Segment] = []
         for (index, input) in inputs.enumerated() {
             context.report("讀取 \(index + 1)/\(inputs.count)")
             let asset = AVURLAsset(url: input)
@@ -568,7 +569,8 @@ struct VideoMergeOp: ToolOperation {
                 throw ToolError("\(input.lastPathComponent) 沒有影片軌")
             }
             try video.insertTimeRange(range, of: source, at: cursor)
-            if index == 0 { video.preferredTransform = try await source.load(.preferredTransform) }
+            let (transform, size, fps) = try await source.load(.preferredTransform, .naturalSize, .nominalFrameRate)
+            segments.append(Segment(start: cursor, transform: transform, naturalSize: size, frameRate: fps))
             if let sound = try await asset.loadTracks(withMediaType: .audio).first {
                 try audio.insertTimeRange(range, of: sound, at: cursor)
                 hasAudio = true
@@ -576,10 +578,69 @@ struct VideoMergeOp: ToolOperation {
             cursor = CMTimeAdd(cursor, duration)
         }
         if !hasAudio { composition.removeTrack(audio) }
+
+        // 每段方向、尺寸都一樣：沿用原本的方向設定就好。
+        // 不一樣（例如直拍接橫拍）：每段各自轉正，再等比縮放置中到第一段的畫面大小。
+        var videoComposition: AVVideoComposition?
+        if let first = segments.first {
+            let uniform = segments.allSatisfy { $0.transform == first.transform && $0.naturalSize == first.naturalSize }
+            if uniform {
+                video.preferredTransform = first.transform
+            } else {
+                videoComposition = Self.normalizedComposition(track: video, segments: segments, duration: cursor)
+            }
+        }
+
         let name = params.string("name", "合併影片")
         let out = context.output(named: name.isEmpty ? "合併影片" : name, ext: "mp4")
-        try await MediaExport.export(composition, to: out, preset: AVAssetExportPresetHighestQuality, fileType: .mp4)
+        try await MediaExport.export(composition, to: out, preset: AVAssetExportPresetHighestQuality, fileType: .mp4,
+                                     videoComposition: videoComposition)
         return [out]
+    }
+
+    private struct Segment {
+        let start: CMTime
+        let transform: CGAffineTransform
+        let naturalSize: CGSize
+        let frameRate: Float
+    }
+
+    /// 把影片軌原本的方向矩陣換算成「轉正後、左上角在原點」的矩陣，以及轉正後的大小。
+    private static func upright(_ transform: CGAffineTransform, size: CGSize) -> (CGAffineTransform, CGSize) {
+        let rect = CGRect(origin: .zero, size: size).applying(transform)
+        let moved = transform.concatenating(CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
+        return (moved, CGSize(width: abs(rect.width), height: abs(rect.height)))
+    }
+
+    private static func normalizedComposition(track: AVMutableCompositionTrack, segments: [Segment],
+                                              duration: CMTime) -> AVVideoComposition {
+        let firstSize = upright(segments[0].transform, size: segments[0].naturalSize).1
+        // 編碼器要偶數尺寸。
+        let renderSize = CGSize(width: (firstSize.width / 2).rounded() * 2, height: (firstSize.height / 2).rounded() * 2)
+
+        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
+        for segment in segments {
+            let (base, size) = upright(segment.transform, size: segment.naturalSize)
+            guard size.width > 0, size.height > 0 else { continue }
+            let scale = min(renderSize.width / size.width, renderSize.height / size.height)
+            let offsetX = (renderSize.width - size.width * scale) / 2
+            let offsetY = (renderSize.height - size.height * scale) / 2
+            let fitted = base
+                .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+                .concatenating(CGAffineTransform(translationX: offsetX, y: offsetY))
+            layer.setTransform(fitted, at: segment.start)
+        }
+
+        let instruction = AVMutableVideoCompositionInstruction()
+        instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
+        instruction.layerInstructions = [layer]
+
+        let fps = segments.map(\.frameRate).filter { $0 > 0 }.max() ?? 30
+        let composition = AVMutableVideoComposition()
+        composition.renderSize = renderSize
+        composition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(min(max(fps.rounded(), 1), 120)))
+        composition.instructions = [instruction]
+        return composition
     }
 }
 
@@ -608,6 +669,10 @@ struct AudioTranscribeOp: ToolOperation {
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language)), recognizer.isAvailable else {
             throw ToolError("這台裝置目前不能辨識這個語言")
         }
+        // 只在手機上辨識：不支援離線的語言就停下來，不偷偷改送到 Apple 的伺服器。
+        guard recognizer.supportsOnDeviceRecognition else {
+            throw ToolError("這台裝置不能離線辨識這個語言。可以到「設定 › 一般 › 鍵盤 › 聽寫語言」下載這個語言後再試。")
+        }
         let srt = params.string("format", "txt") == "srt"
         return try await eachInput(inputs, context) { input in
             var source = input
@@ -629,7 +694,7 @@ struct AudioTranscribeOp: ToolOperation {
         let request = SFSpeechURLRecognitionRequest(url: url)
         request.shouldReportPartialResults = false
         request.addsPunctuation = true
-        if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+        request.requiresOnDeviceRecognition = true
         final class State: @unchecked Sendable {
             var done = false
             var task: SFSpeechRecognitionTask?

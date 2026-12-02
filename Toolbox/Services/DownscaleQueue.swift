@@ -64,13 +64,16 @@ final class DownscaleQueue {
     var failureCount = 0
 
     private var task: Task<Void, Never>?
+    /// 還在從相簿讀取的影片；重設或離開畫面時要一起取消。
+    private var loadTasks: [Item.ID: Task<Void, Never>] = [:]
     private var answer: CheckedContinuation<Bool, Never>?
     private var background: BackgroundWork?
     private var createdDirectories: [URL] = []
 
     var readyCount: Int { items.filter { $0.status == .ready }.count }
+    var isLoading: Bool { items.contains { $0.status == .loading } }
     var hasFinished: Bool {
-        !isRunning && items.contains {
+        !isRunning && !isLoading && items.contains {
             if case .done = $0.status { return true }
             if case .failed = $0.status { return true }
             return false
@@ -85,12 +88,22 @@ final class DownscaleQueue {
             let item = Item(name: provider.suggestedName ?? "影片")
             items.append(item)
             let id = item.id
-            Task {
+            loadTasks[id] = Task {
+                defer { loadTasks[id] = nil }
                 do {
                     let (url, directory) = try await Self.loadMovie(provider)
+                    // 讀取期間被移除、重設或離開畫面：這份副本沒人要了，直接刪掉。
+                    guard !Task.isCancelled, items.contains(where: { $0.id == id }) else {
+                        try? FileManager.default.removeItem(at: directory)
+                        return
+                    }
                     createdDirectories.append(directory)
                     let name = provider.suggestedName ?? url.deletingPathExtension().lastPathComponent
                     let probe = try await DownscaleTranscoder.probe(url: url, name: name)
+                    guard !Task.isCancelled, items.contains(where: { $0.id == id }) else {
+                        try? FileManager.default.removeItem(at: directory)
+                        return
+                    }
                     update(id) {
                         $0.name = name
                         $0.inputURL = url
@@ -133,6 +146,7 @@ final class DownscaleQueue {
 
     func remove(_ id: Item.ID) {
         guard !isRunning, let index = items.firstIndex(where: { $0.id == id }) else { return }
+        loadTasks[id]?.cancel()
         if let url = items[index].inputURL { try? FileManager.default.removeItem(at: url) }
         items.remove(at: index)
     }
@@ -236,6 +250,13 @@ final class DownscaleQueue {
             return false
         }
 
+        // 轉檔剛好在收尾時被取消：成品已經寫完，但使用者不要了，不存進相簿。
+        if Task.isCancelled {
+            try? FileManager.default.removeItem(at: output)
+            markCancelled(id)
+            return false
+        }
+
         // ---- 驗證、存回相簿 ----
         let check = await DownscaleTranscoder.verifyAudio(source: probe, output: output, keptSpatial: keepSpatial)
         let capture = await DownscaleSupport.captureInfo(of: probe.url)
@@ -324,6 +345,8 @@ final class DownscaleQueue {
     /// 離開畫面時取消工作並刪掉所有暫存檔（原片副本、未存的輸出）。
     func cleanUp() {
         cancel()
+        for loading in loadTasks.values { loading.cancel() }
+        loadTasks = [:]
         let directories = createdDirectories
         createdDirectories = []
         Task.detached {

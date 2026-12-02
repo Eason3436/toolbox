@@ -151,7 +151,8 @@ struct ImageCompressOp: ToolOperation {
     static func fit(_ image: CGImage, format: ImageFormat, metadata: [CFString: Any]?, targetBytes: Int) throws -> Data {
         var current = image
         var best: Data?
-        for _ in 0..<8 {
+        // 一直縮到壓得下為止；縮到很小還是不行才放棄，不交出超過大小的檔案。
+        for _ in 0..<30 {
             if format.isLossy {
                 var low = 0.05, high = 0.95
                 var found: Data?
@@ -167,11 +168,16 @@ struct ImageCompressOp: ToolOperation {
                 if data.count <= targetBytes { return data }
                 best = data
             }
-            guard let smaller = ImageEngine.scaled(current, factor: 0.8) else { break }
+            guard Swift.min(current.width, current.height) > 32,
+                  let smaller = ImageEngine.scaled(current, factor: 0.8) else { break }
             current = smaller
         }
-        if let best { return best }
-        throw ToolError("無法壓到指定大小")
+        let limit = Int64(targetBytes).formatted(.byteCount(style: .file))
+        if let best {
+            let smallest = Int64(best.count).formatted(.byteCount(style: .file))
+            throw ToolError("壓到最小還有 \(smallest)，達不到 \(limit)。可以調大上限，或改成 JPG／HEIC。")
+        }
+        throw ToolError("無法壓到 \(limit) 以下")
     }
 }
 

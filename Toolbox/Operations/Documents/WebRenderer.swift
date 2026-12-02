@@ -13,10 +13,15 @@ final class WebRenderer: NSObject, WKNavigationDelegate {
 
     private let webView: WKWebView
     private var continuation: CheckedContinuation<Void, Error>?
+    /// 文件自己的 JavaScript 預設不跑（我們讀文字、截圖用的 evaluateJavaScript 不受影響）。
+    /// 只有 Office／iWork 檔交給系統顯示時才打開，以免系統的轉換頁面需要。
+    private var allowsDocumentScripts = false
 
     init(width: CGFloat = 794) {
         let configuration = WKWebViewConfiguration()
         configuration.suppressesIncrementalRendering = true
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         webView = WKWebView(frame: CGRect(x: -30000, y: 0, width: width, height: 1100), configuration: configuration)
         super.init()
         webView.navigationDelegate = self
@@ -38,6 +43,7 @@ final class WebRenderer: NSObject, WKNavigationDelegate {
     // MARK: 載入
 
     func load(html: String, baseURL: URL?) async throws {
+        allowsDocumentScripts = false
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             continuation = c
             webView.loadHTMLString(html, baseURL: baseURL)
@@ -45,7 +51,8 @@ final class WebRenderer: NSObject, WKNavigationDelegate {
         try await settle(seconds: 0.4)
     }
 
-    func load(file: URL, settleSeconds: Double = 0.6) async throws {
+    func load(file: URL, settleSeconds: Double = 0.6, allowsScripts: Bool = false) async throws {
+        allowsDocumentScripts = allowsScripts
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             continuation = c
             webView.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent())
@@ -70,10 +77,15 @@ final class WebRenderer: NSObject, WKNavigationDelegate {
         resume(error)
     }
 
-    /// 文件裡的連結一律不跟著跳。
+    /// 文件裡的連結一律不跟著跳；網頁導覽（含 iframe、自動轉址）只允許本機內容，不連網路。
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        decisionHandler(navigationAction.navigationType == .linkActivated ? .cancel : .allow)
+                 preferences: WKWebpagePreferences,
+                 decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
+        preferences.allowsContentJavaScript = allowsDocumentScripts
+        let scheme = navigationAction.request.url?.scheme?.lowercased() ?? ""
+        let isRemote = scheme == "http" || scheme == "https" || scheme == "ws" || scheme == "wss"
+        let blocked = navigationAction.navigationType == .linkActivated || isRemote
+        decisionHandler(blocked ? .cancel : .allow, preferences)
     }
 
     private func resume(_ error: Error?) {

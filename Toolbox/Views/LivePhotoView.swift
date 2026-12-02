@@ -110,11 +110,18 @@ struct LivePhotoView: View {
         summary = nil
         let background = BackgroundWork.begin(title: "原況照片瘦身", subtitle: "共 \(identifiers.count) 張",
                                              systemImage: "livephoto")
-        let result = await LivePhotoService.convert(identifiers: identifiers, deleteOriginals: deleteOriginals) { done, total in
-            background.update(fraction: Double(done - 1) / Double(Swift.max(total, 1)))
-            background.update(subtitle: "第 \(done)/\(total) 張")
-            Task { @MainActor in progress = (done, total) }
+        let ids = identifiers
+        let delete = deleteOriginals
+        let work = Task {
+            await LivePhotoService.convert(identifiers: ids, deleteOriginals: delete) { done, total in
+                background.update(fraction: Double(done - 1) / Double(Swift.max(total, 1)))
+                background.update(subtitle: "第 \(done)/\(total) 張")
+                Task { @MainActor in progress = (done, total) }
+            }
         }
+        // 系統收回背景時間時，停掉轉換，不要在背景繼續跑。
+        background.onExpiration { work.cancel() }
+        let result = await work.value
         background.finish(success: result.failures.isEmpty)
         summary = result
         running = false
