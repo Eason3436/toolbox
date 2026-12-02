@@ -225,7 +225,11 @@ private struct DeckMembershipSection: View {
 
     private func add(to deck: Deck) {
         withAnimation(.spring(duration: 0.3)) {
-            if DeckMembership.add(card, to: deck, in: context) {
+            // 考前清單：加進去的字排進剩下的考前日期
+            let added = deck.isExam
+                ? ExamAssignments.add([card], to: deck, in: context) > 0
+                : DeckMembership.add(card, to: deck, in: context)
+            if added {
                 try? context.save()
             }
         }
