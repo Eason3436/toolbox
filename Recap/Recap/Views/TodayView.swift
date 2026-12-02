@@ -5,67 +5,66 @@ struct TodayView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: 12) {
                     RecorderCard()
                     DayContentView(dayKey: DayKey.today, isToday: true)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
             }
+            .background(Theme.bg)
             .scrollEdgeEffectStyle(.soft, for: .all)
-            .navigationTitle("今日 Recap")
+            .navigationTitle("今天")
+            .navigationSubtitle(Date.now.formatted(.dateTime.month().day().weekday(.wide)))
             .navigationDestinations()
         }
     }
 }
 
-/// 錄音控制卡片。
+/// 錄音控制：深色方塊，大計時、主要動作在下面一排。
 struct RecorderCard: View {
     @Environment(RecordingController.self) private var recorder
     @Environment(AppSettings.self) private var settings
     @Environment(Router.self) private var router
+    @Environment(QuickRecap.self) private var quick
     @State private var error: String?
 
     var body: some View {
-        Card {
+        VStack(alignment: .leading, spacing: 14) {
             if recorder.isActive {
                 activeContent
             } else {
                 idleContent
             }
             if let error {
-                Text(error).font(.footnote).foregroundStyle(.red)
+                Text(error).font(.footnote).foregroundStyle(Theme.rec)
                     .transition(.opacity)
             }
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(Theme.heroInk)
+        .background(Theme.hero, in: .rect(cornerRadius: 24))
         .animation(.smooth, value: recorder.isActive)
         .animation(.smooth, value: recorder.isPowerSaving)
         .animation(.smooth, value: error)
     }
 
     private var idleContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("沒有在錄音").font(.headline)
-                    if let next = nextScheduleText {
-                        Text(next).font(.subheadline).foregroundStyle(.secondary)
-                    } else {
-                        Text("按下開始，App 退到背景也會繼續收音").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("沒有在錄音").font(.title3.weight(.bold))
+                Text(nextScheduleText ?? "按下開始，App 退到背景也會繼續收音")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.heroSub)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Button {
                     start(nil)
                 } label: {
-                    Label("開始錄音", systemImage: "record.circle")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                    Label("開始錄音", systemImage: "record.circle").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(PillButtonStyle(fill: Theme.heroInk, ink: Theme.hero))
 
                 Menu {
                     Button("錄 30 分鐘") { start(30 * 60) }
@@ -74,106 +73,96 @@ struct RecorderCard: View {
                     Button("錄 4 小時") { start(4 * 3600) }
                     Button("錄 8 小時") { start(8 * 3600) }
                 } label: {
-                    Image(systemName: "timer")
-                        .font(.headline)
-                        .padding(.vertical, 6)
+                    roundIcon("timer", ink: Theme.heroInk)
                 }
-                .buttonStyle(.glass)
                 .accessibilityLabel("錄一段時間")
             }
         }
     }
 
+    private var isHeld: Bool { recorder.state == .interrupted || recorder.state == .paused }
+
     private var activeContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Image(systemName: recorder.state == .interrupted || recorder.state == .paused ? "pause.circle.fill" : "record.circle")
-                    .foregroundStyle(recorder.state == .interrupted || recorder.state == .paused ? .orange : .red)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: "circle.fill")
+                    .font(.system(size: 8))
+                    .foregroundStyle(isHeld ? Color.orange : Theme.rec)
                     .symbolEffect(.pulse, isActive: recorder.state == .recording)
-                Text(statusTitle).font(.headline)
-                Spacer()
-                if let started = recorder.startedAt {
-                    Text(started, style: .timer).font(.title3.monospacedDigit().weight(.semibold))
-                }
-            }
-            LevelMeter(level: recorder.level)
-            if recorder.isPowerSaving {
-                Label("省電中：附近沒人在說話，有人靠近說話會自動恢復", systemImage: "leaf.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.green)
-                    .transition(.opacity)
-            }
-            HStack {
-                if let stopAt = recorder.stopAt {
-                    Label("錄到 \(stopAt.hm)", systemImage: "clock")
-                } else {
-                    Label("一直錄到你按停止", systemImage: "infinity")
-                }
+                Text(statusTitle + stopText)
                 Spacer()
                 if recorder.mode == .allDay {
-                    Text("本次已存 \(recorder.segmentsThisSession) 段")
+                    Text("\(recorder.segmentsThisSession) 段")
                         .contentTransition(.numericText(value: Double(recorder.segmentsThisSession)))
                 }
             }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.heroSub)
 
-            HStack(spacing: 10) {
+            if let started = recorder.startedAt {
+                Text(started, style: .timer)
+                    .font(.system(size: 44, weight: .bold).monospacedDigit())
+                    .contentTransition(.numericText())
+            }
+            LevelMeter(level: recorder.level).tint(Theme.heroInk)
+
+            if recorder.isPowerSaving {
+                Label("省電中：附近沒人在說話，有人靠近說話會自動恢復", systemImage: "leaf.fill")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.heroSub)
+                    .transition(.opacity)
+            }
+
+            HStack(spacing: 8) {
                 Button {
                     quickRecap(15)
                 } label: {
-                    Label("最近 15 分鐘重點", systemImage: "sparkles")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                    Label("15 分鐘重點", systemImage: "sparkles").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(PillButtonStyle(fill: Theme.heroInk, ink: Theme.hero))
+
                 Menu {
                     Button("最近 5 分鐘") { quickRecap(5) }
                     Button("最近 30 分鐘") { quickRecap(30) }
                     Button("最近 1 小時") { quickRecap(60) }
                 } label: {
-                    Image(systemName: "clock.arrow.circlepath").font(.headline).padding(.vertical, 6)
+                    roundIcon("clock.arrow.circlepath", ink: Theme.heroInk)
                 }
-                .buttonStyle(.glass)
                 .accessibilityLabel("其他時間範圍的重點")
+
+                if isHeld {
+                    Button { Task { await recorder.resume() } } label: { roundIcon("play.fill", ink: Theme.heroInk) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("繼續")
+                } else {
+                    Button { recorder.pause() } label: { roundIcon("pause.fill", ink: Theme.heroInk) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("暫停")
+                }
+                Button { Task { await recorder.stop() } } label: { roundIcon("stop.fill", ink: Theme.rec) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("停止")
             }
 
-            HStack(spacing: 10) {
-                if recorder.mode == .lecture {
-                    Button {
-                        router.tab = .lecture
-                    } label: {
-                        Label("看即時翻譯", systemImage: "captions.bubble").frame(maxWidth: .infinity).padding(.vertical, 6)
-                    }
-                    .buttonStyle(.glass)
-                }
-                if recorder.state == .interrupted || recorder.state == .paused {
-                    Button {
-                        Task { await recorder.resume() }
-                    } label: {
-                        Label("繼續", systemImage: "play.fill").frame(maxWidth: .infinity).padding(.vertical, 6)
-                    }
-                    .buttonStyle(.glassProminent)
-                } else {
-                    Button {
-                        recorder.pause()
-                    } label: {
-                        Label("暫停", systemImage: "pause.fill").frame(maxWidth: .infinity).padding(.vertical, 6)
-                    }
-                    .buttonStyle(.glass)
-                }
-                Button(role: .destructive) {
-                    Task { await recorder.stop() }
+            if recorder.mode == .lecture {
+                Button {
+                    router.tab = .lecture
                 } label: {
-                    Label("停止", systemImage: "stop.fill").frame(maxWidth: .infinity).padding(.vertical, 6)
+                    Label("看即時翻譯", systemImage: "captions.bubble").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(PillButtonStyle(fill: Theme.heroTile, ink: Theme.heroInk))
             }
         }
     }
 
-    @Environment(QuickRecap.self) private var quick
+    private func roundIcon(_ symbol: String, ink: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.headline)
+            .foregroundStyle(ink)
+            .frame(width: 44, height: 44)
+            .background(Theme.heroTile, in: .circle)
+            .contentShape(.circle)
+    }
 
     private func quickRecap(_ minutes: Int) {
         Haptics.tap()
@@ -188,6 +177,11 @@ struct RecorderCard: View {
         case .paused: "已暫停"
         default: recorder.mode == .lecture ? "課堂模式錄音中" : "錄音中"
         }
+    }
+
+    private var stopText: String {
+        if let stopAt = recorder.stopAt { return "・到 \(stopAt.hm)" }
+        return ""
     }
 
     private var nextScheduleText: String? {
@@ -211,12 +205,13 @@ struct RecorderCard: View {
     }
 }
 
-/// 一天的內容：Recap 卡片＋時間軸。今天與歷史共用。
+/// 一天的內容：色帶、Recap、待辦／下一節課、追問、時間軸卡片。今天與紀錄共用。
 struct DayContentView: View {
     let dayKey: String
     var isToday = false
     @Environment(RecapStore.self) private var store
     @Environment(ProcessingQueue.self) private var queue
+    @Environment(AppSettings.self) private var settings
 
     var body: some View {
         content
@@ -230,7 +225,11 @@ struct DayContentView: View {
     @ViewBuilder
     private var content: some View {
         let record = store.day(dayKey)
-        VStack(spacing: 16) {
+        let hasAudio = !record.segments.isEmpty || !record.lectures.isEmpty
+        VStack(spacing: 12) {
+            if hasAudio {
+                DayRibbonCard(record: record, isToday: isToday)
+            }
             recapCard(record)
             if let status = queue.statusText {
                 HStack(spacing: 8) {
@@ -242,10 +241,30 @@ struct DayContentView: View {
                 .padding(.horizontal, 4)
                 .transition(.opacity)
             }
+            if isToday {
+                tiles(record)
+            }
+            if !record.segments.isEmpty {
+                NavigationLink(value: AskRoute(scope: .day(dayKey))) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "questionmark.bubble").foregroundStyle(Theme.accent)
+                        Text(isToday ? "問今天的事…" : "問這天的事…").foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .font(.body)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 52)
+                    .background(Theme.card, in: .rect(cornerRadius: 24))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
             timeline(record)
         }
         .animation(.smooth, value: queue.statusText)
     }
+
+    // MARK: Recap
 
     @ViewBuilder
     private func recapCard(_ record: DayRecord) -> some View {
@@ -261,39 +280,39 @@ struct DayContentView: View {
     private func appRecapCard(_ record: DayRecord) -> some View {
         Card {
             HStack {
-                Label("Recap", systemImage: "sparkles").font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
+                Text(record.recap.map { "Recap・\($0.generatedAt.hm)" } ?? "Recap")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Theme.accent)
                 Spacer()
-                if !record.segments.isEmpty {
-                    NavigationLink(value: AskRoute(scope: .day(dayKey))) {
-                        Label("追問", systemImage: "questionmark.bubble").font(.footnote)
+                if !record.segments.isEmpty, !AIConfig.usesMuse {
+                    Button {
+                        Haptics.tap()
+                        queue.regenerateRecap(dayKey)
+                    } label: {
+                        Text(record.recap == nil ? "整理" : "重新整理")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
                     }
-                    .buttonStyle(.glass)
-                    if !AIConfig.usesMuse {
-                        Button {
-                            Haptics.tap()
-                            queue.regenerateRecap(dayKey)
-                        } label: {
-                            Label(record.recap == nil ? "整理" : "重新整理", systemImage: "arrow.clockwise")
-                                .font(.footnote)
-                        }
-                        .buttonStyle(.glass)
-                        .disabled(queue.isRunning)
-                    }
+                    .buttonStyle(.plain)
+                    .disabled(queue.isRunning)
                 }
             }
             if let recap = record.recap {
                 Text(recap.title).font(.title2.bold())
-                Text(recap.overview).font(.body)
+                Text(recap.overview).font(.body).foregroundStyle(.secondary)
                 if !recap.highlights.isEmpty {
-                    BulletList(items: recap.highlights)
+                    BulletList(items: recap.highlights, tint: Theme.accent)
                 }
-                if !recap.todos.isEmpty {
-                    Divider()
-                    Text("待辦").font(.subheadline.weight(.semibold))
-                    TodoList(items: recap.todos, source: "Recap \(record.date.formatted(.dateTime.month().day())) 錄音")
+                if !isToday, !recap.todos.isEmpty {
+                    VStack(spacing: 8) {
+                        ForEach(recap.todos, id: \.self) { todo in
+                            TodoActionCard(text: todo, source: "Recap \(record.date.formatted(.dateTime.month().day())) 錄音")
+                        }
+                    }
                 }
-                Text("整理於 \(recap.generatedAt.hm)・\(recap.sourceCount) 段內容\(record.recapDirty ? "・有新內容" : "")")
-                    .font(.caption).foregroundStyle(.secondary)
+                if record.recapDirty {
+                    Text("有新內容，重新整理後會加進來").font(.caption).foregroundStyle(.secondary)
+                }
             } else if AIConfig.usesMuse, !record.segments.isEmpty || !record.lectures.isEmpty {
                 Text("逐字稿會同步給 Muse，整理好的 Recap 會自動出現在這裡。").font(.subheadline).foregroundStyle(.secondary)
             } else if record.segments.isEmpty {
@@ -319,42 +338,84 @@ struct DayContentView: View {
         return parts.joined(separator: "、") + "。整理完會自動產生 Recap。"
     }
 
+    // MARK: 待辦／下一節課
+
+    private func allTodos(_ record: DayRecord) -> [String] {
+        if let todos = record.recap?.todos, !todos.isEmpty { return todos }
+        var seen = Set<String>()
+        return record.segments.flatMap(\.todos).filter { seen.insert($0).inserted }
+    }
+
+    @ViewBuilder
+    private func tiles(_ record: DayRecord) -> some View {
+        let todos = allTodos(record)
+        let next = settings.timetableNext()
+        if !todos.isEmpty || next != nil {
+            HStack(alignment: .top, spacing: 12) {
+                if !todos.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("待辦 \(todos.count)").font(.subheadline.weight(.bold)).foregroundStyle(.secondary)
+                        ForEach(todos.prefix(3), id: \.self) { todo in
+                            Label {
+                                Text(todo).lineLimit(2)
+                            } icon: {
+                                Image(systemName: "circle").foregroundStyle(Theme.accent)
+                            }
+                            .font(.subheadline)
+                        }
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, minHeight: 130, alignment: .topLeading)
+                    .background(Theme.card, in: .rect(cornerRadius: 24))
+                }
+                if let next {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("下一節課").font(.subheadline.weight(.bold)).foregroundStyle(.secondary)
+                        Spacer(minLength: 12)
+                        Text(next.title).font(.title2.weight(.heavy)).lineLimit(1).minimumScaleFactor(0.7)
+                        Text("\(TimetableEntry.weekdayNames[next.weekday]) \(TimetableEntry.hm(next.startMinute))")
+                            .font(.footnote.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, minHeight: 130, alignment: .topLeading)
+                    .background(Theme.card, in: .rect(cornerRadius: 24))
+                }
+            }
+        }
+    }
+
+    // MARK: 時間軸
+
     @ViewBuilder
     private func timeline(_ record: DayRecord) -> some View {
         let items = timelineItems(record)
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("時間軸").font(.headline)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("時間軸").font(.title3.weight(.bold))
                     Spacer()
                     let silent = record.segments.filter { $0.status == .silent }.count
                     if silent > 0 { Text("\(silent) 段安靜已略過").font(.caption).foregroundStyle(.secondary) }
                 }
-                .padding(.bottom, 8)
+                .padding(.horizontal, 4)
+                .padding(.top, 8)
                 ForEach(items) { item in
                     switch item {
                     case .segment(let segment):
-                        NavigationLink(value: SegmentRoute(dayKey: dayKey, id: segment.id)) {
-                            SegmentRow(segment: segment)
-                        }
-                        .buttonStyle(.plain)
-                        .appEntityIdentifier(EntityIdentifier(for: RecordingSegmentEntity.self, identifier: RecordingSegmentEntity.makeID(dayKey: dayKey, segmentID: segment.id)))
+                        MomentCard(dayKey: dayKey, segment: segment)
                     case .lecture(let lecture):
-                        NavigationLink(value: LectureRoute(id: lecture.id)) {
-                            LectureRow(lecture: lecture)
-                        }
-                        .buttonStyle(.plain)
-                        .appEntityIdentifier(EntityIdentifier(for: LectureEntity.self, identifier: lecture.id))
+                        LectureMomentCard(lecture: lecture)
                     }
-                    Divider().padding(.leading, 64)
                 }
             }
         }
     }
 
     private func timelineItems(_ record: DayRecord) -> [TimelineItem] {
-        // 課堂只放在課堂頁
-        record.spokenSegments.map(TimelineItem.segment).sorted { $0.date > $1.date }
+        let segments = record.spokenSegments.map(TimelineItem.segment)
+        let lectures = record.lectures.map(TimelineItem.lecture)
+        return (segments + lectures).sorted { $0.date > $1.date }
     }
 }
 

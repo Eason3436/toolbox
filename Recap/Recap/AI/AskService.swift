@@ -29,8 +29,15 @@ struct Passage: Identifiable, Hashable, Sendable {
 }
 
 enum AskService {
-    static var passageBudget: Int { AIConfig.usesGemini ? 150_000 : 1_700 }
-    static var maxPassages: Int { AIConfig.usesGemini ? 400 : 8 }
+    /// 一次追問帶入的逐字稿上限（估算 tokens）。Claude 照設定（控制花費），Gemini 免費所以給很大，裝置模型上下文小。
+    static var passageBudget: Int {
+        if AIConfig.usesClaude { return AIConfig.askTokens }
+        return AIConfig.usesGemini ? 150_000 : 1_700
+    }
+    static var maxPassages: Int {
+        if AIConfig.usesClaude { return max(8, AIConfig.askTokens / 150) }
+        return AIConfig.usesGemini ? 400 : 8
+    }
 
     // MARK: 準備片段
 
@@ -157,15 +164,15 @@ enum AskService {
 
         // Gemini 上下文夠大：全部塞得下就整份給它，不用先找片段
         let total = all.reduce(0) { $0 + Summarizer.estimateTokens($1.text) }
-        let sendAll = AIConfig.usesGemini && total <= passageBudget
+        let sendAll = AIConfig.usesCloud && total <= passageBudget
 
         // 1. 讓模型把問題變成中英關鍵詞
         var keywords: [String] = []
         if !sendAll { do {
-            let text = try await Summarizer.respondText(
+            let text = try await AIConfig.$light.withValue(true) { try await Summarizer.respondText(
                 instructions: "你負責把使用者的問題轉成搜尋關鍵詞。只輸出關鍵詞，用逗號分隔。",
                 prompt: "問題：\(question)\n請列出 3～8 個關鍵詞，包含繁體中文與對應的英文（逐字稿可能是英文）。"
-            )
+            ) }
             keywords = text.components(separatedBy: CharacterSet(charactersIn: ",，、\n"))
                 .map { $0.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "-•「」\"'"))) }
                 .filter { $0.count >= 2 && $0.count <= 20 }

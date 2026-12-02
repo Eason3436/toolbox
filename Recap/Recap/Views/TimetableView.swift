@@ -32,6 +32,25 @@ extension AppSettings {
             .min { abs($0.startMinute - minute) < abs($1.startMinute - minute) }
     }
 
+    /// 這節課要不要開即時字幕與翻譯。課表上的英文課預設開，其他課預設只錄音；
+    /// 在課堂頁手動切換會蓋過課表（只對今天這一節）。沒有課表時看開關。
+    func lectureIsForeign(entry: TimetableEntry?, date: Date = .now) -> Bool {
+        guard let entry else { return lectureForeign }
+        let parts = lectureForeignOverride.split(separator: "|").map(String.init)
+        if parts.count == 3, parts[0] == DayKey.key(for: date), parts[1] == entry.id.uuidString {
+            return parts[2] == "1"
+        }
+        return entry.subject == .english
+    }
+
+    func setLectureForeign(_ value: Bool, entry: TimetableEntry?, date: Date = .now) {
+        if let entry {
+            lectureForeignOverride = "\(DayKey.key(for: date))|\(entry.id.uuidString)|\(value ? 1 : 0)"
+        } else {
+            lectureForeign = value
+        }
+    }
+
     /// 今天的所有課，依時間排序
     func timetableToday(_ date: Date = .now) -> [TimetableEntry] {
         let weekday = Calendar.current.component(.weekday, from: date)

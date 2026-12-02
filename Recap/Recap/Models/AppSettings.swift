@@ -46,6 +46,10 @@ final class AppSettings {
     var geminiModel: String { didSet { defaults.set(geminiModel, forKey: "geminiModel"); syncAI() } }
     /// 存在鑰匙圈
     var geminiAPIKey: String { didSet { Keychain.write(geminiAPIKey, for: "geminiAPIKey"); syncAI() } }
+    /// Claude API Key（存在鑰匙圈）
+    var claudeAPIKey: String { didSet { Keychain.write(claudeAPIKey, for: "claudeAPIKey"); syncAI() } }
+    /// 追問最多帶入多少 tokens 的逐字稿（Claude）
+    var askContextTokens: Int { didSet { defaults.set(askContextTokens, forKey: "askContextTokens"); syncAI() } }
     /// 中英夾雜：用中、英兩個模型各辨識一次再由 AI 合併
     var mixedLanguage: Bool { didSet { defaults.set(mixedLanguage, forKey: "mixedLanguage") } }
     /// 加入高中上課常用語、各科專有名詞
@@ -58,6 +62,8 @@ final class AppSettings {
     }
     /// 非中文授課（例如英文課）：即時字幕與翻譯
     var lectureForeign: Bool { didSet { defaults.set(lectureForeign, forKey: "lectureForeign") } }
+    /// 課表上這節課手動切換的「非中文授課」：「日期|課表節次 id|1 或 0」，只對那一天的那一節有效
+    var lectureForeignOverride: String { didSet { defaults.set(lectureForeignOverride, forKey: "lectureForeignOverride") } }
     /// 課堂模式目前的科目
     var lectureSubject: SchoolSubject { didSet { defaults.set(lectureSubject.rawValue, forKey: "lectureSubject") } }
     /// 用 Groq Whisper 重新辨識 AI 覺得轉得不好的段落
@@ -101,6 +107,7 @@ final class AppSettings {
             "powerSaveSensitivity": 1,
             "aiProvider": "apple",
             "geminiModel": GeminiClient.defaultModel,
+            "askContextTokens": 8_000,
             "whisperEnabled": false,
             "whisperModel": GroqWhisper.defaultModel,
             "whisperDailyMinutes": 120,
@@ -123,6 +130,7 @@ final class AppSettings {
         highSchoolMode = defaults.bool(forKey: "highSchoolMode")
         learningMemory = defaults.bool(forKey: "learningMemory")
         lectureForeign = defaults.bool(forKey: "lectureForeign")
+        lectureForeignOverride = defaults.string(forKey: "lectureForeignOverride") ?? ""
         if let data = defaults.data(forKey: "timetable"), let saved = try? JSONDecoder().decode([TimetableEntry].self, from: data) {
             timetable = saved
         } else {
@@ -133,6 +141,8 @@ final class AppSettings {
         aiProvider = AIConfig.Provider(rawValue: defaults.string(forKey: "aiProvider") ?? "") ?? .apple
         geminiModel = defaults.string(forKey: "geminiModel") ?? GeminiClient.defaultModel
         geminiAPIKey = Keychain.read("geminiAPIKey") ?? ""
+        claudeAPIKey = Keychain.read("claudeAPIKey") ?? ""
+        askContextTokens = defaults.integer(forKey: "askContextTokens")
         whisperEnabled = defaults.bool(forKey: "whisperEnabled")
         syncEnabled = defaults.bool(forKey: "syncEnabled")
         syncServerURL = defaults.string(forKey: "syncServerURL") ?? ""
@@ -151,7 +161,7 @@ final class AppSettings {
     }
 
     private func syncAI() {
-        AIConfig.update(provider: aiProvider, model: geminiModel, apiKey: geminiAPIKey)
+        AIConfig.update(provider: aiProvider, model: geminiModel, apiKey: geminiAPIKey, claudeKey: claudeAPIKey, askTokens: askContextTokens)
     }
 
     /// 辨識提示詞：自訂詞彙優先，再加上科目術語與上課常用語（太多反而沒效果，限制數量）

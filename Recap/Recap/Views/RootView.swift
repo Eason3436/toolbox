@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(Router.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var theme = ThemeStore.shared
 
     var body: some View {
         @Bindable var router = router
@@ -20,6 +21,9 @@ struct RootView: View {
                 SettingsView()
             }
         }
+        .tint(Theme.accent)
+        .environment(theme)
+        .preferredColorScheme(theme.appearance.scheme)
         .sensoryFeedback(.selection, trigger: router.tab)
         // 「減少動態效果」開啟時，彈性與位移動畫改成短暫淡入淡出
         .transaction { transaction in

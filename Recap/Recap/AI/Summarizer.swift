@@ -9,6 +9,15 @@ struct SegmentDigest: Sendable {
     var title: String
     var points: [String]
     var todos: [String]
+    /// 課堂上老師問的問題與參考答案（只有課堂的「最近 N 分鐘重點」會整理）
+    var questions: [LectureQA] = []
+}
+
+/// 老師在課堂上問的問題。英文問題另外附英文回答。
+struct LectureQA: Sendable, Hashable {
+    var question: String
+    var answer: String = ""
+    var answerEnglish: String = ""
 }
 
 struct RecapOutput: Sendable {
@@ -39,7 +48,7 @@ enum ModelReadiness: Equatable {
     case other(String)
 
     static var current: ModelReadiness {
-        if AIConfig.usesGemini { return .available }
+        if AIConfig.usesCloud { return .available }
         switch SystemLanguageModel.default.availability {
         case .available: return .available
         case .unavailable(.appleIntelligenceNotEnabled): return .appleIntelligenceOff
@@ -51,7 +60,7 @@ enum ModelReadiness: Equatable {
 
     var message: String {
         switch self {
-        case .available: AIConfig.usesGemini ? "使用 Gemini（\(AIConfig.model)）" : "Apple Intelligence 已就緒"
+        case .available: AIConfig.usesClaude ? "使用 \(ClaudeClient.displayName)" : (AIConfig.usesCloud ? "使用 Gemini（\(AIConfig.model)）" : "Apple Intelligence 已就緒")
         case .appleIntelligenceOff: "Apple Intelligence 尚未開啟。請到「設定 → Apple Intelligence 與 Siri」開啟，摘要會先排著等。"
         case .notReady: "Apple Intelligence 模型還在下載或準備中，好了之後會自動整理。"
         case .unsupported: "這台裝置不支援 Apple Intelligence，只能轉文字、不能摘要。"
@@ -66,7 +75,7 @@ enum ModelReadiness: Equatable {
 enum Summarizer {
     /// 每次送進模型的文字上限（估算 tokens）。留空間給指示和輸出。
     /// Gemini 的上下文很大，整份直接送；裝置上的模型要切小塊。
-    static var inputTokenBudget: Int { AIConfig.usesGemini ? 200_000 : 2_000 }
+    static var inputTokenBudget: Int { AIConfig.usesCloud ? 200_000 : 2_000 }
 
     private static let baseInstructions = """
     你是貼心的個人助理，負責整理使用者錄下來的對話與聲音轉成的文字。
@@ -92,11 +101,11 @@ enum Summarizer {
 
     /// 產生純文字回應。選了 Gemini 就送到雲端；沒網路時若裝置模型可用就改用裝置模型。
     static func respondText(instructions: String, prompt: String) async throws -> String {
-        if AIConfig.usesGemini {
+        if AIConfig.usesCloud {
             do {
-                return try await GeminiClient.generate(system: instructions, prompt: prompt)
+                return try await AIConfig.cloudGenerate(system: instructions, prompt: prompt)
             } catch let error as URLError where SystemLanguageModel.default.isAvailable && estimateTokens(prompt) < 3_000 {
-                appLog.info("Gemini 連不上（\(error.code.rawValue)），改用裝置上的模型")
+                appLog.info("\(AIConfig.engineName) 連不上（\(error.code.rawValue)），改用裝置上的模型")
             }
         }
         return try await makeSession(instructions).respond(to: prompt).content
@@ -161,7 +170,7 @@ enum Summarizer {
 
     /// 把「標題：… / 重點： - … - …」格式拆成段落。
     static func parseSections(_ text: String) -> [String: [String]] {
-        let keys = ["科目", "標題", "總結", "概要", "重點", "課堂重點", "會考", "考試重點", "強調", "術語", "待辦", "提醒", "作業與提醒"]
+        let keys = ["科目", "標題", "總結", "概要", "重點", "課堂重點", "會考", "考試重點", "強調", "術語", "待辦", "提醒", "作業與提醒", "老師提問"]
         var result: [String: [String]] = [:]
         var current = "重點"
         for raw in text.components(separatedBy: .newlines) {
@@ -190,6 +199,50 @@ enum Summarizer {
         return result
     }
 
+    static let questionFormat = """
+    老師提問：
+    - 問：（逐字稿裡老師向學生提出的問題，照原文寫；英文問題保留英文原文。沒有就整段寫「無」）
+      答：（你給的參考答案，台灣繁體中文，一到三句，根據課堂內容與一般知識）
+      英文答：（只有英文問題才寫：用英文回答，一到三句）
+    """
+
+    /// 從回覆裡拆出「老師提問」：問／答／英文答
+    static func parseQuestions(_ text: String) -> [LectureQA] {
+        var items: [LectureQA] = []
+        var inSection = false
+        let stops = ["標題", "重點", "待辦", "提醒", "總結"]
+        func value(_ line: String, after keys: [String]) -> String? {
+            for key in keys {
+                for sep in ["：", ":"] where line.hasPrefix(key + sep) {
+                    return String(line.dropFirst(key.count + sep.count)).trimmingCharacters(in: .whitespaces)
+                }
+            }
+            return nil
+        }
+        for raw in text.components(separatedBy: .newlines) {
+            let line = stripBullet(raw.replacingOccurrences(of: "**", with: "").trimmingCharacters(in: .whitespaces))
+            guard !line.isEmpty else { continue }
+            if line.hasPrefix("老師提問") || line.hasPrefix("#老師提問") || line.hasPrefix("## 老師提問") {
+                inSection = true
+                continue
+            }
+            guard inSection else { continue }
+            if stops.contains(where: { line.hasPrefix($0 + "：") || line.hasPrefix($0 + ":") }) {
+                inSection = false
+                continue
+            }
+            if let q = value(line, after: ["問", "Q", "問題"]) {
+                items.append(LectureQA(question: q))
+            } else if let en = value(line, after: ["英文答", "英文回答", "English", "EN"]), !items.isEmpty {
+                items[items.count - 1].answerEnglish = en
+            } else if let answer = value(line, after: ["答", "A", "回答"]), !items.isEmpty {
+                items[items.count - 1].answer = answer
+            }
+        }
+        let empty: Set<String> = ["無", "无", "沒有", "none", "無。", ""]
+        return items.filter { !empty.contains($0.question.lowercased()) && !$0.question.hasPrefix("（") }
+    }
+
     private static func stripBullet(_ line: String) -> String {
         var s = Substring(line)
         while let first = s.first, "-•・*·●▪︎◦ ".contains(first) { s = s.dropFirst() }
@@ -213,6 +266,7 @@ enum Summarizer {
     static func isGuardrail(_ error: Error) -> Bool {
         if let error = error as? LanguageModelSession.GenerationError, case .guardrailViolation = error { return true }
         if let error = error as? GeminiError, case .blocked = error { return true }
+        if let error = error as? ClaudeError, case .refused = error { return true }
         return false
     }
 
@@ -225,6 +279,13 @@ enum Summarizer {
 
     /// 摘要一段逐字稿（太長會自動切塊再合併）。被安全機制擋下的小段會略過，不會讓整段失敗。
     static func summarizeSegment(_ transcript: String, timeLabel: String) async throws -> SegmentDigest {
+        // 每段錄音的重點是簡單的摘要：Claude 用 Haiku
+        try await AIConfig.$light.withValue(true) {
+            try await summarizeSegmentBody(transcript, timeLabel: timeLabel)
+        }
+    }
+
+    private static func summarizeSegmentBody(_ transcript: String, timeLabel: String) async throws -> SegmentDigest {
         let chunks = chunk(transcript)
         if chunks.count <= 1 {
             return try await digest(text: chunks.first ?? transcript, header: "以下是 \(timeLabel) 錄到的逐字稿：")
@@ -247,11 +308,15 @@ enum Summarizer {
     static func merge(_ parts: [SegmentDigest], header: String) async throws -> SegmentDigest {
         if parts.count == 1 { return parts[0] }
         let text = parts.map(line(for:)).joined(separator: "\n")
+        // 老師提問不用再送一次，直接接起來
+        let questions = parts.flatMap(\.questions)
         do {
-            return try await digest(text: text, header: header)
+            var merged = try await digest(text: text, header: header)
+            merged.questions = questions
+            return merged
         } catch {
             if error is CancellationError { throw error }
-            return SegmentDigest(title: parts[0].title, points: Array(parts.flatMap(\.points).prefix(8)), todos: parts.flatMap(\.todos))
+            return SegmentDigest(title: parts[0].title, points: Array(parts.flatMap(\.points).prefix(8)), todos: parts.flatMap(\.todos), questions: questions)
         }
     }
 
@@ -260,23 +325,26 @@ enum Summarizer {
     }
 
     /// 一次摘要。太長或被擋時對半切再試（最多兩層）。
-    static func digest(text: String, header: String, depth: Int = 0) async throws -> SegmentDigest {
-        let prompt = "\(header)\n\(text)\n\n\(digestFormat)"
+    /// questions：課堂用，順便找出老師問的問題並給答案
+    static func digest(text: String, header: String, questions: Bool = false, depth: Int = 0) async throws -> SegmentDigest {
+        let prompt = "\(header)\n\(text)\n\n\(digestFormat)" + (questions ? "\n\(questionFormat)" : "")
         do {
             let output = try await respondText(instructions: baseInstructions, prompt: prompt)
             let sections = parseSections(output)
             var title = first(sections, ["標題"])
             if title.isEmpty { title = String(text.prefix(14)) }
-            return SegmentDigest(title: title, points: Array(all(sections, ["重點"]).prefix(AIConfig.usesGemini ? 12 : 8)), todos: all(sections, ["待辦", "提醒"]))
+            return SegmentDigest(title: title, points: Array(all(sections, ["重點"]).prefix(AIConfig.usesCloud ? 12 : 8)), todos: all(sections, ["待辦", "提醒"]),
+                                 questions: questions ? parseQuestions(output) : [])
         } catch {
             guard (isTooLong(error) || isGuardrail(error)), depth < 2, estimateTokens(text) > 120 else { throw error }
             let halves = chunk(text, budget: max(100, estimateTokens(text) / 2 + 1))
             var parts: [SegmentDigest] = []
             for piece in halves {
-                if let d = try? await digest(text: piece, header: header, depth: depth + 1) { parts.append(d) }
+                if let d = try? await digest(text: piece, header: header, questions: questions, depth: depth + 1) { parts.append(d) }
             }
             guard !parts.isEmpty else { throw error }
-            return SegmentDigest(title: parts[0].title, points: Array(parts.flatMap(\.points).prefix(8)), todos: parts.flatMap(\.todos))
+            return SegmentDigest(title: parts[0].title, points: Array(parts.flatMap(\.points).prefix(8)), todos: parts.flatMap(\.todos),
+                                 questions: parts.flatMap(\.questions))
         }
     }
 
@@ -287,8 +355,8 @@ enum Summarizer {
     /// 評估每段逐字稿「需要重新辨識」的程度 0～10：越不通順、錯字越多、內容越專業（術語、中英夾雜、公式）分數越高。
     static func rateForWhisper(_ excerpts: [String]) async -> [Int] {
         var scores = Array(repeating: 0, count: excerpts.count)
-        let perItem = AIConfig.usesGemini ? 1_500 : 280
-        let batch = AIConfig.usesGemini ? 60 : 6
+        let perItem = AIConfig.usesCloud ? 1_500 : 280
+        let batch = AIConfig.usesCloud ? 60 : 6
         let instructions = """
         你是語音辨識品質審查員。使用者給你幾段編號的語音辨識結果（台灣，中文為主，可能中英夾雜）。
         每段給一個 0～10 的分數，代表「值得用更好的模型重新辨識」的程度：
@@ -317,7 +385,7 @@ enum Summarizer {
 
     static func mergeMixed(_ windows: [AlignedWindow], primaryName: String, secondaryName: String, vocabulary: [String], context: String) async -> String? {
         guard !windows.isEmpty else { return nil }
-        let budget = AIConfig.usesGemini ? 30_000 : 650
+        let budget = AIConfig.usesCloud ? 30_000 : 650
         var groups: [[AlignedWindow]] = [[]]
         var used = 0
         for w in windows {
@@ -362,7 +430,7 @@ enum Summarizer {
     /// 先通讀全文，抓出主題和專有名詞，之後每一小塊校正時都附上，讓模型知道整份在講什麼。
     static func contextBrief(_ text: String, context: String) async -> String {
         // 從頭、中、尾各取一段，裝置模型也看得完
-        let sampleBudget = AIConfig.usesGemini ? 60_000 : 1_500
+        let sampleBudget = AIConfig.usesCloud ? 60_000 : 1_500
         var sample = text
         if estimateTokens(text) > sampleBudget {
             let parts = chunk(text, budget: sampleBudget / 3)
@@ -388,7 +456,7 @@ enum Summarizer {
     }
 
     static func correctTranscript(_ text: String, vocabulary: [String], context: String = "") async -> String? {
-        let pieces = chunk(text, budget: AIConfig.usesGemini ? 30_000 : 600)
+        let pieces = chunk(text, budget: AIConfig.usesCloud ? 30_000 : 600)
         guard !pieces.isEmpty else { return nil }
         let brief = pieces.count > 1 ? await contextBrief(text, context: context) : ""
         let hint = vocabulary.isEmpty ? "" : "\n可能出現的專有名詞（照這個寫法）：\(vocabulary.prefix(80).joined(separator: "、"))"
