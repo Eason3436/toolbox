@@ -376,8 +376,8 @@ struct StorageSettingsView: View {
             }
             if let backupFile { try? FileManager.default.removeItem(at: backupFile) }
         }
-        .fileImporter(isPresented: $pickingBackup, allowedContentTypes: [.data, .item]) { result in
-            if case .success(let url) = result { pendingRestore = url }
+        .documentPicker(isPresented: $pickingBackup, types: [.data, .item]) { url in
+            pendingRestore = url
         }
         .confirmationDialog("從這份備份還原？", isPresented: Binding(get: { pendingRestore != nil }, set: { if !$0 { pendingRestore = nil } }), titleVisibility: .visible) {
             Button("還原") { if let url = pendingRestore { restore(url) } }

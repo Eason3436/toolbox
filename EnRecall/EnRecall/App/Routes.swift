@@ -5,6 +5,8 @@ enum Route: Hashable {
     case store
     case pack(StorePack)
     case deck(Deck)
+    /// 牌組（設定 → 牌組）
+    case decks
 }
 
 /// 開始一輪複習（fullScreenCover 用）
@@ -26,6 +28,8 @@ extension View {
                 PackDetailView(pack: pack)
             case .deck(let deck):
                 DeckDetailView(deck: deck)
+            case .decks:
+                DecksView()
             }
         }
     }

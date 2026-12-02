@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(\.modelContext) private var context
     @Environment(ToastCenter.self) private var toasts
     @Environment(StoreModel.self) private var store
+    @Query private var decks: [Deck]
 
     @AppStorage(SettingsKey.appearance) private var appearance = AppearanceMode.system
     @AppStorage(SettingsKey.dailyNewLimit) private var dailyNewLimit = AppDefaults.dailyNewLimit
@@ -26,6 +27,17 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Section {
+                NavigationLink(value: Route.decks) {
+                    LabeledContent {
+                        Text(decks.count, format: .number).monospacedDigit()
+                    } label: {
+                        Label("牌組", systemImage: "rectangle.stack")
+                    }
+                }
+            }
+            .listRowBackground(Color.er.surface)
+
             ConnectorSection()
                 .listRowBackground(Color.er.surface)
 
@@ -67,6 +79,8 @@ struct SettingsView: View {
                 Text(store.phase == .needsPassword ? "下載、更新單字包要用，只要輸入一次" : "已經輸入過了。換密碼時再輸入一次")
             }
             .listRowBackground(Color.er.surface)
+
+            StorageSection()
 
             Section("關於") {
                 NavigationLink {
@@ -328,14 +342,14 @@ private struct ConnectorSection: View {
 
 #Preview("淺色") {
     NavigationStack {
-        SettingsView()
+        SettingsView().appDestinations()
     }
     .previewEnvironment()
 }
 
 #Preview("深色") {
     NavigationStack {
-        SettingsView()
+        SettingsView().appDestinations()
     }
     .previewEnvironment()
     .preferredColorScheme(.dark)

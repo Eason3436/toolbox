@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 /// 匯入外部錄音檔（語音備忘錄、其他 App 錄的課），當成一堂課轉文字、整理重點和筆記。
 enum AudioImporter {
-    static let types: [UTType] = [.audio, .mpeg4Audio, .mp3, .wav, .aiff, .movie, .mpeg4Movie, .quickTimeMovie]
+    static let types: [UTType] = [.audiovisualContent, .audio, .mpeg4Audio, .mp3, .wav, .aiff, .movie, .mpeg4Movie, .quickTimeMovie]
         + [UTType(filenameExtension: "m4a"), UTType(filenameExtension: "aac"), UTType(filenameExtension: "caf")].compactMap { $0 }
 
     @MainActor
@@ -41,10 +41,11 @@ enum AudioImporter {
         return lecture.id
     }
 
-    /// 檔案的建立時間（拿來當上課時間的預設值）
+    /// 檔案的建立時間（拿來當上課時間的預設值）。
+    /// 複製模式拿到的是剛複製的檔案，建立時間會是現在，所以取建立、修改時間裡比較早的那個。
     static func fileDate(_ url: URL) -> Date? {
         let values = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
-        return values?.creationDate ?? values?.contentModificationDate
+        return [values?.creationDate, values?.contentModificationDate].compactMap { $0 }.min()
     }
 }
 
@@ -101,11 +102,9 @@ struct ImportAudioView: View {
                     }
                 }
             }
-            .fileImporter(isPresented: $picking, allowedContentTypes: AudioImporter.types) { result in
-                guard case .success(let url) = result else { return }
+            .documentPicker(isPresented: $picking, types: AudioImporter.types) { url in
                 file = url
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                error = nil
                 if let date = AudioImporter.fileDate(url) { start = date }
             }
         }
