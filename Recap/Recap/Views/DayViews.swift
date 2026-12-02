@@ -309,7 +309,9 @@ struct ActivityCalendar: View {
                 Text("顏色越深，說話越多").font(.caption).foregroundStyle(.secondary)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 7), spacing: 5) {
-                ForEach(weekdaySymbols, id: \.self) { Text($0).font(.caption2.weight(.semibold)).foregroundStyle(.secondary) }
+                ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
+                    Text(symbol).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                }
                 ForEach(days, id: \.self) { day in
                     cell(day, hasRecord: keys.contains(DayKey.key(for: day)))
                 }
@@ -319,12 +321,12 @@ struct ActivityCalendar: View {
         .background(Theme.card, in: .rect(cornerRadius: 24))
     }
 
-    private func minutes(_ key: String, hasRecord: Bool) -> Double {
+    private func spokenMinutes(_ key: String, hasRecord: Bool) -> Double {
         guard hasRecord else { return 0 }
         return store.day(key).spokenSegments.reduce(0) { $0 + $1.duration } / 60
     }
 
-    private func level(_ minutes: Double) -> Int {
+    private func heatLevel(_ minutes: Double) -> Int {
         if minutes <= 0 { return 0 }
         if minutes < 30 { return 1 }
         return minutes < 90 ? 2 : 3
@@ -343,8 +345,8 @@ struct ActivityCalendar: View {
     @ViewBuilder
     private func cell(_ day: Date, hasRecord: Bool) -> some View {
         let key = DayKey.key(for: day)
-        let minutes: Double = minutes(key, hasRecord: hasRecord)
-        let level: Int = level(minutes)
+        let minutes: Double = spokenMinutes(key, hasRecord: hasRecord)
+        let level: Int = heatLevel(minutes)
         let isToday = Calendar.current.isDateInToday(day)
         let label = Text(day.formatted(.dateTime.day()))
             .font(.caption2.weight(.semibold).monospacedDigit())
