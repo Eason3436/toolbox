@@ -159,7 +159,7 @@ struct ReviewView: View {
 
     private var emptyText: String {
         if isListSession { return "這一區沒有要背的字" }
-        switch mix {
+        return switch mix {
         case .mixed: "沒有要複習的卡"
         case .newOnly: "今天沒有新字了"
         case .reviewOnly: "沒有要複習的卡"
