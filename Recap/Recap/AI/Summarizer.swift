@@ -226,6 +226,13 @@ enum Summarizer {
 
     /// 摘要一段逐字稿（太長會自動切塊再合併）。被安全機制擋下的小段會略過，不會讓整段失敗。
     static func summarizeSegment(_ transcript: String, timeLabel: String) async throws -> SegmentDigest {
+        // 每段錄音的重點是簡單的摘要：Claude 用 Haiku
+        try await AIConfig.$light.withValue(true) {
+            try await summarizeSegmentBody(transcript, timeLabel: timeLabel)
+        }
+    }
+
+    private static func summarizeSegmentBody(_ transcript: String, timeLabel: String) async throws -> SegmentDigest {
         let chunks = chunk(transcript)
         if chunks.count <= 1 {
             return try await digest(text: chunks.first ?? transcript, header: "以下是 \(timeLabel) 錄到的逐字稿：")

@@ -754,7 +754,7 @@ struct AIProviderView: View {
         } header: {
             Text("API Key")
         } footer: {
-            Text("到 platform.claude.com 建立 API Key（帳戶要先儲值，依用量計費）。Key 只存在這支手機的鑰匙圈。模型固定用 \(ClaudeClient.displayName)。整理重點、筆記、摘要和追問都只送逐字稿文字，不送錄音檔。")
+            Text("到 platform.claude.com 建立 API Key（帳戶要先儲值，依用量計費）。Key 只存在這支手機的鑰匙圈。課程筆記、課堂重點、每日 Recap 和追問用 \(ClaudeClient.displayName)；最近 N 分鐘重點、每段錄音的重點用 Claude Haiku 5.5（便宜很多）。整理重點、筆記、摘要和追問都只送逐字稿文字，不送錄音檔。")
         }
 
         Section {

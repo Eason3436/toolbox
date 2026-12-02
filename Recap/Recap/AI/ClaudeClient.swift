@@ -30,6 +30,8 @@ enum ClaudeClient {
     /// 使用者指定用 Sonnet
     static let model = "claude-sonnet-5-5"
     static let displayName = "Claude Sonnet 5.5"
+    /// 簡單的摘要用 Haiku（使用者指定）
+    static let lightModel = "claude-haiku-5-5"
 
     /// 思考深度：越低越省 tokens
     enum Effort: String, Sendable {
@@ -48,12 +50,12 @@ enum ClaudeClient {
     }()
 
     /// 產生純文字回應。伺服器忙（429／529／5xx）會稍等重試。
-    static func generate(system: String, prompt: String, maxTokens: Int = 8_000, effort: Effort = .low, apiKey: String = AIConfig.claudeKey) async throws -> String {
+    static func generate(system: String, prompt: String, maxTokens: Int = 8_000, effort: Effort = .low, model: String = ClaudeClient.model, apiKey: String = AIConfig.claudeKey) async throws -> String {
         var attempt = 0
         while true {
             try Task.checkCancellation()
             do {
-                return try await generateOnce(system: system, prompt: prompt, maxTokens: maxTokens, effort: effort, apiKey: apiKey)
+                return try await generateOnce(system: system, prompt: prompt, maxTokens: maxTokens, effort: effort, model: model, apiKey: apiKey)
             } catch ClaudeError.overloaded where attempt < 2 {
                 attempt += 1
                 try await Task.sleep(for: .seconds(attempt == 1 ? 5 : 20))
@@ -64,23 +66,25 @@ enum ClaudeClient {
         }
     }
 
-    private static func generateOnce(system: String, prompt: String, maxTokens: Int, effort: Effort, apiKey: String) async throws -> String {
+    private static func generateOnce(system: String, prompt: String, maxTokens: Int, effort: Effort, model: String, apiKey: String) async throws -> String {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         request.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
-        // 被安全分類器誤擋時，伺服器自動換模型重跑
-        request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "model": model,
             "max_tokens": maxTokens,
             "stream": true,
             "system": system,
             "messages": [["role": "user", "content": prompt]],
             "output_config": ["effort": effort.rawValue],
-            "fallbacks": "default",
         ]
+        // Sonnet 被安全分類器誤擋時，伺服器自動換模型重跑（Haiku 沒有這個功能）
+        if model != lightModel {
+            request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
+            body["fallbacks"] = "default"
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (bytes, response) = try await session.bytes(for: request)
@@ -134,7 +138,7 @@ enum ClaudeClient {
             }
         }
 
-        ClaudeUsage.add(input: inputTokens + cacheRead, output: outputTokens)
+        ClaudeUsage.add(input: inputTokens + cacheRead, output: outputTokens, model: model)
         if stopReason == "refusal" { throw ClaudeError.refused }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { throw stopReason == "max_tokens" ? ClaudeError.truncated : ClaudeError.empty }
@@ -161,7 +165,7 @@ enum ClaudeClient {
 
     /// 測試 Key：送一個很短的請求
     static func test(apiKey: String) async throws -> String {
-        try await generateOnce(system: "只回答「OK」。", prompt: "測試", maxTokens: 1_000, effort: .low, apiKey: apiKey)
+        try await generateOnce(system: "只回答「OK」。", prompt: "測試", maxTokens: 1_000, effort: .low, model: model, apiKey: apiKey)
     }
 }
 
@@ -170,12 +174,20 @@ enum ClaudeUsage {
     private static let defaults = UserDefaults.standard
     private static let lock = NSLock()
 
-    static func add(input: Int, output: Int) {
+    /// 每百萬 tokens 的價格（美元）：Sonnet 5.5 輸入 $2／輸出 $10，Haiku 5.5 輸入 $0.10／輸出 $0.50
+    private static func price(_ model: String) -> (input: Double, output: Double) {
+        model == ClaudeClient.lightModel ? (0.10, 0.50) : (2, 10)
+    }
+
+    static func add(input: Int, output: Int, model: String) {
         lock.lock(); defer { lock.unlock() }
         if defaults.object(forKey: "claudeUsageSince") == nil { defaults.set(Date.now, forKey: "claudeUsageSince") }
         defaults.set(defaults.integer(forKey: "claudeUsageInput") + input, forKey: "claudeUsageInput")
         defaults.set(defaults.integer(forKey: "claudeUsageOutput") + output, forKey: "claudeUsageOutput")
         defaults.set(defaults.integer(forKey: "claudeUsageRequests") + 1, forKey: "claudeUsageRequests")
+        let p = price(model)
+        let cost = Double(input) * p.input / 1_000_000 + Double(output) * p.output / 1_000_000
+        defaults.set(defaults.double(forKey: "claudeUsageCost") + cost, forKey: "claudeUsageCost")
     }
 
     static var input: Int { defaults.integer(forKey: "claudeUsageInput") }
@@ -183,11 +195,11 @@ enum ClaudeUsage {
     static var requests: Int { defaults.integer(forKey: "claudeUsageRequests") }
     static var since: Date? { defaults.object(forKey: "claudeUsageSince") as? Date }
 
-    /// 約略花費（美元）：Sonnet 5.5 輸入 $2、輸出 $10／百萬 tokens
-    static var estimatedCost: Double { Double(input) * 2 / 1_000_000 + Double(output) * 10 / 1_000_000 }
+    /// 約略花費（美元），依每次用的模型計價
+    static var estimatedCost: Double { defaults.double(forKey: "claudeUsageCost") }
 
     static func reset() {
-        for key in ["claudeUsageInput", "claudeUsageOutput", "claudeUsageRequests", "claudeUsageSince"] {
+        for key in ["claudeUsageInput", "claudeUsageOutput", "claudeUsageRequests", "claudeUsageSince", "claudeUsageCost"] {
             defaults.removeObject(forKey: key)
         }
     }

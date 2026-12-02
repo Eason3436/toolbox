@@ -509,21 +509,22 @@ private struct CaptionLine: View {
 
     private var opacity: Double { [0.35, 0.6, 1][min(max(emphasis, 0), 2)] }
     private var mainFont: Font { emphasis == 2 ? .title.weight(.semibold) : .title3 }
-    private var subFont: Font { emphasis == 2 ? .title3.weight(.medium) : .body }
+    private var subFont: Font { emphasis == 2 ? .body.weight(.medium) : .subheadline }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if sourceIsMain {
                 Text(source).font(mainFont)
-            } else if showSource {
-                Text(source).font(mainFont)
-                if let translation, !translation.isEmpty {
-                    Text(translation).font(subFont).foregroundStyle(.secondary)
-                }
-            } else if let translation, !translation.isEmpty {
-                Text(translation).font(mainFont)
             } else {
-                Text(source).font(subFont).foregroundStyle(.secondary)
+                // 中文翻譯放大，原文小字放下面
+                if let translation, !translation.isEmpty {
+                    Text(translation).font(mainFont)
+                    if showSource {
+                        Text(source).font(subFont).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text(source).font(subFont).foregroundStyle(.secondary)
+                }
             }
         }
         .opacity(opacity)

@@ -24,6 +24,10 @@ struct QuickRecapSheet: View {
                         Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                         Button("再試一次") { Task { await quick.run(minutes: quick.minutes) } }.buttonStyle(.glass)
                     case .done:
+                        if let note = quick.note {
+                            Label(note, systemImage: "arrow.triangle.merge")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                         if let d = quick.digest {
                             Text(d.title).font(.title2.bold())
                             if !d.points.isEmpty { BulletList(items: d.points) }

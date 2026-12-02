@@ -53,10 +53,14 @@ enum AIConfig {
     /// 用雲端大模型（上下文大，可以一次讀整份逐字稿）
     static var usesCloud: Bool { usesGemini || usesClaude }
 
+    /// 這個工作是簡單的摘要（最近 N 分鐘重點、每段錄音的重點、追問的關鍵詞）：Claude 改用 Haiku，便宜很多
+    @TaskLocal static var light = false
+
     /// 雲端產生文字：Claude 或 Gemini。只送文字，不送錄音。
     static func cloudGenerate(system: String, prompt: String, maxTokens: Int = 8_000, effort: ClaudeClient.Effort = .low) async throws -> String {
         if usesClaude {
-            return try await ClaudeClient.generate(system: system, prompt: prompt, maxTokens: maxTokens, effort: effort)
+            let model = light ? ClaudeClient.lightModel : ClaudeClient.model
+            return try await ClaudeClient.generate(system: system, prompt: prompt, maxTokens: maxTokens, effort: effort, model: model)
         }
         return try await GeminiClient.generate(system: system, prompt: prompt)
     }
