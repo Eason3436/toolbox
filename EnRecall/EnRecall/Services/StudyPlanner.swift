@@ -21,6 +21,7 @@ struct StudySummary: Equatable {
 
 /// 決定今天要複習哪些卡：到期的複習卡全部出，新卡依「全部上限」與「各牌組每天新卡」兩層限制，
 /// 照牌組順序（sortIndex）領。暫停的牌組不出卡，「只出複習」的牌組不出新卡。
+/// 考前清單的新字不在這裡出（照 ExamStudyPlanner 排的日期在清單裡背），到期的複習照常。
 enum StudyPlanner {
     struct Plan {
         var due: [Card] = []
@@ -59,7 +60,8 @@ enum StudyPlanner {
         var plan = Plan()
         // 同一張卡在好幾個牌組時只出一次
         var planned: Set<String> = []
-        for deck in decks.sorted(by: { $0.sortIndex < $1.sortIndex }) where deck.mode != .paused {
+        // 考前清單的新字照考前進度排（ExamStudyPlanner），這裡只出它到期的複習
+        for deck in decks.sorted(by: { $0.sortIndex < $1.sortIndex }) where deck.plannerMode != .paused {
             let cards = deck.orderedActiveCards.filter { !planned.contains($0.id) }
             for card in cards where card.isDue(at: now) {
                 plan.due.append(card)
@@ -67,7 +69,7 @@ enum StudyPlanner {
                 planned.insert(card.id)
             }
 
-            guard deck.mode == .active else { continue }
+            guard deck.plannerMode == .active else { continue }
             let allowance = deck.newCardsAll
                 ? Int.max
                 : min(remaining, max(0, deck.dailyNewLimit - newDoneByDeck[deck.id, default: 0]))

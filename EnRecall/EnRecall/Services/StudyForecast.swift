@@ -44,9 +44,9 @@ struct StudyForecast {
         let start = calendar.startOfDay(for: now)
         let decks = ((try? context.fetch(FetchDescriptor<Deck>())) ?? [])
             .sorted { $0.sortIndex < $1.sortIndex }
-            .filter { $0.mode != .paused }
+            .filter { $0.plannerMode != .paused }
             .map { deck in
-                DeckItems(id: deck.id, mode: deck.mode, dailyNewLimit: deck.dailyNewLimit,
+                DeckItems(id: deck.id, mode: deck.plannerMode, dailyNewLimit: deck.dailyNewLimit,
                           newCardsAll: deck.newCardsAll, cards: items(of: deck))
             }
         let logs = (try? context.fetch(FetchDescriptor<ReviewLog>(predicate: #Predicate { $0.reviewedAt >= start }))) ?? []

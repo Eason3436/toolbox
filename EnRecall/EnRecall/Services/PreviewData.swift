@@ -58,9 +58,21 @@ enum PreviewData {
         let l5 = Deck(id: "gsat-5", name: "學測 Level 5", kind: .storePack, mode: .paused, dailyNewLimit: 5, sortIndex: 2, packVersion: 2, level: 5)
         let phrases = Deck(id: "phrasebook", name: "學測片語總表", kind: .storePack, category: .phrase, dailyNewLimit: 5, sortIndex: 3, packVersion: 1)
         let patterns = Deck(id: "custom:patterns", name: "雜誌句型", kind: .custom, category: .pattern, dailyNewLimit: 5, sortIndex: 4)
-        [l4, custom, l5, phrases, patterns].forEach(context.insert)
+        // 考前清單（雜誌小考，三天後考）
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        let exam = Deck(id: "custom:exam-preview", name: "Enjoy English 12 月小考", kind: .custom, sortIndex: 5)
+        exam.studyPurpose = .exam
+        exam.examSource = .schoolMagazine
+        exam.examDate = calendar.date(byAdding: .day, value: 3, to: today)
+        let tutor = Deck(id: "custom:exam-tutor", name: "家教單字 Unit 5", kind: .custom, sortIndex: 6)
+        tutor.studyPurpose = .exam
+        tutor.examSource = .tutor
+        tutor.examDate = calendar.date(byAdding: .day, value: 8, to: today)
+        [l4, custom, l5, phrases, patterns, exam, tutor].forEach(context.insert)
 
         var abstractCard: Card?
+        var l4Cards: [Card] = []
         for (i, s) in level4.enumerated() {
             let card = Card(id: Normalizer.wordID(s.word), word: s.word, pos: s.pos, zh: s.zh, example: s.example, exampleZh: s.exampleZh, phonetic: s.phonetic, sortIndex: i)
             if i < 5 {
@@ -77,6 +89,7 @@ enum PreviewData {
             }
             card.deck = l4
             context.insert(card)
+            l4Cards.append(card)
         }
         for (i, s) in claudeWords.enumerated() {
             let card = Card(id: "claude:preview-\(i)", word: s.word, pos: s.pos, zh: s.zh, example: s.example, exampleZh: s.exampleZh, source: .claude, sortIndex: i)
@@ -87,6 +100,18 @@ enum PreviewData {
         if let abstract = abstractCard {
             DeckLink.insert(deck: custom, card: abstract, sortIndex: claudeWords.count, into: context)
         }
+        // 考前清單：同一張卡、同一份 FSRS；排定日和完成狀態放在這份清單的連結上
+        let offsets: [Int?] = [-1, -1, 0, 0, 0, 1, 2, nil, 0]
+        for (i, card) in l4Cards.enumerated() {
+            let link = DeckLink.insert(deck: exam, card: card, sortIndex: i, addedAt: now.addingTimeInterval(-day * 2), into: context)
+            link.scheduledDate = offsets[i % offsets.count].flatMap { calendar.date(byAdding: .day, value: $0, to: today) }
+            if i == 8 { link.assignmentCompletedAt = now.addingTimeInterval(-3600) }
+        }
+        for (i, card) in l4Cards.prefix(4).enumerated() {
+            let link = DeckLink.insert(deck: tutor, card: card, sortIndex: i, into: context)
+            link.scheduledDate = calendar.date(byAdding: .day, value: i % 2, to: today)
+        }
+
         let l5Card = Card(id: "w:surveillance", word: "surveillance", pos: "n.", zh: "監視", example: "The building is under 24-hour surveillance.", exampleZh: "這棟建築有 24 小時監控。", phonetic: "/sɜːrˈveɪləns/")
         l5Card.deck = l5
         context.insert(l5Card)

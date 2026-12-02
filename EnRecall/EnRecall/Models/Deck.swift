@@ -28,6 +28,16 @@ final class Deck {
     /// 安裝時的內容格式（PackInstaller.contentFormat）。比較舊就在背景重新安裝一次，進度不動
     var contentFormat: Int = 0
 
+    // 0.27.0：考前清單／自主單字書。舊資料都是 nil，讀的時候當成自主單字書
+    /// exam／wordbook（StudyPurpose）
+    var studyPurposeRaw: String?
+    /// 考前清單的來源：tutor／schoolMagazine／class／other（ExamSource）
+    var examSourceRaw: String?
+    /// 來源選「其他」時自己寫的名稱
+    var examSourceLabel: String?
+    /// 考試日（那天的開始）；自主單字書是 nil
+    var examDate: Date?
+
     @Relationship(deleteRule: .cascade, inverse: \Card.deck)
     var cards: [Card] = []
 
@@ -107,6 +117,33 @@ final class Deck {
     var order: NewCardOrder {
         get { NewCardOrder(rawValue: orderRaw) ?? .sequential }
         set { orderRaw = newValue.rawValue }
+    }
+
+    /// 考前清單或自主單字書；舊牌組（nil）一律是自主單字書，不會被當成考前清單
+    var studyPurpose: StudyPurpose {
+        get { studyPurposeRaw.flatMap(StudyPurpose.init(rawValue:)) ?? .wordbook }
+        set { studyPurposeRaw = newValue.rawValue }
+    }
+
+    var isExam: Bool { studyPurpose == .exam }
+
+    var examSource: ExamSource? {
+        get { examSourceRaw.flatMap(ExamSource.init(rawValue:)) }
+        set { examSourceRaw = newValue?.rawValue }
+    }
+
+    /// 清單上顯示的來源（「其他」有自己寫的名稱就用那個）
+    var examSourceTitle: String? {
+        guard isExam, let source = examSource else { return nil }
+        if source == .other, let label = examSourceLabel?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty {
+            return label
+        }
+        return source.title
+    }
+
+    /// 一般複習（首頁今日複習、牌組頁）用的模式：考前清單的新字照考前進度排，不在這裡出新卡，到期的複習照常
+    var plannerMode: DeckMode {
+        isExam && mode == .active ? .reviewOnly : mode
     }
 
     /// 停用（單字庫已刪除）的卡不算；連過來的卡也算

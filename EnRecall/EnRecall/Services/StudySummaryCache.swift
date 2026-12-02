@@ -38,7 +38,7 @@ final class StudySummaryCache {
         let forecast = StudyForecast(
             decks: decks.sorted { $0.sortIndex < $1.sortIndex }.map { deck in
                 // 暫停的牌組也讀：按繼續時不用重讀
-                StudyForecast.DeckItems(id: deck.id, mode: deck.mode, dailyNewLimit: deck.dailyNewLimit,
+                StudyForecast.DeckItems(id: deck.id, mode: deck.plannerMode, dailyNewLimit: deck.dailyNewLimit,
                                         newCardsAll: deck.newCardsAll, cards: cards(of: deck))
             },
             todayLogs: StudyPlanner.todaysLogs(logs, now: now),
