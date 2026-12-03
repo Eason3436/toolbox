@@ -72,6 +72,49 @@ enum DeckMode: String, Codable, CaseIterable, Identifiable {
     static let running: [DeckMode] = [.active, .reviewOnly]
 }
 
+/// 牌組的用途（0.27.0）：有考試日期的考前清單，或沒有期限的自主單字書
+enum StudyPurpose: String, Codable, CaseIterable, Identifiable {
+    case exam
+    case wordbook
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .exam: "考前清單"
+        case .wordbook: "自主單字書"
+        }
+    }
+}
+
+/// 考前清單的單字從哪裡來
+enum ExamSource: String, Codable, CaseIterable, Identifiable {
+    case tutor
+    case schoolMagazine
+    case `class`
+    case other
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .tutor: "家教"
+        case .schoolMagazine: "學校雜誌"
+        case .class: "課堂"
+        case .other: "其他"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .tutor: "person.2"
+        case .schoolMagazine: "magazine"
+        case .class: "graduationcap"
+        case .other: "tag"
+        }
+    }
+}
+
 /// 新卡出現順序
 enum NewCardOrder: String, Codable, CaseIterable, Identifiable {
     case sequential

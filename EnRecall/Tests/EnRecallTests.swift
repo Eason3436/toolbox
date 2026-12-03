@@ -82,6 +82,32 @@ struct StudyPlannerTests {
         #expect(!DeckMembership.remove(crispy, from: level, in: context))
     }
 
+    /// 考前清單的新字照考前進度在清單裡背，一般複習不出；到期的複習照常
+    @Test func examDeckGivesDueReviewsButNoNewCards() throws {
+        let context = try makeContext()
+        let now = Date()
+        let exam = Deck(id: "custom:exam", name: "小考", kind: .custom, sortIndex: 0)
+        exam.studyPurpose = .exam
+        exam.examDate = now.addingTimeInterval(86_400 * 5)
+        context.insert(exam)
+        addCards(3, to: exam, in: context, prefix: "e")
+        let reviewed = try #require(exam.cards.first { $0.id == "e0" })
+        reviewed.state = .review
+        reviewed.due = now.addingTimeInterval(-60)
+
+        #expect(exam.plannerMode == .reviewOnly)
+        let plan = StudyPlanner.plan(decks: [exam], logs: [], globalNewLimit: 10, now: now)
+        #expect(plan.due.map(\.id) == ["e0"])
+        #expect(plan.new.isEmpty)
+
+        // 舊牌組（用途 nil）照原本出新卡
+        let old = Deck(id: "custom:old", name: "雜誌", kind: .custom, sortIndex: 1)
+        context.insert(old)
+        addCards(2, to: old, in: context, prefix: "o")
+        #expect(old.studyPurpose == .wordbook)
+        #expect(StudyPlanner.plan(decks: [old], logs: [], globalNewLimit: 10, now: now).new.count == 2)
+    }
+
     @Test func pausedAndReviewOnlyDecks() throws {
         let context = try makeContext()
         let now = Date()

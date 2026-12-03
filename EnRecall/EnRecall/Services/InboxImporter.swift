@@ -217,6 +217,16 @@ enum InboxImporter {
         }
 
         try context.save()
+
+        // 加進考前清單的字：補連結、排進剩下的考前日期（考試日已到就留在尚未安排）
+        let examDecks = Set(result.decks)
+        let touched = customDecks.values.filter { $0.isExam && examDecks.contains($0.name) }
+        if !touched.isEmpty {
+            for deck in touched {
+                ExamAssignments.didAddItems(to: deck, since: now, in: context, now: now)
+            }
+            try context.save()
+        }
         return result
     }
 

@@ -15,6 +15,11 @@ final class DeckLink {
     /// 在這個牌組裡的順序（依序出新卡、牌組列表）
     var sortIndex: Int = 0
     var addedAt: Date = Date()
+    /// 考前清單：排在哪一天背（那天的開始）；nil＝尚未安排。排好就不會因為打開首頁而改
+    var scheduledDate: Date?
+    /// 考前清單：這份清單的任務什麼時候完成（在這份清單背過一次）；nil＝還沒完成。
+    /// 跟卡片上共用的 FSRS 分開：在別的牌組背過不算
+    var assignmentCompletedAt: Date?
 
     init(deckID: String, cardID: String, sortIndex: Int, addedAt: Date = Date()) {
         self.key = Self.key(deckID: deckID, cardID: cardID)

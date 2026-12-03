@@ -16,13 +16,37 @@ final class StudySummaryCache {
     @ObservationIgnored private var itemsRevision: [String: Int] = [:]
     @ObservationIgnored private var digest = LogDigest()
     @ObservationIgnored private var digestRevision = -1
+    /// 複習畫面開著時先不重算（每評一張就存檔，不要每張都讓後面的首頁重讀幾千張卡）
+    @ObservationIgnored private var holds = 0
+    @ObservationIgnored private var pendingChange = false
 
     init() {
         // 這個物件跟著 App 一直活著，不另外移除觀察
         NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: .main) { [weak self] note in
             guard Self.touchesCards(note) else { return }
-            MainActor.assumeIsolated { self?.revision += 1 }
+            MainActor.assumeIsolated { self?.didChange() }
         }
+    }
+
+    private func didChange() {
+        if holds > 0 {
+            pendingChange = true
+        } else {
+            revision += 1
+        }
+    }
+
+    /// 複習開始：存檔先記著，不重算
+    func hold() {
+        holds += 1
+    }
+
+    /// 複習結束：中間有存檔就重算一次
+    func release() {
+        holds = max(0, holds - 1)
+        guard holds == 0, pendingChange else { return }
+        pendingChange = false
+        revision += 1
     }
 
     /// 一個牌組的卡（照牌組順序、停用的不算）；過期了才重讀
@@ -38,7 +62,7 @@ final class StudySummaryCache {
         let forecast = StudyForecast(
             decks: decks.sorted { $0.sortIndex < $1.sortIndex }.map { deck in
                 // 暫停的牌組也讀：按繼續時不用重讀
-                StudyForecast.DeckItems(id: deck.id, mode: deck.mode, dailyNewLimit: deck.dailyNewLimit,
+                StudyForecast.DeckItems(id: deck.id, mode: deck.plannerMode, dailyNewLimit: deck.dailyNewLimit,
                                         newCardsAll: deck.newCardsAll, cards: cards(of: deck))
             },
             todayLogs: StudyPlanner.todaysLogs(logs, now: now),

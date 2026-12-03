@@ -33,7 +33,7 @@ enum HomeWidgetPublisher {
         let doneToday = forecast.todayLogs.count
 
         return LCWidgetSnapshot(
-            appName: "EnRecall",
+            appName: "Lexi",
             bundleName: LiveContainerBridge.bundleName,
             containerName: LiveContainerBridge.containerName,
             lcScheme: LiveContainerBridge.urlScheme,

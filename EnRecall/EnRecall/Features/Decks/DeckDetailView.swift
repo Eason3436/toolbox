@@ -9,6 +9,7 @@ struct DeckDetailView: View {
     @State private var session: ReviewSession?
     @State private var selected: Card?
     @State private var isMakingPDF = false
+    @State private var isMakingExam = false
     /// 排好順序的卡：進來時讀一次，換順序、移出、看完單字才重讀（點一下單字不用把上千張卡重排一遍）
     @State private var loaded: [Card]?
 
@@ -71,9 +72,20 @@ struct DeckDetailView: View {
                 .accessibilityLabel("新卡順序")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("做成 PDF", systemImage: "doc.richtext") {
-                    isMakingPDF = true
+                Menu {
+                    Button("做成 PDF", systemImage: "doc.richtext") {
+                        isMakingPDF = true
+                    }
+                    // 自己加的牌組（雜誌、課本、家教）有考試日期時，可以改成考前清單
+                    if deck.kind == .custom {
+                        Button("設成考前清單…", systemImage: "calendar.badge.clock") {
+                            isMakingExam = true
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
                 }
+                .accessibilityLabel("更多")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("複習", systemImage: "play.fill") {
@@ -83,6 +95,9 @@ struct DeckDetailView: View {
         }
         .sheet(isPresented: $isMakingPDF) {
             HandoutView(presetDeckID: deck.id)
+        }
+        .sheet(isPresented: $isMakingExam) {
+            ExamListEditor(mode: .convert(deck))
         }
         .task(id: deck.order) { reload() }
         .sheet(item: $selected, onDismiss: reload) { card in

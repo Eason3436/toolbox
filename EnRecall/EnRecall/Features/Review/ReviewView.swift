@@ -4,13 +4,17 @@ import SwiftData
 /// 一輪複習：評分用 FSRS 排下次時間；學習中的卡（幾分鐘後再看）排回這一輪的最後面。
 /// - 上方時間軸：前面評過的字（顏色＝當時選的記憶程度），目前這張在正中間，點回去看或改評分
 /// - 右上可以復原上一張
-/// - 複習用自己的 ModelContext，關掉、切到背景時才存：首頁、牌組那些統計不會每評一張就重算一次（之前會頓）
+/// - 每評一張就存檔（卡片的 FSRS、這份清單的完成狀態一起存），中途離開不會掉進度；
+///   複習期間首頁、牌組那些統計先不重算（StudySummaryCache.hold），關掉才重算一次，評分不會頓
+/// - 清單的一輪（考前清單的今日／逾期／未安排、自主單字書，3／5／專注）：開始時就固定字序，
+///   中途加進清單的字不插進來；背到第幾個存在 ReviewSessionStore，中斷後從同一個位置接著背
 struct ReviewView: View {
     let session: ReviewSession
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var mainContext
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(StudySummaryCache.self) private var studyCache
     @AppStorage(SettingsKey.dailyNewLimit) private var dailyNewLimit = AppDefaults.dailyNewLimit
     @AppStorage(SettingsKey.reviewMix) private var mix: ReviewMix = .mixed
 
@@ -28,6 +32,13 @@ struct ReviewView: View {
     @State private var viewingIntervals: [Rating: String] = [:]
     @State private var details = DetailCache()
     @State private var lookalikeIndex: LookalikeIndex?
+    /// 清單的一輪：開始時固定的字序（續接用）
+    @State private var fixedIDs: [String] = []
+    /// 考前清單：卡片 → 這份清單的連結（評分時記下這份清單的任務完成）
+    @State private var listLinks: [String: DeckLink] = [:]
+    /// 存過檔、還沒通知首頁和學習紀錄
+    @State private var hasUnreportedProgress = false
+    @State private var isHoldingStats = false
 
     private let scheduler = FSRSScheduler()
 
@@ -38,7 +49,12 @@ struct ReviewView: View {
         let before: CardMemory
         let log: ReviewLog
         var requeued: Bool
+        /// 考前清單：這張在這份清單的連結，和評分前的完成時間（復原時還原）
+        var link: DeckLink?
+        var completedBefore: Date?
     }
+
+    private var isListSession: Bool { session.scope != nil && session.deckID != nil }
 
     private var current: Card? { queue.indices.contains(index) ? queue[index] : nil }
 
@@ -66,15 +82,25 @@ struct ReviewView: View {
         }
         .task {
             guard !isLoaded else { return }
+            if !isHoldingStats {
+                studyCache.hold()
+                isHoldingStats = true
+            }
             load()
             lookalikeIndex = await LookalikeIndex.build(container: mainContext.container)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { save() }
         }
-        .onDisappear { save() }
+        .onDisappear {
+            save()
+            if isHoldingStats {
+                isHoldingStats = false
+                studyCache.release()
+            }
+        }
         .onChange(of: mix) {
-            guard isLoaded else { return }
+            guard isLoaded, !isListSession else { return }
             rebuildUpcoming()
         }
     }
@@ -132,7 +158,8 @@ struct ReviewView: View {
     }
 
     private var emptyText: String {
-        switch mix {
+        if isListSession { return "這一區沒有要背的字" }
+        return switch mix {
         case .mixed: "沒有要複習的卡"
         case .newOnly: "今天沒有新字了"
         case .reviewOnly: "沒有要複習的卡"
@@ -145,7 +172,7 @@ struct ReviewView: View {
             Image(systemName: "checkmark.circle")
                 .font(.system(size: 44, weight: .regular))
                 .foregroundStyle(Color.er.ratingGood)
-            Text("今天複習完了 · \(Set(history.map(\.card.id)).count) 張")
+            Text("\(isListSession ? "這一輪背完了" : "今天複習完了") · \(Set(history.map(\.card.id)).count) 張")
                 .font(.headline)
                 .foregroundStyle(Color.er.text)
             Button {
@@ -174,7 +201,22 @@ struct ReviewView: View {
         }
         ToolbarItem(placement: .principal) {
             if isLoaded {
-                MixSwitch(mix: $mix)
+                if let scope = session.scope {
+                    // 清單的一輪：字序固定，不切換混合／新字／複習
+                    VStack(spacing: 0) {
+                        Text(scope.title)
+                            .font(.headline)
+                            .foregroundStyle(Color.er.text)
+                        Text(progressText)
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(Color.er.textSecondary)
+                            .contentTransition(.numericText())
+                    }
+                    .accessibilityElement(children: .combine)
+                } else {
+                    MixSwitch(mix: $mix)
+                }
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
@@ -188,12 +230,26 @@ struct ReviewView: View {
         }
     }
 
+    /// 清單的一輪：「第 2／5 個」
+    private var progressText: String {
+        let total = fixedIDs.count
+        let position = min(index + 1, total)
+        guard total > 0 else { return session.batch.title }
+        return "\(position.formatted())／\(total.formatted())"
+    }
+
     // MARK: 載入、存檔
 
     private func load() {
         let reviewContext = ModelContext(mainContext.container)
         reviewContext.autosaveEnabled = false
         context = reviewContext
+
+        if let scope = session.scope, let deckID = session.deckID {
+            loadList(scope: scope, deckID: deckID, in: reviewContext)
+            isLoaded = true
+            return
+        }
 
         var decks = (try? reviewContext.fetch(FetchDescriptor<Deck>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
         if let deckID = session.deckID {
@@ -211,11 +267,88 @@ struct ReviewView: View {
         isLoaded = true
     }
 
-    private func save() {
+    /// 清單的一輪：固定字序。續接時略過已刪、已移出清單、這份清單已完成的字
+    private func loadList(scope: StudyScope, deckID: String, in context: ModelContext) {
+        var descriptor = FetchDescriptor<Deck>(predicate: #Predicate { $0.id == deckID })
+        descriptor.fetchLimit = 1
+        guard let deck = try? context.fetch(descriptor).first else { return }
+
+        var links: [String: DeckLink] = [:]
+        if deck.isExam {
+            for link in ExamAssignments.links(of: deck, in: context) {
+                if let id = link.card?.id { links[id] = link }
+            }
+        }
+        listLinks = links
+        let cardsByID = Dictionary(deck.activeCards.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let isValid: (String) -> Bool = { id in
+            guard cardsByID[id] != nil else { return false }
+            if scope.examSection != nil {
+                // 考前清單：這份清單已經完成的字不再出（只看這份清單，不看別的牌組）
+                guard let link = links[id] else { return false }
+                return link.assignmentCompletedAt == nil
+            }
+            return true
+        }
+
+        var ids: [String]
+        if let snapshot = session.resume, snapshot.deckID == deckID {
+            ids = ReviewSessionStore.resumable(snapshot, isValid: isValid).cardIDs
+        } else if let section = scope.examSection {
+            ids = ExamStudyPlanner.items(of: deck, in: section).compactMap { $0.card?.id }
+        } else {
+            let start = Calendar.current.startOfDay(for: Date())
+            let todayLogs = (try? context.fetch(FetchDescriptor<ReviewLog>(predicate: #Predicate { $0.reviewedAt >= start }))) ?? []
+            let plan = StudyPlanner.plan(decks: [deck], logs: todayLogs, globalNewLimit: dailyNewLimit)
+            ids = StudyPlanner.arrange(due: plan.due, new: plan.new, mix: .mixed).map(\.id)
+        }
+        var seen: Set<String> = []
+        ids = ids.filter { isValid($0) && seen.insert($0).inserted }
+        if session.resume == nil, let limit = session.batch.limit {
+            ids = Array(ids.prefix(limit))
+        }
+
+        fixedIDs = ids
+        queue = ids.compactMap { cardsByID[$0] }
+        var plan = StudyPlanner.Plan()
+        for card in queue { plan.deckOf[card.id] = deckID }
+        self.plan = plan
+        saveSnapshot()
+    }
+
+    /// 每評一張就存（卡片的 FSRS＋這份清單的完成狀態在同一個 context，一起存）
+    private func persist() {
         guard let context, context.hasChanges else { return }
         if (try? context.save()) != nil {
+            hasUnreportedProgress = true
+        }
+    }
+
+    /// 關掉、切到背景：存檔，通知首頁、學習紀錄、提醒更新
+    private func save() {
+        persist()
+        saveSnapshot()
+        if hasUnreportedProgress {
+            hasUnreportedProgress = false
             NotificationCenter.default.post(name: .studyProgressSaved, object: nil)
         }
+    }
+
+    /// 清單的一輪背到哪裡；背完就清掉
+    private func saveSnapshot() {
+        guard isListSession, let deckID = session.deckID, let scope = session.scope else { return }
+        guard !fixedIDs.isEmpty else {
+            ReviewSessionStore.shared.clear(deckID: deckID)
+            return
+        }
+        ReviewSessionStore.shared.save(ReviewSessionSnapshot(
+            deckID: deckID,
+            scope: scope,
+            limit: session.batch.limit,
+            cardIDs: fixedIDs,
+            cursor: min(index, fixedIDs.count),
+            updatedAt: Date()
+        ))
     }
 
     private func close() {
@@ -262,21 +395,36 @@ struct ReviewView: View {
         )
         context.insert(log)
 
+        // 考前清單：只完成這份清單的任務（別的清單、自主單字書不會跟著打勾）
+        let link = listLinks[card.id]
+        let completedBefore = link?.assignmentCompletedAt
+        if let link, completedBefore == nil {
+            link.assignmentCompletedAt = now
+        }
+
         // 還在學習步驟（幾分鐘後再看）：排回這一輪最後面
         let requeue = outcome.memory.state.isLearning
-        history.append(Step(index: index, card: card, before: before, log: log, requeued: requeue))
+        history.append(Step(index: index, card: card, before: before, log: log, requeued: requeue,
+                            link: link, completedBefore: completedBefore))
         ratedCount += 1
         withAnimation(RatingBar.morph) {
             if requeue { queue.append(card) }
             isRevealed = false
             index += 1
         }
+        persist()
+        saveSnapshot()
     }
 
     private func undo() {
         guard let step = history.popLast() else { return }
         step.card.memory = step.before
+        step.link?.assignmentCompletedAt = step.completedBefore
         context?.delete(step.log)
+        defer {
+            persist()
+            saveSnapshot()
+        }
         withAnimation(.spring(duration: 0.35)) {
             if step.requeued, let last = queue.lastIndex(where: { $0.id == step.card.id }), last > step.index {
                 queue.remove(at: last)
@@ -330,6 +478,7 @@ struct ReviewView: View {
             history[position] = step
             viewing = nil
         }
+        persist()
     }
 }
 
