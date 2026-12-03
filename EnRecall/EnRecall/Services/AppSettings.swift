@@ -11,6 +11,8 @@ enum SettingsKey {
     static let reminderSeconds = "reminderSeconds"
     /// 複習時接下來出什麼：混合／只背新字／只複習
     static let reviewMix = "reviewMix"
+    /// 情境回想：複習卡正面先出例句挖空（預設關）
+    static let clozeFront = "clozeFront"
     /// 把學習紀錄傳給 Claude 連接器（預設開）
     static let shareStats = "shareStats"
     /// 測驗上次選的題型、範圍、題數

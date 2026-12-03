@@ -32,9 +32,6 @@ struct StatsView: View {
                     StatCard(title: "連續", value: streak, unit: "天")
                 }
 
-                SectionHeader(title: "近 90 天", trailing: "共 \(heat.map(\.count).reduce(0, +).formatted()) 張")
-                HeatmapCard(days: heat)
-
                 HStack(alignment: .lastTextBaseline) {
                     SectionHeader(title: "每日複習")
                     Spacer()
@@ -47,6 +44,9 @@ struct StatsView: View {
                 }
                 DailyBarChart(days: digest.dailyCounts(days: range.days, now: now), annotate: range == .week)
                     .erCard(elevated: true)
+
+                SectionHeader(title: "近 3 個月", trailing: "共 \(heat.map(\.count).reduce(0, +).formatted()) 張")
+                HeatmapCard(days: heat)
 
                 SectionHeader(title: "各牌組熟練度")
                 if decks.isEmpty {

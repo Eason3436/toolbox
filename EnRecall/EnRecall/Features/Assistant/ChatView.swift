@@ -16,16 +16,18 @@ struct ChatView: View {
         /// 下面那行
         let detail: String
         let prompt: String
+        let systemImage: String
         /// false：先放進輸入框讓人接著貼文章，不直接送出
         var sendsNow = true
         var id: String { title + detail }
     }
 
     private static let suggestions: [Suggestion] = [
-        Suggestion(title: "看看", detail: "最近背得怎樣", prompt: "我最近背得怎樣？"),
-        Suggestion(title: "印出", detail: "最常忘的 30 個字", prompt: "印出最常忘的 30 個字"),
-        Suggestion(title: "整理", detail: "文章裡的句型", prompt: "把這篇文章的句型整理成卡片：\n", sendsNow: false),
-        Suggestion(title: "找出", detail: "我常搞混的字", prompt: "我最常答錯、容易搞混的是哪些字？"),
+        Suggestion(title: "整理", detail: "文章裡的句型", prompt: "把這篇文章的句型整理成卡片：\n",
+                   systemImage: "text.quote", sendsNow: false),
+        Suggestion(title: "看看", detail: "最近背得怎樣", prompt: "我最近背得怎樣？", systemImage: "chart.bar"),
+        Suggestion(title: "印出", detail: "最常忘的 30 個字", prompt: "印出最常忘的 30 個字", systemImage: "printer"),
+        Suggestion(title: "找出", detail: "我常搞混的字", prompt: "我最常答錯、容易搞混的是哪些字？", systemImage: "arrow.triangle.swap"),
     ]
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -70,12 +72,12 @@ struct ChatView: View {
             }
         }
         .background {
-            AssistantBackground(isEmpty: session.isEmpty)
+            Color.er.background.ignoresSafeArea()
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 12) {
                 if session.isEmpty && images.isEmpty {
-                    suggestionStrip
+                    suggestionList
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 InputBar(text: $draft, images: $images, isBusy: session.isBusy, focus: $isFocused,
@@ -132,66 +134,68 @@ struct ChatView: View {
         .accessibilityLabel("模式與用量")
     }
 
-    /// 空白時畫面中間：一句話＋拍照鍵
+    /// 空白時上方：一句話＋拍照鍵（建議在輸入框上面）
     private var emptyState: some View {
-        VStack(spacing: 12) {
-            Text("想做什麼？")
-                .font(.title2.weight(.bold))
+        VStack(alignment: .leading, spacing: 8) {
+            Text("要整理哪些字？")
+                .font(.title.weight(.bold))
                 .foregroundStyle(Color.er.text)
-            Text("拍課本或單字表加進牌組、貼一段文章整理句型，\n或問問最近背得怎樣")
+            Text("拍單字表或課本，我幫你放進清單")
                 .font(.subheadline)
                 .foregroundStyle(Color.er.textSecondary)
-                .multilineTextAlignment(.center)
             Button {
                 isScanning = true
             } label: {
                 Label("拍照加單字", systemImage: "camera")
                     .font(.headline)
-                    .foregroundStyle(Color.er.text)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 12)
-                    .contentShape(Capsule())
+                    .foregroundStyle(Color.er.onPrimary)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 36)
             }
-            .buttonStyle(.plain)
-            .modifier(AssistantGlass(shape: Capsule(), solid: reduceTransparency))
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .tint(Color.er.primary)
             .padding(.top, 10)
         }
-        .padding(.horizontal, 32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // 往上一點，避開下面的建議和輸入框
-        .padding(.bottom, 60)
+        .padding(.horizontal, Theme.Spacing.page)
+        .padding(.top, 32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    /// 輸入框上面一排可以橫滑的建議
-    private var suggestionStrip: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 10) {
-                ForEach(Self.suggestions) { suggestion in
-                    Button {
-                        use(suggestion)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(suggestion.title)
-                                .font(.subheadline.weight(.bold))
-                                .foregroundStyle(Color.er.text)
-                            Text(suggestion.detail)
-                                .font(.subheadline)
-                                .foregroundStyle(Color.er.textSecondary)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .frame(minWidth: 112, alignment: .leading)
-                        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .modifier(AssistantGlass(shape: RoundedRectangle(cornerRadius: 22, style: .continuous),
-                                             solid: reduceTransparency))
+    /// 輸入框上面一列一列的建議
+    private var suggestionList: some View {
+        VStack(spacing: 0) {
+            ForEach(Self.suggestions) { suggestion in
+                if suggestion.id != Self.suggestions.first?.id {
+                    Divider().overlay(Color.er.outline).padding(.leading, 52)
                 }
+                Button {
+                    use(suggestion)
+                } label: {
+                    HStack(spacing: Theme.Spacing.row) {
+                        Image(systemName: suggestion.systemImage)
+                            .font(.body)
+                            .foregroundStyle(Color.er.textSecondary)
+                            .frame(width: 24)
+                            .accessibilityHidden(true)
+                        Text("\(Text(suggestion.title).fontWeight(.semibold).foregroundStyle(Color.er.text)) \(suggestion.detail)")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.er.textSecondary)
+                        Spacer(minLength: 8)
+                        Image(systemName: suggestion.sendsNow ? "arrow.up" : "text.cursor")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.er.textTertiary)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, Theme.Spacing.card)
+                    .frame(minHeight: 46)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            .padding(.horizontal, Theme.Spacing.page)
         }
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
+        .modifier(AssistantGlass(shape: RoundedRectangle(cornerRadius: 22, style: .continuous), solid: reduceTransparency))
+        .padding(.horizontal, Theme.Spacing.page)
     }
 
     private func use(_ suggestion: Suggestion) {
@@ -209,26 +213,6 @@ struct ChatView: View {
         draft = ""
         images = []
         session.send(text: text.isEmpty && !attached.isEmpty ? "把圖片裡的單字加進牌組" : text, images: attached)
-    }
-}
-
-/// 助理頁背景：上面一層主色漸層，往下淡到頁面底色；開始對話後變淡，訊息才好讀
-private struct AssistantBackground: View {
-    let isEmpty: Bool
-
-    var body: some View {
-        ZStack {
-            Color.er.background
-            LinearGradient(stops: [
-                .init(color: Color.er.primary.opacity(isEmpty ? 0.45 : 0.16), location: 0),
-                .init(color: Color.er.primary.opacity(isEmpty ? 0.16 : 0.05), location: 0.4),
-                .init(color: Color.er.primary.opacity(0), location: 0.7),
-            ], startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [Color.er.info.opacity(isEmpty ? 0.22 : 0.06), Color.er.info.opacity(0)],
-                           center: .topTrailing, startRadius: 0, endRadius: 420)
-        }
-        .ignoresSafeArea()
-        .animation(.easeOut(duration: 0.35), value: isEmpty)
     }
 }
 
