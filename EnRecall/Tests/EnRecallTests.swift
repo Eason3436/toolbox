@@ -821,7 +821,7 @@ struct HandoutTests {
 
         let history = PrintHistory(url: nil)
         history.record(["claude:1"])
-        var options = HandoutOptions(kind: .fold, range: .deck, deckIDs: ["custom:b", "custom:a"], count: 30)
+        var options = HandoutOptions(kind: .notes, range: .deck, deckIDs: ["custom:b", "custom:a"], count: 30)
 
         let entries = try HandoutBuilder.entries(options, context: context, printed: history.printedIDs)
         #expect(entries.map(\.card.id) == ["claude:2", "claude:3"])
@@ -833,15 +833,27 @@ struct HandoutTests {
         options.count = 2
         #expect(try HandoutBuilder.entries(options, context: context, printed: history.printedIDs).map(\.card.id) == ["claude:1", "claude:2"])
 
-        // 對折表：每列左右兩格，中→英時中文在左
-        options.direction = .zhToEn
+        // 對折小書：同一份 HTML 加上 bk、字縮小
+        options.paper = .booklet
         let html = HandoutHTML.document(entries: entries, options: options, rangeTitle: "第 1 課")
-        let rows = html.components(separatedBy: "<div class=\"fr\">").dropFirst()
-        #expect(rows.count == 2)
-        let row = try #require(rows.first)
-        let zhIndex = try #require(row.range(of: "字")).lowerBound
-        let enIndex = try #require(row.range(of: "word1")).lowerBound
-        #expect(zhIndex < enIndex)
+        #expect(html.contains("<body class=\"bk\">"))
+        #expect(html.contains("zoom: 0.68"))
+    }
+
+    /// 騎馬釘頁序：8 頁 → 第 1 張正面 8|1、反面 2|7，第 2 張正面 6|3、反面 4|5；不滿 4 的倍數補空白
+    @Test func bookletPutsPagesInFoldingOrder() {
+        typealias Side = BookletImposer.Side
+        #expect(BookletImposer.sides(pageCount: 8) == [
+            Side(leading: 7, trailing: 0), Side(leading: 1, trailing: 6),
+            Side(leading: 5, trailing: 2), Side(leading: 3, trailing: 4),
+        ])
+        #expect(BookletImposer.sides(pageCount: 3) == [
+            Side(leading: nil, trailing: 0), Side(leading: 1, trailing: 2),
+        ])
+        #expect(BookletImposer.sides(pageCount: 0).isEmpty)
+        // 每一頁剛好出現一次
+        let pages = BookletImposer.sides(pageCount: 10).flatMap { [$0.leading, $0.trailing] }.compactMap { $0 }
+        #expect(pages.sorted() == Array(0..<10))
     }
 
     @Test func printHistoryUndoesLastBatchAndPersists() throws {

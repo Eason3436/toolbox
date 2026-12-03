@@ -15,7 +15,6 @@ enum PDFTools {
         switch args.string("kind") ?? "handout" {
         case "quiz": options.kind = .test
         case "cheatsheet": options.kind = .sheet
-        case "fold": options.kind = .fold
         default: options.kind = .notes
         }
         switch args.string("density") ?? "standard" {
@@ -24,6 +23,7 @@ enum PDFTools {
         default: options.amount = .standard
         }
         options.direction = args.string("direction") == "en_to_zh" ? .enToZh : .zhToEn
+        options.paper = args.bool("booklet") ? .booklet : .a4
         options.count = ids.count
         let title = args.string("title") ?? "精選"
 
@@ -50,7 +50,7 @@ enum PDFTools {
 
         do {
             let data = try await HandoutMaker.render(entries: entries, options: options, rangeTitle: title, now: ctx.now)
-            let name = "EnRecall_\(options.kind.title)_\(title)_\(ctx.now.dayString).pdf"
+            let name = "EnRecall_\(options.kind.title)\(options.paper == .booklet ? "小書" : "")_\(title)_\(ctx.now.dayString).pdf"
                 .replacingOccurrences(of: "/", with: "-")
                 .replacingOccurrences(of: ":", with: "-")
             let folder = URL.documentsDirectory.appending(path: "PDF", directoryHint: .isDirectory)

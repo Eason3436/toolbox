@@ -346,10 +346,9 @@ enum ToolRegistry {
           "enum": [
             "handout",
             "quiz",
-            "cheatsheet",
-            "fold"
+            "cheatsheet"
           ],
-          "description": "講義／自測卷／速查表／對折表，使用者沒說就用 handout"
+          "description": "講義／自測卷／速查表，使用者沒說就用 handout"
         },
         "ids": {
           "type": "array",
@@ -359,6 +358,10 @@ enum ToolRegistry {
           "minItems": 1,
           "maxItems": 300,
           "description": "卡片 id，例如 w:absolute、p:such as"
+        },
+        "booklet": {
+          "type": "boolean",
+          "description": "true：對折小書（A5 頁兩頁並排印在 A4 橫的正反面，整疊對折成書，字排得比較密）；使用者說要小本、對折、做成書時用"
         },
         "title": {
           "type": "string",

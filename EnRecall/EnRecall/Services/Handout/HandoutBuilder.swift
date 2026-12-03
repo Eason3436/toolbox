@@ -9,8 +9,6 @@ enum HandoutKind: String, CaseIterable, Identifiable {
     case test
     /// 速查表：照記得的程度分組，三欄，一行一字
     case sheet
-    /// 對折表：A4 從正中間對折，一邊英文、一邊中文，一面看一面背
-    case fold
 
     var id: String { rawValue }
 
@@ -19,7 +17,6 @@ enum HandoutKind: String, CaseIterable, Identifiable {
         case .notes: "講義"
         case .test: "自測卷"
         case .sheet: "速查表"
-        case .fold: "對折表"
         }
     }
 
@@ -28,7 +25,6 @@ enum HandoutKind: String, CaseIterable, Identifiable {
         case .notes: "讀：雙欄字卡，字義、例句、搭配"
         case .test: "考：答案在右邊，沿虛線往後折就蓋住"
         case .sheet: "查：照熟不熟分組，考前快速掃過"
-        case .fold: "背：左右各半頁，沿中間虛線對折，看一面、翻過來對"
         }
     }
 }
@@ -56,7 +52,7 @@ enum HandoutRange: String, CaseIterable, Identifiable {
     }
 }
 
-/// 份量（講義、對折表才有差別）
+/// 份量（講義才有差別）
 enum HandoutAmount: String, CaseIterable, Identifiable {
     case brief
     case standard
@@ -73,7 +69,7 @@ enum HandoutAmount: String, CaseIterable, Identifiable {
     }
 }
 
-/// 自測卷、對折表的方向（對折表：先看的那面放左邊）
+/// 自測卷的方向
 enum HandoutDirection: String, CaseIterable, Identifiable {
     case zhToEn
     case enToZh
@@ -88,6 +84,23 @@ enum HandoutDirection: String, CaseIterable, Identifiable {
     }
 }
 
+/// 紙張版面
+enum HandoutPaper: String, CaseIterable, Identifiable {
+    /// 一般 A4 直印
+    case a4
+    /// 對折小書：每頁排成 A5，兩頁並排印在 A4 橫的正反面，整疊對折就是一本小書（頁序自動排好）
+    case booklet
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .a4: "A4"
+        case .booklet: "對折小書（A5）"
+        }
+    }
+}
+
 struct HandoutOptions: Equatable {
     var kind: HandoutKind = .notes
     var range: HandoutRange = .weakest
@@ -98,6 +111,7 @@ struct HandoutOptions: Equatable {
     var direction: HandoutDirection = .zhToEn
     /// 印過的字也印（預設跳過）
     var includePrinted = false
+    var paper: HandoutPaper = .a4
 
     static let countRange = 5...300
 }

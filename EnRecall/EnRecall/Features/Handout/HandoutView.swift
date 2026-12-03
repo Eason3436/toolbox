@@ -54,7 +54,7 @@ enum HandoutMaker {
         let data = try await render(entries: entries, options: options, rangeTitle: range, now: now)
 
         let day = now.formatted(.iso8601.year().month().day())
-        let name = "單字\(options.kind.title)-\(range)-\(day).pdf"
+        let name = "單字\(options.kind.title)\(options.paper == .booklet ? "小書" : "")-\(range)-\(day).pdf"
             .replacingOccurrences(of: "/", with: "-")
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         try data.write(to: url, options: .atomic)
@@ -67,9 +67,29 @@ enum HandoutMaker {
     static func render(entries: [HandoutEntry], options: HandoutOptions, rangeTitle: String, now: Date = Date()) async throws -> Data {
         let html = HandoutHTML.document(entries: entries, options: options, rangeTitle: rangeTitle, date: now, style: .current)
         var footer = rangeTitle
-        if options.kind == .notes || options.kind == .fold { footer += " · \(options.amount.title)份量" }
-        if options.kind == .test || options.kind == .fold { footer += " · \(options.direction.title)" }
-        return try await PDFRenderer.render(html: html, footer: footer)
+        if options.kind == .notes { footer += " · \(options.amount.title)份量" }
+        if options.kind == .test { footer += " · \(options.direction.title)" }
+        guard options.paper == .booklet else {
+            return try await PDFRenderer.render(html: html, footer: footer)
+        }
+        let pages = try await PDFRenderer.render(html: html, footer: footer, paper: PDFRenderer.a5)
+        return try BookletImposer.impose(pages)
+    }
+}
+
+/// 系統列印：小書是 A4 橫、雙面短邊翻頁（對折後頁序才對）
+@MainActor
+enum HandoutPrinter {
+    static func show(_ url: URL, booklet: Bool) {
+        let info = UIPrintInfo.printInfo()
+        info.jobName = url.deletingPathExtension().lastPathComponent
+        info.outputType = .general
+        info.orientation = booklet ? .landscape : .portrait
+        info.duplex = booklet ? .shortEdge : .none
+        let controller = UIPrintInteractionController.shared
+        controller.printInfo = info
+        controller.printingItem = url
+        _ = controller.present(animated: true, completionHandler: nil)
     }
 }
 
@@ -89,6 +109,7 @@ struct HandoutView: View {
     @AppStorage(SettingsKey.handoutCount) private var count = 30
     @AppStorage(SettingsKey.handoutAmount) private var amount = HandoutAmount.standard
     @AppStorage(SettingsKey.handoutDirection) private var direction = HandoutDirection.zhToEn
+    @AppStorage(SettingsKey.handoutPaper) private var paper = HandoutPaper.a4
     /// 每次打開都是關的：要特別選才會印到印過的字
     @State private var includePrinted = false
 
@@ -105,7 +126,7 @@ struct HandoutView: View {
 
     private var options: HandoutOptions {
         HandoutOptions(kind: kind, range: range, deckIDs: deckIDs, count: count,
-                       amount: amount, direction: direction, includePrinted: includePrinted)
+                       amount: amount, direction: direction, includePrinted: includePrinted, paper: paper)
     }
 
     /// 重算「這次印幾個」的時機：設定或印過紀錄變了
@@ -123,6 +144,7 @@ struct HandoutView: View {
                     rangeSection
                     countSection
                     formatSection
+                    paperSection
                     printedSection
 
                     if let message {
@@ -302,7 +324,8 @@ struct HandoutView: View {
 
     @ViewBuilder
     private var formatSection: some View {
-        if kind == .notes || kind == .fold {
+        switch kind {
+        case .notes:
             VStack(alignment: .leading, spacing: 8) {
                 SectionHeader(title: "份量")
                 Picker("份量", selection: $amount) {
@@ -310,24 +333,40 @@ struct HandoutView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                if kind == .fold {
-                    Text(amount == .brief ? "只有單字和字義" : "加一句例句（英文一邊、中文一邊）")
-                        .font(.caption)
-                        .foregroundStyle(Color.er.textSecondary)
-                        .padding(.horizontal, 4)
-                }
             }
-        }
-        if kind == .test || kind == .fold {
+        case .test:
             VStack(alignment: .leading, spacing: 8) {
-                SectionHeader(title: kind == .fold ? "先看哪一面" : "方向")
+                SectionHeader(title: "方向")
                 Picker("方向", selection: $direction) {
                     ForEach(HandoutDirection.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
             }
+        case .sheet:
+            EmptyView()
         }
+    }
+
+    // MARK: 紙張
+
+    private var paperSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "紙張")
+            Picker("紙張", selection: $paper) {
+                ForEach(HandoutPaper.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            Text(paper == .booklet
+                 ? "A4 橫印、雙面短邊翻頁，整疊對折就是一本 A5 小書，頁序已經排好；字排得比較密，一頁放得下更多字。用右下角的印表機鍵列印會自動設好雙面"
+                 : "一般 A4 直印")
+                .font(.caption)
+                .foregroundStyle(Color.er.textSecondary)
+                .padding(.horizontal, 4)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .sensoryFeedback(.selection, trigger: paper)
     }
 
     // MARK: 印過的字
@@ -396,17 +435,31 @@ struct HandoutView: View {
                 .monospacedDigit()
                 .foregroundStyle(Color.er.textSecondary)
                 .contentTransition(.numericText())
-            Button(action: make) {
-                HStack(spacing: 8) {
-                    if isMaking { ProgressView().tint(Color.er.onPrimary) }
-                    Text(isMaking ? "製作中" : "產生 PDF")
+            HStack(spacing: 10) {
+                Button {
+                    make(thenPrint: false)
+                } label: {
+                    HStack(spacing: 8) {
+                        if isMaking { ProgressView().tint(Color.er.onPrimary) }
+                        Text(isMaking ? "製作中" : "產生 PDF")
+                    }
+                    .font(.headline)
+                    .foregroundStyle(Color.er.onPrimary)
+                    .frame(maxWidth: .infinity, minHeight: 50)
                 }
-                .font(.headline)
-                .foregroundStyle(Color.er.onPrimary)
-                .frame(maxWidth: .infinity, minHeight: 50)
+                .buttonStyle(.glassProminent)
+                .tint(Color.er.primary)
+
+                Button {
+                    make(thenPrint: true)
+                } label: {
+                    Image(systemName: "printer")
+                        .font(.headline)
+                        .frame(width: 50, height: 50)
+                }
+                .buttonStyle(.glass)
+                .accessibilityLabel(paper == .booklet ? "直接列印（雙面短邊翻頁）" : "直接列印")
             }
-            .buttonStyle(.glassProminent)
-            .tint(Color.er.primary)
             .disabled(isMaking || tally.willPrint == 0)
         }
         .padding(.horizontal, Theme.Spacing.page)
@@ -423,13 +476,19 @@ struct HandoutView: View {
         return text
     }
 
-    private func make() {
+    /// 產生後預覽（可以分享、列印），或直接開列印（小書會自動設好雙面短邊翻頁）
+    private func make(thenPrint: Bool) {
         let options = self.options
         isMaking = true
         message = nil
         Task {
             do {
-                previewURL = try await HandoutMaker.make(options, context: context, history: history)
+                let url = try await HandoutMaker.make(options, context: context, history: history)
+                if thenPrint {
+                    HandoutPrinter.show(url, booklet: options.paper == .booklet)
+                } else {
+                    previewURL = url
+                }
             } catch {
                 message = error.localizedDescription
             }

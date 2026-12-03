@@ -28,7 +28,7 @@ struct HandoutStyle: Equatable {
 /// - 講義：雙欄字卡，襯線字的單字、記憶條、例句螢光筆，最後是易混淆字對
 /// - 自測卷：每題右邊有答案，沿虛線往後折就蓋住，寫完翻開對；上面有得分欄
 /// - 速查表：照記得的程度分組（還不熟／快記住了／穩了／新字），三欄
-/// - 對折表：左右各半頁、中間一條虛線，沿線往後折，一面看題、翻過來對答案（每列兩邊同高，折了也對得上）
+/// 對折小書：每頁是 A5，字縮小一點、間距收緊，一頁放得下更多字（body 加 class bk）
 /// 頁尾由 PDFRenderer 畫
 enum HandoutHTML {
     static let blank = "_____"
@@ -45,16 +45,15 @@ enum HandoutHTML {
             body += test(entries, direction: options.direction)
         case .sheet:
             body += sheet(entries)
-        case .fold:
-            body += fold(entries, direction: options.direction, amount: options.amount)
         }
         return """
         <!doctype html>
         <html lang="zh-Hant"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width">
         <style>:root { --a: \(style.accent); --t: \(style.tint); --r: \(style.rule); }
+        html { zoom: \(options.paper == .booklet ? "0.68" : "0.75"); }
         \(css)</style></head>
-        <body><main>\(body)</main></body></html>
+        <body\(options.paper == .booklet ? " class=\"bk\"" : "")><main>\(body)</main></body></html>
         """
     }
 
@@ -62,7 +61,6 @@ enum HandoutHTML {
 
     /// 不能用透明（transparent、rgba、漸層）：印成 PDF 時透明的地方會變成黑色
     private static let css = """
-    html { zoom: 0.75; }
     * { box-sizing: border-box; }
     body { margin: 0; font: 11px/1.45 -apple-system, "PingFang TC", sans-serif; color: rgb(28,28,30); background: white; -webkit-print-color-adjust: exact; }
     .sf { font-family: ui-serif, "New York", Georgia, serif; }
@@ -141,25 +139,24 @@ enum HandoutHTML {
     .it .ps { font: italic 8.4px ui-serif, "New York", Georgia, serif; color: rgb(150,150,155); }
     .it .z { overflow: hidden; text-overflow: ellipsis; color: rgb(58,58,60); }
 
-    /* 對折表：兩欄一樣寬，虛線剛好在紙的正中間（左右邊界一樣） */
-    .fh { display: grid; grid-template-columns: 1fr 1fr; margin-top: 6px; font-size: 8.5px; color: rgb(110,110,115); border-bottom: 1.5px solid var(--a); }
-    .fh > div { padding: 0 14px 3px; display: flex; justify-content: space-between; }
-    .fh > div:first-child { border-right: 1px dashed rgb(150,150,155); padding-left: 0; }
-    .fh b { color: var(--a); font-weight: 600; letter-spacing: .08em; }
-    .fr { display: grid; grid-template-columns: 1fr 1fr; break-inside: avoid; page-break-inside: avoid; }
-    .fr > div { padding: 6px 14px 6px 0; border-bottom: 1px solid rgb(232,232,236); display: flex; gap: 6px; align-items: baseline; }
-    .fr > div:first-child { border-right: 1px dashed rgb(150,150,155); }
-    .fr > div:last-child { padding-left: 14px; padding-right: 0; }
-    .fr .n { font: 600 8.5px ui-monospace, Menlo, monospace; color: var(--a); width: 16px; flex: none; }
-    .fr .c { min-width: 0; }
-    .fr .w { font: 700 14px/1.25 ui-serif, "New York", Georgia, serif; word-break: break-word; }
-    .fr .w.p { font-size: 12.5px; }
-    .fr .ph { font-size: 8.5px; color: rgb(150,150,155); margin-left: 4px; }
-    .fr .zh { font-size: 11.5px; font-weight: 600; line-height: 1.35; }
-    .fr .ps { font: italic 400 9.5px ui-serif, "New York", Georgia, serif; color: rgb(110,110,115); margin-left: 4px; }
-    .fr .sub { margin-top: 2px; font: 9.6px/1.35 ui-serif, "New York", Georgia, serif; color: rgb(90,90,94); }
-    .fr .sub.z { font: 9px/1.35 -apple-system, "PingFang TC", sans-serif; color: rgb(110,110,115); }
-    .fr .sub b { color: rgb(28,28,30); background: var(--t); border-radius: 2px; padding: 0 1px; }
+    /* 對折小書：A5 一頁，縮小、收緊，一頁放更多字 */
+    .bk .top { padding-bottom: 6px; }
+    .bk .top h1 { font-size: 22px; margin-top: 3px; }
+    .bk .top .big { font-size: 24px; }
+    .bk .note { margin-bottom: 4px; }
+    .bk .cards { column-gap: 14px; }
+    .bk .e { padding: 5px 0 6px; }
+    .bk .e .d { padding-left: 20px; }
+    .bk .ex { margin-top: 2px; }
+    .bk .x { margin-top: 2px; }
+    .bk h2 { margin-top: 10px; }
+    .bk .pair { padding: 5px 0; column-gap: 12px; }
+    .bk .q { grid-template-columns: 20px 1fr 118px 12px 92px; padding: 4px 0; }
+    .bk .q .line { height: 17px; }
+    .bk .q .fold { margin-top: -4px; margin-bottom: -4px; }
+    .bk .grp { margin-top: 8px; }
+    .bk .list { columns: 2; column-gap: 14px; }
+    .bk .it { padding: 1.8px 0; }
     """
 
     private static func header(options: HandoutOptions, rangeTitle: String, count: Int, meta: String) -> String {
@@ -467,53 +464,6 @@ enum HandoutHTML {
             return ([String(first)] + Array(repeating: "_", count: rest)).joined(separator: " ")
         }
         .joined(separator: "   ")
-    }
-
-    // MARK: 對折表
-
-    private static func fold(_ entries: [HandoutEntry], direction: HandoutDirection, amount: HandoutAmount) -> String {
-        let englishFirst = direction == .enToZh
-        let (leading, trailing) = englishFirst ? ("英文", "中文") : ("中文", "英文")
-        var html = """
-        <div class="fh"><div><span><b>\(leading)</b>　先看這面</span><span>沿虛線往後折 ▸</span></div>\
-        <div><span><b>\(trailing)</b>　翻過來對</span><span></span></div></div>
-        """
-        for (index, entry) in entries.enumerated() {
-            let number = "<span class=\"n\">\(String(format: "%02d", index + 1))</span>"
-            let english = number + "<div class=\"c\">\(foldEnglish(entry, amount: amount))</div>"
-            let chinese = number + "<div class=\"c\">\(foldChinese(entry, amount: amount))</div>"
-            html += "<div class=\"fr\"><div>\(englishFirst ? english : chinese)</div><div>\(englishFirst ? chinese : english)</div></div>"
-        }
-        return html
-    }
-
-    /// 英文那面：單字、詞性、音標；標準以上加一句英文例句
-    private static func foldEnglish(_ entry: HandoutEntry, amount: HandoutAmount) -> String {
-        let card = entry.card
-        let title = entry.isPattern ? (entry.detail?.pattern?.pattern ?? card.word) : card.word
-        let small = entry.isPattern || entry.isPhrase
-        var html = "<div><span class=\"w\(small ? " p" : "")\">\(esc(title))</span>"
-        if !entry.isPattern {
-            html += posSpan(card.pos, trailing: false)
-            if let phonetic = entry.detail?.word?.phonetic ?? card.phonetic, !phonetic.isEmpty {
-                html += "<span class=\"ph\">\(esc(phonetic))</span>"
-            }
-        }
-        html += "</div>"
-        if amount != .brief, let en = examples(entry).first?.0 {
-            html += "<div class=\"sub\">\(bolded(en, highlighter: Highlighter.forCard(card, detail: entry.detail)))</div>"
-        }
-        return html
-    }
-
-    /// 中文那面：最多兩個字義；標準以上加例句的中文
-    private static func foldChinese(_ entry: HandoutEntry, amount: HandoutAmount) -> String {
-        let zh = entry.isPattern ? (entry.detail?.pattern?.zh ?? entry.card.zh) : shortZh(entry)
-        var html = "<div class=\"zh\">\(esc(zh))</div>"
-        if amount != .brief, let first = examples(entry).first, let exampleZh = first.1, !exampleZh.isEmpty {
-            html += "<div class=\"sub z\">\(esc(exampleZh))</div>"
-        }
-        return html
     }
 
     // MARK: 速查表
