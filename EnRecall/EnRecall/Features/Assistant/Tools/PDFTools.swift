@@ -15,6 +15,7 @@ enum PDFTools {
         switch args.string("kind") ?? "handout" {
         case "quiz": options.kind = .test
         case "cheatsheet": options.kind = .sheet
+        case "fold": options.kind = .fold
         default: options.kind = .notes
         }
         switch args.string("density") ?? "standard" {
@@ -56,6 +57,8 @@ enum PDFTools {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appending(path: name)
             try data.write(to: url, options: .atomic)
+            // 跟首頁做的一樣記成印過，下次在 App 裡做 PDF 預設跳過
+            PrintHistory.shared.record(entries.map(\.card.id), at: ctx.now)
             let document = PDFDocument(data: data)
             let pages = document?.pageCount ?? 0
             let thumbnail = document?.page(at: 0)?.thumbnail(of: CGSize(width: 240, height: 340), for: .mediaBox).pngData()

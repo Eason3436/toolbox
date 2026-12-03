@@ -778,7 +778,7 @@ struct HandoutTests {
         context.insert(card)
         try context.save()
 
-        var options = HandoutOptions(kind: .test, range: .deck, deckID: "custom:x")
+        var options = HandoutOptions(kind: .test, range: .deck, deckIDs: ["custom:x"])
         let entries = try HandoutBuilder.entries(options, context: context)
         let html = HandoutHTML.document(entries: entries, options: options, rangeTitle: "第 3 課")
         // 答案只在右邊折起來的那一欄
@@ -802,6 +802,68 @@ struct HandoutTests {
         let sheet = HandoutHTML.document(entries: entries, options: options, rangeTitle: "第 3 課")
         #expect(sheet.contains("新字<span>1 字</span>"))
         #expect(!sheet.contains("還不熟"))
+    }
+
+    /// 好幾個牌組照牌組順序接起來；印過的字預設跳過，選了才印
+    @Test func skipsPrintedWordsUnlessIncluded() throws {
+        let context = try makeContext()
+        let first = Deck(id: "custom:a", name: "第 1 課", kind: .custom, sortIndex: 0)
+        let second = Deck(id: "custom:b", name: "第 2 課", kind: .custom, sortIndex: 1)
+        context.insert(first)
+        context.insert(second)
+        for (index, (id, deck)) in [("claude:1", first), ("claude:2", first), ("claude:3", second)].enumerated() {
+            let card = Card(id: id, word: "word\(index)", zh: "字")
+            card.deck = deck
+            card.sortIndex = index
+            context.insert(card)
+        }
+        try context.save()
+
+        let history = PrintHistory(url: nil)
+        history.record(["claude:1"])
+        var options = HandoutOptions(kind: .fold, range: .deck, deckIDs: ["custom:b", "custom:a"], count: 30)
+
+        let entries = try HandoutBuilder.entries(options, context: context, printed: history.printedIDs)
+        #expect(entries.map(\.card.id) == ["claude:2", "claude:3"])
+        let tally = try HandoutBuilder.tally(options, context: context, printed: history.printedIDs)
+        #expect(tally == HandoutTally(matched: 3, printed: 1, willPrint: 2))
+        #expect(HandoutBuilder.rangeTitle(options, context: context) == "第 1 課、第 2 課")
+
+        options.includePrinted = true
+        options.count = 2
+        #expect(try HandoutBuilder.entries(options, context: context, printed: history.printedIDs).map(\.card.id) == ["claude:1", "claude:2"])
+
+        // 對折表：每列左右兩格，中→英時中文在左
+        options.direction = .zhToEn
+        let html = HandoutHTML.document(entries: entries, options: options, rangeTitle: "第 1 課")
+        let rows = html.components(separatedBy: "<div class=\"fr\">").dropFirst()
+        #expect(rows.count == 2)
+        let row = try #require(rows.first)
+        let zhIndex = try #require(row.range(of: "字")).lowerBound
+        let enIndex = try #require(row.range(of: "word1")).lowerBound
+        #expect(zhIndex < enIndex)
+    }
+
+    @Test func printHistoryUndoesLastBatchAndPersists() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "print-history-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let old = Date(timeIntervalSince1970: 1_000)
+        let history = PrintHistory(url: url)
+        history.record(["w:a", "w:b"], at: old)
+        history.record(["w:b", "w:c", "w:c"], at: Date())
+        #expect(history.count == 3)
+        #expect(history.lastBatchCount == 2)
+
+        history.undoLast()
+        // w:b 回到上一次印的時間，w:c 變回沒印過
+        #expect(history.printedAt("w:b") == old)
+        #expect(!history.contains("w:c"))
+        #expect(history.lastBatchCount == 0)
+
+        let reloaded = PrintHistory(url: url)
+        #expect(reloaded.printedIDs == ["w:a", "w:b"])
+        reloaded.reset()
+        #expect(PrintHistory(url: url).count == 0)
     }
 }
 

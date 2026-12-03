@@ -346,9 +346,10 @@ enum ToolRegistry {
           "enum": [
             "handout",
             "quiz",
-            "cheatsheet"
+            "cheatsheet",
+            "fold"
           ],
-          "description": "講義／自測卷／速查表，使用者沒說就用 handout"
+          "description": "講義／自測卷／速查表／對折表，使用者沒說就用 handout"
         },
         "ids": {
           "type": "array",

@@ -15,14 +15,11 @@ struct HomeView: View {
     @Environment(StoreModel.self) private var store
     @Environment(StudySummaryCache.self) private var studyCache
     @Environment(\.modelContext) private var context
-    @Environment(ToastCenter.self) private var toasts
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var session: ReviewSession?
     @State private var isQuizzing = false
     @State private var isPickingHandout = false
-    @State private var isMakingHandout = false
-    @State private var handoutURL: URL?
     /// 上次沒背完、最近的那一輪
     @State private var resumable: Resumable?
     /// 跨過午夜回來時重算今天／逾期
@@ -103,15 +100,13 @@ struct HomeView: View {
                         .buttonStyle(.plain)
                         .accessibilityHint("中翻英、英文填空、片語填空")
 
-                        Button(action: makeHandout) {
-                            PracticeTile(title: "單字 PDF", systemImage: "doc.richtext", isBusy: isMakingHandout)
+                        Button {
+                            isPickingHandout = true
+                        } label: {
+                            PracticeTile(title: "單字 PDF", systemImage: "doc.richtext")
                         }
                         .buttonStyle(.plain)
-                        .disabled(isMakingHandout)
-                        .accessibilityHint("照上次的設定產生，長按可以改設定")
-                        .contextMenu {
-                            Button("PDF 設定…", systemImage: "slider.horizontal.3") { isPickingHandout = true }
-                        }
+                        .accessibilityHint("選範圍、字數和版面")
 
                         NavigationLink(value: Route.store) {
                             PracticeTile(title: "單字商店", systemImage: "bag",
@@ -146,7 +141,6 @@ struct HomeView: View {
         .sheet(isPresented: $isPickingHandout) {
             HandoutView()
         }
-        .quickLookPreview($handoutURL)
     }
 
     /// 所有清單裡最近一次沒背完的那一輪
@@ -156,20 +150,6 @@ struct HomeView: View {
         }
         .max { $0.snapshot.updatedAt < $1.snapshot.updatedAt }
         resumable = latest
-    }
-
-    /// 一鍵：照上次的設定做 PDF，做好直接預覽（可以分享、列印）
-    private func makeHandout() {
-        guard !isMakingHandout else { return }
-        isMakingHandout = true
-        Task {
-            do {
-                handoutURL = try await HandoutMaker.make(.saved, context: context)
-            } catch {
-                toasts.show(error.localizedDescription, systemImage: "doc")
-            }
-            isMakingHandout = false
-        }
     }
 }
 
