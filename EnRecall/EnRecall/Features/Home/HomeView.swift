@@ -406,7 +406,7 @@ private struct ResumeBanner: View {
                 .font(.subheadline.weight(.semibold))
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
-                .tint(Color.er.info)
+                .tint(Color.er.text)
         }
         .erCard(elevated: true)
         .contextMenu {
@@ -450,7 +450,7 @@ private struct ExamPathRow: View {
     let hasLists: Bool
 
     var body: some View {
-        PathRow(systemImage: "calendar", isAccent: true, title: "考前清單",
+        PathRow(systemImage: "calendar", title: "考前清單",
                 subtitle: subtitle, count: exams.due)
     }
 
@@ -469,7 +469,7 @@ private struct WordbookPathRow: View {
     let counts: StudyCounts
 
     var body: some View {
-        PathRow(systemImage: "books.vertical", isAccent: false, title: "自主單字書",
+        PathRow(systemImage: "books.vertical", title: "自主單字書",
                 subtitle: "\(bookCount.formatted()) 本・到期 \(counts.due.formatted())・新字 \(counts.new.formatted())",
                 count: counts.total)
     }
@@ -477,7 +477,6 @@ private struct WordbookPathRow: View {
 
 private struct PathRow: View {
     let systemImage: String
-    let isAccent: Bool
     let title: String
     let subtitle: String
     let count: Int
@@ -485,12 +484,12 @@ private struct PathRow: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.row) {
             RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous)
-                .fill(isAccent ? Color.er.infoContainer : Color.er.fill)
+                .fill(Color.er.fill)
                 .frame(width: 40, height: 40)
                 .overlay {
                     Image(systemName: systemImage)
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(isAccent ? Color.er.info : Color.er.text)
+                        .foregroundStyle(Color.er.text)
                 }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {

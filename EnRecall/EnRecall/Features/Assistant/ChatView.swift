@@ -10,27 +10,14 @@ struct ChatView: View {
     @State private var isScanning = false
     @FocusState private var isFocused: Bool
 
-    private struct Suggestion: Identifiable {
-        /// 粗體那行（動作）
-        let title: String
-        /// 下面那行
-        let detail: String
-        let prompt: String
-        let systemImage: String
-        /// false：先放進輸入框讓人接著貼文章，不直接送出
-        var sendsNow = true
-        var id: String { title + detail }
-    }
-
-    private static let suggestions: [Suggestion] = [
-        Suggestion(title: "整理", detail: "文章裡的句型", prompt: "把這篇文章的句型整理成卡片：\n",
-                   systemImage: "text.quote", sendsNow: false),
-        Suggestion(title: "看看", detail: "最近背得怎樣", prompt: "我最近背得怎樣？", systemImage: "chart.bar"),
-        Suggestion(title: "印出", detail: "最常忘的 30 個字", prompt: "印出最常忘的 30 個字", systemImage: "printer"),
-        Suggestion(title: "找出", detail: "我常搞混的字", prompt: "我最常答錯、容易搞混的是哪些字？", systemImage: "arrow.triangle.swap"),
+    /// 「＋」選單裡的常用問題（以前是空白頁輸入框上面那幾列）
+    private static let prompts: [QuickPrompt] = [
+        QuickPrompt(title: "整理文章裡的句型", prompt: "把這篇文章的句型整理成卡片：\n",
+                    systemImage: "text.quote", sendsNow: false),
+        QuickPrompt(title: "看看最近背得怎樣", prompt: "我最近背得怎樣？", systemImage: "chart.bar"),
+        QuickPrompt(title: "印出最常忘的 30 個字", prompt: "印出最常忘的 30 個字", systemImage: "printer"),
+        QuickPrompt(title: "找出常搞混的字", prompt: "我最常答錯、容易搞混的是哪些字？", systemImage: "arrow.triangle.swap"),
     ]
-
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -75,22 +62,17 @@ struct ChatView: View {
             Color.er.background.ignoresSafeArea()
         }
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 12) {
-                if session.isEmpty && images.isEmpty {
-                    suggestionList
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                InputBar(text: $draft, images: $images, isBusy: session.isBusy, focus: $isFocused,
-                         isScanning: $isScanning, send: send)
-                    .padding(.horizontal, Theme.Spacing.page)
-            }
-            .padding(.bottom, 8)
-            .animation(.snappy(duration: 0.25), value: session.isEmpty)
+            InputBar(text: $draft, images: $images, isBusy: session.isBusy, focus: $isFocused,
+                     isScanning: $isScanning, prompts: Self.prompts, usePrompt: use, send: send)
+                .padding(.horizontal, Theme.Spacing.page)
+                .padding(.bottom, 8)
         }
         .navigationTitle("助理")
         .navigationBarTitleDisplayMode(.inline)
+        // 不顯示標題，只留兩顆玻璃圓鍵（分頁列已經看得出在助理）
+        .toolbar(removing: .title)
         .toolbar {
-            ToolbarItem(placement: .principal) {
+            ToolbarItem(placement: .topBarLeading) {
                 modeMenu
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -100,13 +82,14 @@ struct ChatView: View {
                     images = []
                 }
                 .disabled(session.isEmpty)
+                .tint(Color.er.text)
             }
         }
         .sensoryFeedback(.selection, trigger: session.mode)
         .onAppear { session.modelContext = context }
     }
 
-    /// 標題：目前的模式，點開切換、看這次用量
+    /// 左上的玻璃圓鍵：目前的模式（指針越高越精準），點開切換、看這次用量
     private var modeMenu: some View {
         Menu {
             Picker("模式", selection: Bindable(session).mode) {
@@ -121,88 +104,28 @@ struct ChatView: View {
                 Text("輸出（含思考） \(session.usage.output.formatted()) tokens")
             }
         } label: {
-            HStack(spacing: 4) {
-                Text(session.mode == .precise ? "精準模式" : "助理")
-                    .font(.headline)
-                    .foregroundStyle(Color.er.text)
-                Image(systemName: "chevron.forward")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(Color.er.textSecondary)
-            }
-            .contentShape(Rectangle())
+            Image(systemName: session.mode == .precise ? "gauge.with.dots.needle.67percent" : "gauge.with.dots.needle.33percent")
         }
+        .tint(Color.er.text)
         .accessibilityLabel("模式與用量")
     }
 
-    /// 空白時上方：一句話＋拍照鍵（建議在輸入框上面）
+    /// 空白時：畫面中間一句話。拍照在輸入框右邊的相機，常用問題在＋裡
     private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("要整理哪些字？")
-                .font(.title.weight(.bold))
-                .foregroundStyle(Color.er.text)
-            Text("拍單字表或課本，我幫你放進清單")
-                .font(.subheadline)
-                .foregroundStyle(Color.er.textSecondary)
-            Button {
-                isScanning = true
-            } label: {
-                Label("拍照加單字", systemImage: "camera")
-                    .font(.headline)
-                    .foregroundStyle(Color.er.onPrimary)
-                    .padding(.horizontal, 8)
-                    .frame(minHeight: 36)
-            }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            .tint(Color.er.primary)
-            .padding(.top, 10)
-        }
-        .padding(.horizontal, Theme.Spacing.page)
-        .padding(.top, 32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        Text("有什麼單字想問的嗎？")
+            .font(.title3.weight(.bold))
+            .foregroundStyle(Color.er.text)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, Theme.Spacing.page)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .allowsHitTesting(false)
     }
 
-    /// 輸入框上面一列一列的建議
-    private var suggestionList: some View {
-        VStack(spacing: 0) {
-            ForEach(Self.suggestions) { suggestion in
-                if suggestion.id != Self.suggestions.first?.id {
-                    Divider().overlay(Color.er.outline).padding(.leading, 52)
-                }
-                Button {
-                    use(suggestion)
-                } label: {
-                    HStack(spacing: Theme.Spacing.row) {
-                        Image(systemName: suggestion.systemImage)
-                            .font(.body)
-                            .foregroundStyle(Color.er.textSecondary)
-                            .frame(width: 24)
-                            .accessibilityHidden(true)
-                        Text("\(Text(suggestion.title).fontWeight(.semibold).foregroundStyle(Color.er.text)) \(suggestion.detail)")
-                            .font(.subheadline)
-                            .foregroundStyle(Color.er.textSecondary)
-                        Spacer(minLength: 8)
-                        Image(systemName: suggestion.sendsNow ? "arrow.up" : "text.cursor")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.er.textTertiary)
-                            .accessibilityHidden(true)
-                    }
-                    .padding(.horizontal, Theme.Spacing.card)
-                    .frame(minHeight: 46)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .modifier(AssistantGlass(shape: RoundedRectangle(cornerRadius: 22, style: .continuous), solid: reduceTransparency))
-        .padding(.horizontal, Theme.Spacing.page)
-    }
-
-    private func use(_ suggestion: Suggestion) {
-        if suggestion.sendsNow {
-            session.send(text: suggestion.prompt)
+    private func use(_ prompt: QuickPrompt) {
+        if prompt.sendsNow {
+            session.send(text: prompt.prompt)
         } else {
-            draft = suggestion.prompt
+            draft = prompt.prompt
             isFocused = true
         }
     }

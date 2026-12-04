@@ -112,10 +112,11 @@ struct DetailTabBar: View {
                     } label: {
                         Text(tab.title)
                             .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                            .foregroundStyle(isSelected ? Color.er.onPrimary : Color.er.textSecondary)
+                            .foregroundStyle(isSelected ? Color.er.background : Color.er.textSecondary)
                             .padding(.horizontal, 12)
                             .frame(minHeight: 32)
-                            .background(isSelected ? Color.er.primary : Color.er.fill, in: Capsule())
+                            // 選中的分頁黑白反色，主題色留給主要按鍵
+                            .background(isSelected ? Color.er.text : Color.er.fill, in: Capsule())
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)

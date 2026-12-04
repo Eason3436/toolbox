@@ -18,12 +18,17 @@ struct RootView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
 
+    private var assistantIsWorking: Bool {
+        assistant.isBusy && tab != .assistant
+    }
+
     var body: some View {
         TabView(selection: $tab) {
             Tab(value: AppTab.home) {
                 NavigationStack {
                     HomeView().appDestinations()
                 }
+                .tint(Color.er.primary)
             } label: {
                 TabIcon(title: "首頁", systemImage: "house")
             }
@@ -31,6 +36,7 @@ struct RootView: View {
                 NavigationStack {
                     StatsView()
                 }
+                .tint(Color.er.primary)
             } label: {
                 TabIcon(title: "紀錄", systemImage: "chart.bar")
             }
@@ -39,13 +45,17 @@ struct RootView: View {
                 NavigationStack {
                     ChatView()
                 }
+                .tint(Color.er.primary)
             } label: {
-                TabIcon(title: "助理", systemImage: "bubble.left.and.text.bubble.right")
+                // 助理在背景還沒回完（切到別頁時）：圖示換成「…」泡泡
+                TabIcon(title: assistantIsWorking ? "助理，還在回覆" : "助理",
+                        systemImage: assistantIsWorking ? "ellipsis.bubble" : "bubble.left")
             }
             Tab(value: AppTab.dictionary) {
                 NavigationStack {
                     DictionaryView()
                 }
+                .tint(Color.er.primary)
             } label: {
                 TabIcon(title: "字典", systemImage: "book.closed")
             }
@@ -53,13 +63,17 @@ struct RootView: View {
                 NavigationStack {
                     SettingsView().appDestinations()
                 }
+                .tint(Color.er.primary)
             } label: {
                 TabIcon(title: "設定", systemImage: "gearshape")
             }
         }
         // 分頁列一直保持完整大小，捲動時不縮小
         .tabBarMinimizeBehavior(.never)
-        .tint(Color.er.primary)
+        // 分頁列黑白：選中的是系統的灰色膠囊＋實心圖示（主題色只給內容裡的主要按鍵，上面各分頁自己設）
+        .tint(Color.er.text)
+        // 有輸入框的地方，往下拖就收鍵盤（環境值，底下所有捲動區都適用）
+        .scrollDismissesKeyboard(.interactively)
         // 全部捲動區用柔和的邊緣（系統依列的高度決定範圍，內容本身有留邊距，不會蓋到字）
         .scrollEdgeEffectStyle(.soft, for: .all)
         .overlay(alignment: .top) {

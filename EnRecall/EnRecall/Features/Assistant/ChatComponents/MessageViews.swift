@@ -26,10 +26,11 @@ struct UserBubble: View {
             if let text = message.text {
                 Text(text)
                     .font(.body)
-                    .foregroundStyle(Color.er.onPrimary)
+                    .foregroundStyle(Color.er.text)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(Color.er.primary, in: RoundedRectangle(cornerRadius: Theme.Radius.card + 4, style: .continuous))
+                    // 自己說的話用淺灰泡泡，主題色留給主要按鍵
+                    .background(Color.er.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.card + 4, style: .continuous))
                     .textSelection(.enabled)
             }
         }
