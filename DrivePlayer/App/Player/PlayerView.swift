@@ -39,14 +39,10 @@ final class DrivePlayerViewController: AVPlayerViewController, PlayerScreen, UIG
     private let audioButton = AudioMenuButton()
     private var audioTracks: [AudioTrackInfo] = []
     private var audioMenuOpen = false
-    private var hideAudioButtonTask: Task<Void, Never>?
-    private lazy var singleTap: UITapGestureRecognizer = {
-        let g = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap))
-        g.delegate = self
-        g.cancelsTouchesInView = false
-        g.require(toFail: doubleTap)
-        return g
-    }()
+    private var audioButtonShown = false
+    private var chromeWatcher: Task<Void, Never>?
+    /// 在畫面裡找到過系統的控制鍵（找不到的系統版本改成只在暫停時顯示音軌鍵）
+    private var chromeDetected = false
     private var nextUpCard: NextUpCard?
     private let subtitleView = SubtitleOverlayView()
     private let speedPill = PillLabel()
@@ -97,7 +93,6 @@ final class DrivePlayerViewController: AVPlayerViewController, PlayerScreen, UIG
         view.addGestureRecognizer(longPress)
         doubleTap.cancelsTouchesInView = false
         view.addGestureRecognizer(doubleTap)
-        view.addGestureRecognizer(singleTap)
 
         audioButton.translatesAutoresizingMaskIntoConstraints = false
         audioButton.alpha = 0
@@ -105,11 +100,7 @@ final class DrivePlayerViewController: AVPlayerViewController, PlayerScreen, UIG
         audioButton.onMenuVisible = { [weak self] open in
             guard let self else { return }
             self.audioMenuOpen = open
-            if open {
-                self.hideAudioButtonTask?.cancel()
-            } else {
-                self.scheduleAudioButtonHide()
-            }
+            self.syncAudioButton()
         }
         view.addSubview(audioButton)
         NSLayoutConstraint.activate([
@@ -132,7 +123,8 @@ final class DrivePlayerViewController: AVPlayerViewController, PlayerScreen, UIG
         super.viewDidDisappear(animated)
         if isBeingDismissed || presentingViewController == nil {
             nextUpCard?.cancel()
-            hideAudioButtonTask?.cancel()
+            chromeWatcher?.cancel()
+            chromeWatcher = nil
             removeSubtitleObserver()
             onDismiss?()
         }
@@ -160,9 +152,6 @@ final class DrivePlayerViewController: AVPlayerViewController, PlayerScreen, UIG
     }
 
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
-        if g === singleTap {
-            return audioTracks.count > 1 && !loadingModel.visible && !audioButton.frame.contains(g.location(in: view))
-        }
         guard g === doubleTap else { return true }
         // 中間三分之一留給系統（縮放）
         let x = g.location(in: view).x
@@ -180,9 +169,12 @@ final class DrivePlayerViewController: AVPlayerViewController, PlayerScreen, UIG
         audioTracks = tracks
         guard tracks.count > 1 else {
             audioButton.menu = nil
+            chromeWatcher?.cancel()
+            chromeWatcher = nil
             setAudioButtonVisible(false)
             return
         }
+        startChromeWatcher()
         let actions = tracks.indices.map { i in
             UIAction(title: AudioTrackLabel.full(tracks[i]),
                      attributes: tracks[i].playable ? [] : .disabled,
@@ -200,40 +192,60 @@ final class DrivePlayerViewController: AVPlayerViewController, PlayerScreen, UIG
         showToast(symbol: "waveform", text: AudioTrackLabel.full(audioTracks[index]), for: .milliseconds(1400))
     }
 
-    /// 點一下畫面（系統的控制列出現）：音軌鍵也出現，過幾秒自己收起來
-    @objc private func handleSingleTap() {
-        setAudioButtonVisible(true)
-    }
-
-    private func setAudioButtonVisible(_ visible: Bool) {
-        hideAudioButtonTask?.cancel()
-        if visible {
-            guard audioTracks.count > 1 else { return }
-            audioButton.isHidden = false
-            UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
-                self.audioButton.alpha = 1
-            }
-            scheduleAudioButtonHide()
-        } else {
-            UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
-                self.audioButton.alpha = 0
-            } completion: { _ in
-                if self.audioButton.alpha == 0 { self.audioButton.isHidden = true }
+    /// 音軌鍵跟著系統的控制列：控制列出現才出現，收起來就跟著收（系統沒有公開控制列的狀態，
+    /// 所以定時看畫面上有沒有看得到的系統控制鍵）
+    private func startChromeWatcher() {
+        guard chromeWatcher == nil else { return }
+        chromeWatcher = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.syncAudioButton()
+                try? await Task.sleep(for: .milliseconds(200))
             }
         }
     }
 
-    /// 播放中過幾秒自己收起來（暫停時系統的控制列會留著，音軌鍵也留著）
-    private func scheduleAudioButtonHide() {
-        hideAudioButtonTask?.cancel()
-        hideAudioButtonTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, let self, !self.audioMenuOpen else { return }
-            if self.player?.timeControlStatus == .paused {
-                self.scheduleAudioButtonHide()
-            } else {
-                self.setAudioButtonVisible(false)
+    private func syncAudioButton() {
+        guard audioTracks.count > 1, !loadingModel.visible, showsPlaybackControls else {
+            setAudioButtonVisible(false)
+            return
+        }
+        if audioMenuOpen {
+            setAudioButtonVisible(true)
+            return
+        }
+        let chrome = systemControlsVisible()
+        if chrome { chromeDetected = true }
+        // 找不到控制鍵的系統版本：暫停時（控制列一定在）才顯示
+        setAudioButtonVisible(chromeDetected ? chrome : player?.timeControlStatus == .paused)
+    }
+
+    /// 系統播放器的按鍵（關閉、播放、子母畫面…）有沒有哪一顆現在看得到
+    private func systemControlsVisible() -> Bool {
+        let own: [UIView?] = [audioButton, speedPill, skipPill, loadingHost?.view, contentOverlayView, nextUpCard?.view]
+        func search(_ parent: UIView, alpha: CGFloat) -> Bool {
+            for sub in parent.subviews where !own.contains(where: { $0 === sub }) {
+                guard !sub.isHidden else { continue }
+                let a = alpha * sub.alpha
+                guard a > 0.05 else { continue }
+                if sub is UIControl, sub.window != nil,
+                   (20...140).contains(sub.bounds.width), (20...140).contains(sub.bounds.height) {
+                    return true
+                }
+                if search(sub, alpha: a) { return true }
             }
+            return false
+        }
+        return search(view, alpha: 1)
+    }
+
+    private func setAudioButtonVisible(_ visible: Bool) {
+        guard visible != audioButtonShown else { return }
+        audioButtonShown = visible
+        if visible { audioButton.isHidden = false }
+        UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.audioButton.alpha = visible ? 1 : 0
+        } completion: { _ in
+            if !self.audioButtonShown { self.audioButton.isHidden = true }
         }
     }
 
@@ -509,6 +521,7 @@ private extension UIFont {
 @MainActor
 private final class NextUpCard {
     private let container = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterialDark))
+    var view: UIView { container }
     private let playButton = UIButton(configuration: .filled())
     private var countdown: Task<Void, Never>?
     private var remaining: Int

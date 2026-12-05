@@ -82,16 +82,21 @@ struct PlayerLoadingView: View {
     var body: some View {
         let info = model.info
         ZStack {
-            Color.black.ignoresSafeArea()
-            if let backdrop {
-                Image(uiImage: backdrop)
-                    .resizable()
-                    .scaledToFill()
-                    .blur(radius: 28)
-                    .opacity(0.4)
-                    .ignoresSafeArea()
-                    .transition(.opacity)
-            }
+            // 背景圖放在 overlay 裡再裁掉：直接放進 ZStack 的話，填滿的圖比螢幕大，
+            // 會把整個版面撐大，關閉鍵就跑到畫面外面
+            Color.black
+                .overlay {
+                    if let backdrop {
+                        Image(uiImage: backdrop)
+                            .resizable()
+                            .scaledToFill()
+                            .blur(radius: 28)
+                            .opacity(0.4)
+                            .transition(.opacity)
+                    }
+                }
+                .clipped()
+                .ignoresSafeArea()
             TimelineView(.animation(paused: !model.visible)) { context in
                 let progress = model.progress(at: context.date)
                 VStack(spacing: 14) {
@@ -120,7 +125,7 @@ struct PlayerLoadingView: View {
             }
             .buttonStyle(.plain)
             .padding(.leading, 16)
-            .padding(.top, 8)
+            .padding(.top, 12)
             .accessibilityLabel("關閉")
         }
         .opacity(model.visible ? 1 : 0)
