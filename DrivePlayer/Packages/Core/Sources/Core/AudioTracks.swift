@@ -16,9 +16,12 @@ public struct AudioTrackInfo: Codable, Sendable, Hashable {
     public var playable: Bool
     /// 檔案標成預設的音軌
     public var isDefault: Bool
+    /// 檔案裡的 track ID（播放中切換音軌用；舊資料沒有）
+    public var trackID: Int?
 
     public init(languageTag: String?, title: String?, format: String, subtype: String, channels: Int?,
-                isAtmos: Bool, playable: Bool, isDefault: Bool) {
+                isAtmos: Bool, playable: Bool, isDefault: Bool, trackID: Int? = nil) {
+        self.trackID = trackID
         self.languageTag = languageTag
         self.title = title
         self.format = format

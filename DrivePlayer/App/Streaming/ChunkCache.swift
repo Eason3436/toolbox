@@ -242,6 +242,12 @@ actor ChunkCache {
                             map[offset + Int64(patch.offset + j)] = byte
                         }
                     }
+                    // 好幾條音軌沒排成擇一播放的檔案：改掉，不然全部音軌一起播
+                    for patch in AudioAlternates.patches(inMoov: bytes) {
+                        for (j, byte) in patch.replacement.enumerated() {
+                            map[offset + Int64(patch.offset + j)] = byte
+                        }
+                    }
                     files[fileId, default: FileInfo()].patches = map
                     moov = bytes
                 }

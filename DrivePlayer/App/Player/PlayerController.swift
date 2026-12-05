@@ -52,6 +52,8 @@ final class PlayerController: NSObject {
     /// 播完時呼叫；回傳下一集就自動倒數播放
     @ObservationIgnored var nextProvider: ((PlaybackRequest) -> PlaybackRequest?)?
     @ObservationIgnored var autoPlayNext: () -> Bool = { true }
+    /// 播放中換了音軌（第幾條、那條音軌）：記下來，下次照這條播
+    @ObservationIgnored var onAudioChosen: ((PlaybackRequest, Int, AudioTrackInfo) -> Void)?
 
     enum ProgressReason: Sendable { case tick, paused, closed, finished, background }
 
@@ -152,6 +154,9 @@ final class PlayerController: NSObject {
             guard let self, !self.loadingStarted else { return }
             self.viewController?.setLoadingStage(.ready)
         }
+        engine.onAudioTracksChanged = { [weak self] tracks, selected in
+            self?.viewController?.setAudioTracks(tracks, selected: selected)
+        }
         engine.onStartedPlaying = { [weak self] in
             guard let self, !self.loadingStarted else { return }
             self.loadingStarted = true
@@ -194,6 +199,7 @@ final class PlayerController: NSObject {
         vc.onDismiss = { [weak self] in self?.hostDismissed() }
         vc.onLongPress = { [weak self] began in self?.longPress(began) }
         vc.onDoubleTap = { [weak self] forward in self?.doubleTap(forward) }
+        vc.onSelectAudio = { [weak self] index in self?.selectAudio(index) }
         (vc as? AVPlayerViewController)?.delegate = self
         viewController = vc
         isPresented = true
@@ -224,6 +230,18 @@ final class PlayerController: NSObject {
         guard seconds > 0 else { return }
         engine.skip(by: forward ? seconds : -seconds)
         viewController?.showSkipIndicator(forward: forward, seconds: Int(seconds))
+    }
+
+    /// 播放中從音軌選單換音軌
+    private func selectAudio(_ index: Int) {
+        let tracks = engine.audioTracks
+        guard tracks.indices.contains(index), tracks[index].playable else { return }
+        engine.selectAudioTrack(index)
+        guard let request = current else { return }
+        // 接著播（重新載入）時也照這條
+        current?.audioChoice = index
+        current?.audioKey = tracks[index].key
+        onAudioChosen?(request, index, tracks[index])
     }
 
     // MARK: - 外掛字幕

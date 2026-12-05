@@ -23,8 +23,8 @@ struct SpecInfo: Sendable {
 }
 
 enum SpecProbe {
-    /// 讀到的欄位變多就加 1，舊的會在開詳細頁時重讀（2：聲道、全景聲、HDR 種類；3：不支援的編碼；4：TrueHD 轉成 PCM；5：音軌清單）
-    static let version = 5
+    /// 讀到的欄位變多就加 1，舊的會在開詳細頁時重讀（2：聲道、全景聲、HDR 種類；3：不支援的編碼；4：TrueHD 轉成 PCM；5：音軌清單；6：音軌的 track ID）
+    static let version = 6
 
     /// `truehd`：代理轉成 PCM 的 TrueHD 音軌（track ID → 原本的格式），標示照原本的格式
     static func probe(url: URL, truehd: [Int: TrueHDFormat] = [:]) async throws -> SpecInfo {
@@ -100,7 +100,8 @@ enum SpecProbe {
             var info = AudioTrackInfo(
                 languageTag: languageTag(extendedTag ?? code), title: nil,
                 format: desc.map { playable ? audioName(CMFormatDescriptionGetMediaSubType($0)) : CodecNames.name(fourCC: subtype) } ?? "?",
-                subtype: subtype, channels: nil, isAtmos: false, playable: playable, isDefault: enabled)
+                subtype: subtype, channels: nil, isAtmos: false, playable: playable, isDefault: enabled,
+                trackID: Int(track.trackID))
             if let title = metadata.first(where: { $0.commonKey == .commonKeyTitle }),
                let value = try? await title.load(.stringValue), !value.isEmpty {
                 info.title = value

@@ -12,6 +12,10 @@ protocol PlayerScreen: UIViewController {
     var onLongPress: ((Bool) -> Void)? { get set }
     /// 點兩下（true 右邊快轉、false 左邊倒轉）
     var onDoubleTap: ((Bool) -> Void)? { get set }
+    /// 在音軌選單選了第幾條
+    var onSelectAudio: ((Int) -> Void)? { get set }
+    /// 音軌清單與正在播的那條（兩條以上才有音軌鍵）
+    func setAudioTracks(_ tracks: [AudioTrackInfo], selected: Int?)
     func showError(_ message: String)
     /// 「下一集」倒數；completion(true) 表示要播
     func showNextUp(title: String, seconds: Int, completion: @escaping (Bool) -> Void)
@@ -31,6 +35,18 @@ final class DrivePlayerViewController: AVPlayerViewController, PlayerScreen, UIG
     var onDismiss: (() -> Void)?
     var onLongPress: ((Bool) -> Void)?
     var onDoubleTap: ((Bool) -> Void)?
+    var onSelectAudio: ((Int) -> Void)?
+    private let audioButton = AudioMenuButton()
+    private var audioTracks: [AudioTrackInfo] = []
+    private var audioMenuOpen = false
+    private var hideAudioButtonTask: Task<Void, Never>?
+    private lazy var singleTap: UITapGestureRecognizer = {
+        let g = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap))
+        g.delegate = self
+        g.cancelsTouchesInView = false
+        g.require(toFail: doubleTap)
+        return g
+    }()
     private var nextUpCard: NextUpCard?
     private let subtitleView = SubtitleOverlayView()
     private let speedPill = PillLabel()
@@ -71,6 +87,7 @@ final class DrivePlayerViewController: AVPlayerViewController, PlayerScreen, UIG
             speedPill.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 56),
             skipPill.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             skipPill.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            skipPill.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -32),
         ])
 
         let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
@@ -80,6 +97,25 @@ final class DrivePlayerViewController: AVPlayerViewController, PlayerScreen, UIG
         view.addGestureRecognizer(longPress)
         doubleTap.cancelsTouchesInView = false
         view.addGestureRecognizer(doubleTap)
+        view.addGestureRecognizer(singleTap)
+
+        audioButton.translatesAutoresizingMaskIntoConstraints = false
+        audioButton.alpha = 0
+        audioButton.isHidden = true
+        audioButton.onMenuVisible = { [weak self] open in
+            guard let self else { return }
+            self.audioMenuOpen = open
+            if open {
+                self.hideAudioButtonTask?.cancel()
+            } else {
+                self.scheduleAudioButtonHide()
+            }
+        }
+        view.addSubview(audioButton)
+        NSLayoutConstraint.activate([
+            audioButton.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            audioButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 64),
+        ])
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -96,6 +132,7 @@ final class DrivePlayerViewController: AVPlayerViewController, PlayerScreen, UIG
         super.viewDidDisappear(animated)
         if isBeingDismissed || presentingViewController == nil {
             nextUpCard?.cancel()
+            hideAudioButtonTask?.cancel()
             removeSubtitleObserver()
             onDismiss?()
         }
@@ -123,6 +160,9 @@ final class DrivePlayerViewController: AVPlayerViewController, PlayerScreen, UIG
     }
 
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        if g === singleTap {
+            return audioTracks.count > 1 && !loadingModel.visible && !audioButton.frame.contains(g.location(in: view))
+        }
         guard g === doubleTap else { return true }
         // 中間三分之一留給系統（縮放）
         let x = g.location(in: view).x
@@ -132,6 +172,69 @@ final class DrivePlayerViewController: AVPlayerViewController, PlayerScreen, UIG
 
     private static func allGestures(in view: UIView) -> [UIGestureRecognizer] {
         (view.gestureRecognizers ?? []) + view.subviews.flatMap { allGestures(in: $0) }
+    }
+
+    // MARK: - 音軌
+
+    func setAudioTracks(_ tracks: [AudioTrackInfo], selected: Int?) {
+        audioTracks = tracks
+        guard tracks.count > 1 else {
+            audioButton.menu = nil
+            setAudioButtonVisible(false)
+            return
+        }
+        let actions = tracks.indices.map { i in
+            UIAction(title: AudioTrackLabel.full(tracks[i]),
+                     attributes: tracks[i].playable ? [] : .disabled,
+                     state: i == selected ? .on : .off) { [weak self] _ in
+                self?.chooseAudio(i)
+            }
+        }
+        audioButton.menu = UIMenu(title: "音軌", options: .singleSelection, children: actions)
+    }
+
+    private func chooseAudio(_ index: Int) {
+        guard audioTracks.indices.contains(index) else { return }
+        if Prefs.bool(Prefs.haptics) { UISelectionFeedbackGenerator().selectionChanged() }
+        onSelectAudio?(index)
+        showToast(symbol: "waveform", text: AudioTrackLabel.full(audioTracks[index]), for: .milliseconds(1400))
+    }
+
+    /// 點一下畫面（系統的控制列出現）：音軌鍵也出現，過幾秒自己收起來
+    @objc private func handleSingleTap() {
+        setAudioButtonVisible(true)
+    }
+
+    private func setAudioButtonVisible(_ visible: Bool) {
+        hideAudioButtonTask?.cancel()
+        if visible {
+            guard audioTracks.count > 1 else { return }
+            audioButton.isHidden = false
+            UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                self.audioButton.alpha = 1
+            }
+            scheduleAudioButtonHide()
+        } else {
+            UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                self.audioButton.alpha = 0
+            } completion: { _ in
+                if self.audioButton.alpha == 0 { self.audioButton.isHidden = true }
+            }
+        }
+    }
+
+    /// 播放中過幾秒自己收起來（暫停時系統的控制列會留著，音軌鍵也留著）
+    private func scheduleAudioButtonHide() {
+        hideAudioButtonTask?.cancel()
+        hideAudioButtonTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled, let self, !self.audioMenuOpen else { return }
+            if self.player?.timeControlStatus == .paused {
+                self.scheduleAudioButtonHide()
+            } else {
+                self.setAudioButtonVisible(false)
+            }
+        }
     }
 
     // MARK: - 提示
@@ -145,12 +248,17 @@ final class DrivePlayerViewController: AVPlayerViewController, PlayerScreen, UIG
     }
 
     func showSkipIndicator(forward: Bool, seconds: Int) {
-        skipPill.symbol = forward ? "goforward" : "gobackward"
-        skipPill.text = "\(seconds) 秒"
+        showToast(symbol: forward ? "goforward" : "gobackward", text: "\(seconds) 秒", for: .milliseconds(700))
+    }
+
+    /// 畫面中間的膠囊提示，過一下自己消失
+    private func showToast(symbol: String, text: String, for duration: Duration) {
+        skipPill.symbol = symbol
+        skipPill.text = text
         hidePillTask?.cancel()
         UIView.animate(withDuration: 0.15) { self.skipPill.alpha = 1 }
         hidePillTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(700))
+            try? await Task.sleep(for: duration)
             guard !Task.isCancelled, let self else { return }
             UIView.animate(withDuration: 0.25) { self.skipPill.alpha = 0 }
         }
@@ -254,6 +362,47 @@ final class DrivePlayerViewController: AVPlayerViewController, PlayerScreen, UIG
         }
         nextUpCard = card
         card.install(in: view)
+    }
+}
+
+/// 播放畫面右上角的音軌鍵：點了直接開選單
+private final class AudioMenuButton: UIButton {
+    /// 選單打開／關掉
+    var onMenuVisible: ((Bool) -> Void)?
+
+    init() {
+        super.init(frame: .zero)
+        var config: UIButton.Configuration
+        if #available(iOS 26.0, *) {
+            config = .glass()
+        } else {
+            config = .gray()
+            config.baseForegroundColor = .white
+            config.background.visualEffect = UIBlurEffect(style: .systemThinMaterialDark)
+        }
+        config.image = UIImage(systemName: "waveform")
+        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .body, scale: .medium)
+        config.cornerStyle = .capsule
+        config.contentInsets = NSDirectionalEdgeInsets(top: 11, leading: 11, bottom: 11, trailing: 11)
+        configuration = config
+        showsMenuAsPrimaryAction = true
+        accessibilityLabel = "音軌"
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                         willDisplayMenuFor configuration: UIContextMenuConfiguration,
+                                         animator: (any UIContextMenuInteractionAnimating)?) {
+        super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+        onMenuVisible?(true)
+    }
+
+    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                         willEndFor configuration: UIContextMenuConfiguration,
+                                         animator: (any UIContextMenuInteractionAnimating)?) {
+        super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
+        onMenuVisible?(false)
     }
 }
 

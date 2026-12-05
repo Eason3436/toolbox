@@ -56,6 +56,15 @@ final class AppServices {
                                   finished: reason == .finished, autoMark: Prefs.bool(Prefs.autoMarkWatched))
         }
         player.autoPlayNext = { Prefs.bool(Prefs.autoPlayNext) }
+        // 播放中換的音軌跟詳細頁選的一樣記法：電影記第幾條，劇集記語言＋格式（每一集都照這個）
+        player.onAudioChosen = { [weak self] request, index, track in
+            guard let self, let item = self.item(request.fileId) else { return }
+            if let show = item.show {
+                show.audioKey = track.key
+            } else {
+                item.audioTrackChoice = index
+            }
+        }
         player.nextProvider = { [weak self] request in
             guard let self, let item = self.item(request.fileId), let show = item.show else { return nil }
             let all = show.orderedEpisodes

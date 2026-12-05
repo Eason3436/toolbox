@@ -157,8 +157,10 @@ public enum TrueHDRemux {
         let moovStart = fileSize
         let mdatStart = moovStart + Int64(probe.count)
         let pcmStart = mdatStart + 16
-        let newMoov = buildMoov(pcmStart: pcmStart)
+        var newMoov = buildMoov(pcmStart: pcmStart)
         guard newMoov.count == probe.count else { return nil }
+        // 好幾條音軌排成擇一播放（不然轉出來的 PCM 會跟旁邊的 AC3／AAC 一起播）
+        AudioAlternates.apply(toMoov: &newMoov)
 
         var header = newMoov
         BE.put32(&header, 1)
