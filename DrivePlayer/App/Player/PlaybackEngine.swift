@@ -28,6 +28,10 @@ protocol PlaybackEngine: AnyObject {
     var onReady: (() -> Void)? { get set }
     /// 真的開始播（畫面在動）
     var onStartedPlaying: (() -> Void)? { get set }
+    /// 這個檔案的音軌（檔案裡的順序）；還沒讀到是空的
+    var audioTracks: [AudioTrackInfo] { get }
+    /// 音軌清單讀好了、或換了音軌（清單, 正在播第幾條）
+    var onAudioTracksChanged: (([AudioTrackInfo], Int?) -> Void)? { get set }
 
     func load(url: URL, title: String, subtitle: String?, startAt: Double?, options: PlaybackOptions)
     func play()
@@ -35,6 +39,8 @@ protocol PlaybackEngine: AnyObject {
     func seek(to seconds: Double)
     func skip(by seconds: Double)
     func setRate(_ rate: Float)
+    /// 播放中換音軌（`audioTracks` 的位置）
+    func selectAudioTrack(_ index: Int)
     func stop()
     /// 有外掛字幕時關掉內嵌字幕，避免兩份疊在一起
     func disableEmbeddedSubtitles()
@@ -120,6 +126,9 @@ final class AVPlayerEngine: PlaybackEngine {
     var onRateChanged: ((Float) -> Void)?
     var onReady: (() -> Void)?
     var onStartedPlaying: (() -> Void)?
+    var onAudioTracksChanged: (([AudioTrackInfo], Int?) -> Void)?
+    private(set) var audioTracks: [AudioTrackInfo] = []
+    private var currentAudio: Int?
 
     private var timeObserver: Any?
     private var statusObservation: NSKeyValueObservation?
@@ -167,6 +176,7 @@ final class AVPlayerEngine: PlaybackEngine {
         self.options = options
         self.url = url
         selectionApplied = false
+        clearAudioTracks()
         let asset = AVURLAsset(url: url)
         let item = AVPlayerItem(asset: asset)
         item.externalMetadata = Self.metadata(title: title, subtitle: subtitle)
@@ -211,9 +221,16 @@ final class AVPlayerEngine: PlaybackEngine {
         player.rate = rate
     }
 
+    func selectAudioTrack(_ index: Int) {
+        guard let item = player.currentItem, audioTracks.indices.contains(index), audioTracks[index].playable else { return }
+        applyAudio(index, to: item)
+        onAudioTracksChanged?(audioTracks, currentAudio)
+    }
+
     func stop() {
         player.pause()
         player.replaceCurrentItem(with: nil)
+        clearAudioTracks()
         if let observer = endObserver { NotificationCenter.default.removeObserver(observer) }
         endObserver = nil
         itemStatusObservation = nil
@@ -282,22 +299,56 @@ final class AVPlayerEngine: PlaybackEngine {
             } else if let current, !current.isPlayable, let first = choices.first {
                 item.select(first, in: group)
             }
-            // 再照詳細頁選的音軌（要讀音軌清單：轉過的 TrueHD、語言、聲道）
-            guard let url = self.url, options.audioChoice != nil || options.audioKey != nil else { return }
+        }
+        // 讀音軌清單（轉過的 TrueHD、語言、聲道），照詳細頁選的／劇集記住的／設定的語言挑一條；播放中的音軌選單也用這份
+        guard let url = self.url else { return }
+        Task { [weak self] in
+            guard let tracks = try? await SpecProbe.audioTracks(url: url, truehd: options.truehd),
+                  let self, self.player.currentItem === item else { return }
+            self.audioTracks = tracks
+            if let index = AudioTrackSelection.resolve(tracks, choice: options.audioChoice, key: options.audioKey,
+                                                       language: options.audioLanguage) {
+                self.applyAudio(index, to: item)
+            }
+            self.onAudioTracksChanged?(tracks, self.currentAudio)
+        }
+    }
+
+    /// 換到第幾條音軌
+    private func applyAudio(_ index: Int, to item: AVPlayerItem) {
+        currentAudio = index
+        if let group = item.asset.mediaSelectionGroup(forMediaCharacteristic: .audible) {
             let optionSubtypes = group.options.map { $0.mediaSubTypes.map { SpecProbe.fourCC($0.uint32Value) } }
-            Task { [weak self] in
-                guard let tracks = try? await SpecProbe.audioTracks(url: url, truehd: options.truehd),
-                      let index = AudioTrackSelection.resolve(tracks, choice: options.audioChoice, key: options.audioKey,
-                                                              language: options.audioLanguage),
-                      let optionIndex = AudioTrackSelection.optionIndex(track: index, trackSubtypes: tracks.map(\.subtype),
-                                                                        optionSubtypes: optionSubtypes),
-                      let self, self.player.currentItem === item else { return }
+            if let optionIndex = AudioTrackSelection.optionIndex(track: index, trackSubtypes: audioTracks.map(\.subtype),
+                                                                 optionSubtypes: optionSubtypes) {
                 let option = group.options[optionIndex]
                 if item.currentMediaSelection.selectedMediaOption(in: group) != option {
                     item.select(option, in: group)
                 }
+                if group.options.count > 1 { return }
             }
         }
+        // 音軌沒有排成「擇一播放」（代理沒改到的檔案）：直接開關音軌，不然每一條會一起播、聲音疊在一起
+        let audio = item.tracks.filter { $0.assetTrack?.mediaType == .audio }
+        let wanted: (Int, AVPlayerItemTrack) -> Bool
+        if let id = audioTracks[index].trackID {
+            wanted = { _, track in track.assetTrack.map { Int($0.trackID) } == id }
+        } else {
+            guard audio.count == audioTracks.count else { return }
+            wanted = { i, _ in i == index }
+        }
+        guard audio.enumerated().contains(where: { wanted($0.offset, $0.element) }) else { return }
+        for (i, track) in audio.enumerated() {
+            let on = wanted(i, track)
+            if track.isEnabled != on { track.isEnabled = on }
+        }
+    }
+
+    private func clearAudioTracks() {
+        guard !audioTracks.isEmpty || currentAudio != nil else { return }
+        audioTracks = []
+        currentAudio = nil
+        onAudioTracksChanged?([], nil)
     }
 
     static func describe(_ error: Error?) -> String {

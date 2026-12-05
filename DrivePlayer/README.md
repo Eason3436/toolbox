@@ -78,6 +78,14 @@ iPhone 的播放器不能解杜比 TrueHD（藍光的「杜比無損音訊」）
 - 音軌（`Core/AudioTracks.swift`）：`SpecProbe` 記下所有音軌（`MediaItem.audioTracks`，語言、格式、聲道、全景聲、能不能播）。詳細頁「音軌」選單：電影記在 `MediaItem.audioTrackChoice`；劇集記在 `Show.audioKey`（語言＋格式＋聲道），每一集找最像的。播放時 `AudioTrackSelection.resolve`（自己選的 → 劇集記住的 → 設定的語言 → 檔案預設 → 第一條能播的），再用同編碼的第幾個對到 `AVMediaSelectionOption`
 - 首頁輪播（`UI/Home/CategoryViews.swift`）：改成分頁的橫向 ScrollView。海報用 `visualEffect` 抵銷頁面位移留在原地（像擦掉一樣換頁），logo 和文字照常滑。`CarouselTint` 記滑到哪裡和每頁海報下半部的主色，首頁底色兩頁之間用 `Color.mix` 漸變；它是獨立的 @Observable，滑動時只有背景重畫
 
+## 0.6.0：聲音重疊、播放中換音軌
+
+- 聲音重疊的原因：有些封裝工具（MP4Box、杜比 mp4muxer）做的多音軌 MP4，每條音軌都是 enabled、tkhd 的 alternate_group 是 0，AVPlayer 就全部一起播。0.4.2 起 TrueHD 也有聲音之後，就變成 TrueHD 和旁邊的 AC3／AAC 疊在一起
+- `Core/AudioAlternates.swift`：找出 moov 裡要改的位元組（所有音軌同一個 alternate_group、只留一條 enabled：檔案標成開著又能播的第一條），大小不變。`ChunkCache.scan` 併進 `patches`；TrueHD 轉換時 `TrueHDRemux.plan` 直接套在新的 moov 上
+- 保險：代理沒改到的檔案（fragmented、讀不到 moov），`AVPlayerEngine.applyAudio` 對不到音軌選項時直接開關 `AVPlayerItemTrack.isEnabled`
+- 播放中換音軌：點一下畫面，右上角音軌鍵（`PlayerView.swift` 的 `AudioMenuButton`，UIMenu）。系統沒有公開控制列顯示與否，所以是「點畫面就出現、播放中 4 秒後收起來、暫停或選單開著時留著」。清單來自 `engine.audioTracks`（`SpecProbe.audioTracks`，每次播放都讀），選了走 `PlayerController.selectAudio` → `engine.selectAudioTrack`，並用 `onAudioChosen` 記到 `MediaItem.audioTrackChoice`／`Show.audioKey`（跟詳細頁同一份）
+- `AudioTrackInfo.trackID`（`SpecProbe.version` 6）
+
 ## 驗收步驟（實機）
 
 | 里程碑 | 怎麼確認 |
