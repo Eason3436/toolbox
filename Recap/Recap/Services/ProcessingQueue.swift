@@ -18,6 +18,11 @@ final class ProcessingQueue {
     private var rerunRequested = false
     /// 正在被即時錄音寫入的那天，Recap 不要太頻繁重算
     private var lastRecapRun: [String: Date] = [:]
+    /// 正在校正哪一段（Segment 或 Lecture 的 id）與進度（完成批次, 全部批次）
+    private(set) var activeCorrection: UUID?
+    private(set) var correctionProgress: (done: Int, total: Int)?
+    private var correctionTask: Task<[String: CorrectedPiece], Error>?
+    private var correctionCancelledByUser = false
 
     init(store: RecapStore, settings: AppSettings) {
         self.store = store
@@ -107,6 +112,10 @@ final class ProcessingQueue {
                 await improveWithWhisper()
                 await verifyTimetableSubjects()
             }
+            // Claude 逐句校正：在摘要、筆記之前做，新的筆記才會用校正版
+            if allowSummaries, !Task.isCancelled {
+                await runCorrections()
+            }
             if AIConfig.usesMuse {
                 // 摘要、筆記、Recap 交給 Muse：段落直接標成整理完，等同步
                 handOffSegmentsToMuse()
@@ -147,6 +156,7 @@ final class ProcessingQueue {
                     $0.transcript = text
                     $0.aligned = windows
                     $0.correctedTranscript = nil
+                    $0.correction = nil
                     $0.status = empty ? .silent : .transcribed
                     $0.error = nil
                 }
@@ -168,7 +178,9 @@ final class ProcessingQueue {
             statusText = "AI 摘要中・還有 \(pendingSummaries) 項"
             let label = segment.start.formatted(date: .omitted, time: .shortened)
             var text = segment.bestTranscript ?? ""
-            if segment.correctedTranscript == nil, let windows = segment.aligned, !windows.isEmpty {
+            // Claude 逐句校正接手的段落（成功或失敗）不再用舊的整段改寫
+            let structured = segment.correction != nil || autoCorrect
+            if !structured, segment.correctedTranscript == nil, let windows = segment.aligned, !windows.isEmpty {
                 statusText = "AI 合併中英辨識・還有 \(pendingSummaries) 項"
                 let names = Self.languageNames(settings.transcriptionLocale)
                 if let merged = await Summarizer.mergeMixed(windows, primaryName: names.0, secondaryName: names.1, vocabulary: settings.recognitionVocabulary(), context: settings.highSchoolMode ? "使用者是台灣高中生，內容可能是上課或同學間的對話。" : "") {
@@ -177,7 +189,7 @@ final class ProcessingQueue {
                     LearningMemory.shared.learn(corrected: merged, original: segment.transcript ?? "", subject: nil)
                 }
                 statusText = "AI 摘要中・還有 \(pendingSummaries) 項"
-            } else if settings.aiCorrection, segment.correctedTranscript == nil, let raw = segment.transcript {
+            } else if !structured, settings.aiCorrection, segment.correctedTranscript == nil, let raw = segment.transcript {
                 statusText = "AI 校正逐字稿・還有 \(pendingSummaries) 項"
                 if let fixed = await Summarizer.correctTranscript(raw, vocabulary: settings.recognitionVocabulary(), context: settings.highSchoolMode ? "使用者是台灣高中生，內容可能是上課或同學間的對話。" : "") {
                     text = fixed
@@ -214,14 +226,16 @@ final class ProcessingQueue {
     }
 
     private func summarizeLectures() async {
-        let pending = store.allLectures.filter(\.needsSummary)
+        let pending = store.allLectures.filter { $0.needsSummary && $0.correction?.state != .queued }
         for lecture in pending {
             guard !Task.isCancelled, allowSummaries else { return }
             statusText = "整理課堂重點：\(lecture.displayTitle)"
+            // Claude 逐句校正接手的課：不再做舊的整份合併改寫
+            let structured = lecture.correction != nil || lecture.hasCorrection || autoCorrect
             let languageName = Locale(identifier: "zh-Hant-TW").localizedString(forIdentifier: lecture.sourceLocale) ?? lecture.sourceLocale
             var updated = lecture
             // 只錄音的課：下課後已經用中、英兩種模型轉好，這裡只要 AI 合併／校正
-            if updated.refinedTranscript == nil, updated.recordOnly == true {
+            if !structured, updated.refinedTranscript == nil, updated.recordOnly == true {
                 statusText = "AI 校正逐字稿：\(lecture.displayTitle)"
                 let vocabulary = settings.recognitionVocabulary(subject: lecture.subject)
                 let context = "這是台灣高中\(lecture.subject.map { $0 == .general ? "" : "「\($0.title)」" } ?? "")課的錄音，老師上課常中英夾雜。"
@@ -244,7 +258,7 @@ final class ProcessingQueue {
                 statusText = "整理課堂重點：\(lecture.displayTitle)"
             }
             // 中英夾雜：下課後用錄音重新辨識一次，AI 合併成更準的逐字稿
-            if updated.refinedTranscript == nil, updated.recordOnly != true, let secondary = settings.secondaryLocale(for: lecture.sourceLocale), !lecture.audioParts.isEmpty {
+            if !structured, updated.refinedTranscript == nil, updated.recordOnly != true, let secondary = settings.secondaryLocale(for: lecture.sourceLocale), !lecture.audioParts.isEmpty {
                 statusText = "重新辨識中英夾雜：\(lecture.displayTitle)"
                 if let refined = await refineLecture(lecture, secondary: secondary) {
                     updated.refinedTranscript = refined
@@ -257,8 +271,10 @@ final class ProcessingQueue {
             }
             do {
                 let memory = LearningMemory.previousLectureContext(for: lecture, in: store)
-                let output = try await Summarizer.summarizeLecture(sourceText: updated.refinedTranscript ?? lecture.sourceText, languageName: languageName, subject: lecture.subject, memory: memory)
-                updated.summary = LectureSummary(title: output.title, overview: output.overview, keyPoints: output.keyPoints, terms: output.terms, todos: output.todos, generatedAt: .now, examPoints: output.examPoints)
+                let text = lecture.hasCorrection ? lecture.bestTranscript : (updated.refinedTranscript ?? lecture.sourceText)
+                let output = try await Summarizer.summarizeLecture(sourceText: text, languageName: languageName, subject: lecture.subject, memory: memory)
+                updated.summary = LectureSummary(title: output.title, overview: output.overview, keyPoints: output.keyPoints, terms: output.terms, todos: output.todos, generatedAt: .now,
+                                                 examPoints: output.examPoints, incomplete: lecture.failedParts.isEmpty ? nil : true)
                 // 沒選科目：用 AI 判斷的
                 if updated.subject == nil || updated.subject == .general, let guess = output.subject {
                     updated.subject = guess
@@ -288,7 +304,9 @@ final class ProcessingQueue {
         for lecture in pending {
             guard !Task.isCancelled, allowSummaries else { return }
             statusText = "\(AIConfig.engineName) 製作課程筆記：\(lecture.displayTitle)"
-            let transcript = lecture.refinedTranscript ?? lecture.lines.map { "[\($0.offset.clockText)] \($0.source)" }.joined(separator: "\n")
+            let transcript = lecture.hasCorrection
+                ? lecture.lines.map { "[\($0.offset.clockText)] \($0.text)" }.joined(separator: "\n")
+                : (lecture.refinedTranscript ?? lecture.lines.map { "[\($0.offset.clockText)] \($0.source)" }.joined(separator: "\n"))
             var notes: String?
             var failure: String?
             do {
@@ -337,40 +355,80 @@ final class ProcessingQueue {
         return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
 
-    /// 只錄音的課（中文課）：下課後把錄音轉成文字（不需要 AI，背景也能做）。
+    /// 只錄音的課（中文課、匯入的錄音）：下課後一個音檔一個音檔轉成文字（不需要 AI，背景也能做）。
+    /// 每個音檔轉好就存，失敗的記下原因、其他音檔照做；重試只重做失敗的那個，不會重複加句子。
     private func transcribeRecordedLectures() async {
         let pending = store.allLectures.filter(\.needsTranscription)
         for lecture in pending {
             guard !Task.isCancelled else { return }
-            statusText = "課堂轉文字：\(lecture.displayTitle)"
             let vocabulary = settings.recognitionVocabulary(subject: lecture.subject)
             let secondary = settings.secondaryLocale(for: lecture.sourceLocale)
-            var lines: [LiveLine] = []
-            var windows: [AlignedWindow] = []
-            for part in lecture.audioParts.sorted(by: { $0.start < $1.start }) {
+            let parts = lecture.orderedParts
+            for (index, part) in parts.enumerated() where part.transcribed != true && part.error == nil {
+                guard !Task.isCancelled else { return }
+                statusText = parts.count > 1 ? "課堂轉文字：\(lecture.displayTitle)（第 \(index + 1)／\(parts.count) 個檔案）" : "課堂轉文字：\(lecture.displayTitle)"
                 let url = store.audioURL(part.file)
-                guard FileManager.default.fileExists(atPath: url.path) else { continue }
-                let base = part.start.timeIntervalSince(lecture.start)
-                do {
-                    let first = try await FileTranscriber.transcribeTimed(url: url, localeID: lecture.sourceLocale, vocabulary: vocabulary)
-                    lines += first.map { LiveLine(offset: base + $0.0, source: $0.1, translation: "") }
-                    if let secondary, !first.isEmpty,
-                       let second = try? await FileTranscriber.transcribeTimed(url: url, localeID: secondary, vocabulary: vocabulary) {
-                        windows += FileTranscriber.align(first, second).map {
-                            AlignedWindow(offset: base + $0.offset, primary: $0.primary, secondary: $0.secondary)
+                let base = lecture.base(of: part)
+                var lines: [LiveLine] = []
+                var windows: [AlignedWindow] = []
+                var failure: String?
+                if FileManager.default.fileExists(atPath: url.path) {
+                    do {
+                        let first = try await FileTranscriber.transcribeTimed(url: url, localeID: lecture.sourceLocale, vocabulary: vocabulary)
+                        lines = first.map { LiveLine(offset: base + $0.0, source: $0.1, translation: "", part: part.file) }
+                        if let secondary, !first.isEmpty,
+                           let second = try? await FileTranscriber.transcribeTimed(url: url, localeID: secondary, vocabulary: vocabulary) {
+                            windows = FileTranscriber.align(first, second).map {
+                                AlignedWindow(offset: base + $0.offset, primary: $0.primary, secondary: $0.secondary)
+                            }
                         }
+                    } catch {
+                        if Task.isCancelled { return }
+                        appLog.error("課堂轉文字失敗：\(error.localizedDescription)")
+                        failure = error.localizedDescription
                     }
-                } catch {
-                    appLog.error("課堂轉文字失敗：\(error.localizedDescription)")
+                } else {
+                    failure = "找不到音檔"
                 }
-            }
-            if var latest = store.lecture(lecture.id) {
-                latest.lines = lines
-                latest.aligned = windows.isEmpty ? nil : windows
-                latest.transcribedAfterClass = true
+                guard var latest = store.lecture(lecture.id),
+                      let i = latest.audioParts.firstIndex(where: { $0.file == part.file }) else { break }
+                if let failure {
+                    latest.audioParts[i].error = failure
+                } else {
+                    let end = base + part.duration
+                    latest.lines.removeAll { $0.part == part.file }
+                    latest.lines += lines
+                    latest.lines.sort { $0.offset < $1.offset }
+                    var all = (latest.aligned ?? []).filter { !($0.offset >= base && $0.offset < end) }
+                    all += windows
+                    latest.aligned = all.isEmpty ? nil : all.sorted { $0.offset < $1.offset }
+                    latest.audioParts[i].transcribed = true
+                    latest.audioParts[i].error = nil
+                }
                 store.upsertLecture(latest)
             }
+            guard !Task.isCancelled, var latest = store.lecture(lecture.id) else { continue }
+            latest.transcribedAfterClass = true
+            if latest.failedParts.isEmpty, latest.summary?.incomplete == true {
+                // 之前缺檔案做的筆記：補齊後重新整理（完整的筆記不會被自動覆蓋）
+                latest.summary = nil
+                latest.summaryError = nil
+                latest.richNotes = nil
+                latest.richNotesError = nil
+                if latest.correction != nil, autoCorrect { latest.correction = .queued(after: latest.correction) }
+            }
+            store.upsertLecture(latest)
         }
+    }
+
+    /// 重試某個轉文字失敗的音檔
+    func retryPart(lecture id: UUID, file: String) {
+        guard var lecture = store.lecture(id), let i = lecture.audioParts.firstIndex(where: { $0.file == file }) else { return }
+        lecture.audioParts[i].error = nil
+        lecture.audioParts[i].transcribed = nil
+        lecture.transcribedAfterClass = false
+        store.upsertLecture(lecture)
+        kick(summaries: true)
     }
 
     /// (主要語言名, 第二語言名)
@@ -410,6 +468,199 @@ final class ProcessingQueue {
                 appLog.error("Recap 失敗：\(Summarizer.describe(error))")
                 statusText = "Recap 失敗：\(Summarizer.describe(error))"
             }
+        }
+    }
+
+    // MARK: - Claude 逐句校正
+
+    /// 自動校正：用 Claude、設定開著、使用者同意過
+    var autoCorrect: Bool { AIConfig.usesClaude && settings.aiCorrection && CorrectionConsent.accepted }
+
+    /// 使用者在更多選單按「AI 校正逐字稿」：直接用已經有的原文，不重新辨識
+    func requestCorrection(lecture id: UUID) {
+        guard var lecture = store.lecture(id) else { return }
+        lecture.correction = .queued(after: lecture.correction)
+        store.upsertLecture(lecture)
+        kick(summaries: true)
+    }
+
+    func requestCorrection(segment id: UUID, dayKey: String) {
+        store.updateSegment(id, in: dayKey) { $0.correction = .queued(after: $0.correction) }
+        kick(summaries: true)
+    }
+
+    /// 取消正在跑或排著的校正：原文和上一次成功的版本都留著，可以再試
+    func cancelCorrection(_ id: UUID) {
+        if activeCorrection == id {
+            correctionCancelledByUser = true
+            correctionTask?.cancel()
+            return
+        }
+        if var lecture = store.lecture(id), lecture.correction?.state == .queued {
+            lecture.correction?.state = .failed
+            lecture.correction?.error = "已取消"
+            store.upsertLecture(lecture)
+            return
+        }
+        for key in store.dayKeys where store.day(key).segments.contains(where: { $0.id == id && $0.correction?.state == .queued }) {
+            store.updateSegment(id, in: key) { $0.correction?.state = .failed; $0.correction?.error = "已取消" }
+        }
+    }
+
+    private func runCorrections() async {
+        // 日常：舊的先做。同一輪每段最多做一次，避免結果作廢時一直重來
+        var attempted = Set<UUID>()
+        while !Task.isCancelled, allowSummaries, let next = nextSegmentToCorrect(skipping: attempted) {
+            attempted.insert(next.1.id)
+            await correctSegment(next.1, in: next.0)
+        }
+        let lectures = store.allLectures.reversed().filter { lecture in
+            if lecture.correction?.state == .queued { return true }
+            return autoCorrect && lecture.end != nil && !lecture.needsTranscription && !lecture.lines.isEmpty
+                && lecture.correction == nil && lecture.summary == nil && lecture.claudeNotes == nil
+        }
+        for lecture in lectures {
+            guard !Task.isCancelled, allowSummaries else { return }
+            await correctLecture(lecture)
+        }
+    }
+
+    private func nextSegmentToCorrect(skipping attempted: Set<UUID>) -> (String, Segment)? {
+        for key in store.dayKeys.reversed() {
+            if let segment = store.day(key).segments.first(where: { segment in
+                if attempted.contains(segment.id) { return false }
+                if segment.correction?.state == .queued { return true }
+                return autoCorrect && segment.status == .transcribed && segment.hasText
+                    && segment.correction == nil && segment.correctedTranscript == nil
+            }) {
+                return (key, segment)
+            }
+        }
+        return nil
+    }
+
+    private static let dailyContext = "這是使用者（台灣高中生）隨身錄下的日常錄音，可能是上課、聊天或旁人的對話。"
+
+    private func correctSegment(_ segment: Segment, in key: String) async {
+        let revision = segment.transcriptRevision
+        let units = segment.rawLines.enumerated().map { CorrectionUnit(id: String($0.offset), text: $0.element) }
+        let reference = segment.aligned.map { $0.map(\.secondary).joined(separator: " ") }
+        statusText = "Claude 校正逐字稿（\(segment.start.hm)）"
+        let outcome = await runCorrection(id: segment.id, units: units, context: settings.highSchoolMode ? Self.dailyContext : "",
+                                          vocabulary: settings.recognitionVocabulary(), reference: reference,
+                                          cacheKey: "\(segment.id.uuidString)-\(revision)")
+        guard let latest = store.day(key).segments.first(where: { $0.id == segment.id }) else { return }
+        switch outcome {
+        case .success(let pieces):
+            // 校正途中原文改了（重新轉文字、Whisper）：這份結果作廢，不覆蓋新資料
+            guard latest.transcriptRevision == revision else { return }
+            let corrected = units.map { pieces[$0.id]?.text ?? $0.text }.joined(separator: "\n")
+            let review = units.filter { pieces[$0.id]?.review == true }.map(\.id)
+            store.updateSegment(segment.id, in: key) {
+                $0.correctedTranscript = corrected
+                $0.correction = CorrectionInfo(state: .done, revision: revision, model: ClaudeClient.model, correctedAt: .now,
+                                               jobID: UUID(), reviewIDs: review.isEmpty ? nil : review)
+            }
+            LearningMemory.shared.learn(corrected: corrected, original: segment.transcript ?? "", subject: nil)
+        case .failure(let message):
+            store.updateSegment(segment.id, in: key) {
+                var info = CorrectionInfo.queued(after: $0.correction)
+                info.state = .failed
+                info.error = message
+                $0.correction = info
+            }
+        case .interrupted:
+            break
+        }
+    }
+
+    private func correctLecture(_ lecture: Lecture) async {
+        let revision = lecture.transcriptRevision
+        let windows = lecture.aligned ?? []
+        var units: [CorrectionUnit] = []
+        var usedWindow: Double?
+        for line in lecture.lines {
+            var hint: String?
+            // 中英夾雜：每個 20 秒時間窗的第二語言結果附在那段的第一句
+            if let window = windows.last(where: { $0.offset <= line.offset }), line.offset < window.offset + 20, usedWindow != window.offset {
+                hint = window.secondary
+                usedWindow = window.offset
+            }
+            units.append(CorrectionUnit(id: line.id.uuidString, text: line.source, hint: hint))
+        }
+        let subject = lecture.subject.map { $0 == .general ? "" : "「\($0.title)」" } ?? ""
+        var context = lecture.subject?.isSeminar == true ? "這是一場講座的錄音，講者可能中英夾雜。" : "這是台灣高中\(subject)課的錄音，老師上課常中英夾雜。"
+        if lecture.sourceLocale.hasPrefix("en") { context += "這堂課用英文授課，英文句子照英文校正，不要翻成中文。" }
+        if let name = lecture.name, !name.isEmpty { context += "課名：\(name)。" }
+        statusText = "Claude 校正逐字稿：\(lecture.displayTitle)"
+        let outcome = await runCorrection(id: lecture.id, units: units, context: context,
+                                          vocabulary: settings.recognitionVocabulary(subject: lecture.subject), reference: nil,
+                                          cacheKey: "\(lecture.id.uuidString)-\(revision)")
+        guard var latest = store.lecture(lecture.id) else { return }
+        switch outcome {
+        case .success(let pieces):
+            guard latest.transcriptRevision == revision else { return }
+            var review: [String] = []
+            for i in latest.lines.indices {
+                guard let piece = pieces[latest.lines[i].id.uuidString] else { continue }
+                latest.lines[i].corrected = piece.text
+                latest.lines[i].review = piece.review ? true : nil
+                if piece.review { review.append(latest.lines[i].id.uuidString) }
+            }
+            latest.correction = CorrectionInfo(state: .done, revision: revision, model: ClaudeClient.model, correctedAt: .now,
+                                               jobID: UUID(), reviewIDs: review.isEmpty ? nil : review)
+            store.upsertLecture(latest)
+            LearningMemory.shared.learn(corrected: latest.bestTranscript, original: latest.sourceText, subject: latest.subject)
+        case .failure(let message):
+            var info = CorrectionInfo.queued(after: latest.correction)
+            info.state = .failed
+            info.error = message
+            latest.correction = info
+            store.upsertLecture(latest)
+        case .interrupted:
+            break
+        }
+    }
+
+    private enum CorrectionOutcome {
+        case success([String: CorrectedPiece])
+        case failure(String)
+        /// 整個佇列被系統停下（不是使用者取消）：保持原狀，下次再做
+        case interrupted
+    }
+
+    private func runCorrection(id: UUID, units: [CorrectionUnit], context: String, vocabulary: [String], reference: String?, cacheKey: String) async -> CorrectionOutcome {
+        guard AIConfig.usesClaude else { return .failure(CorrectionError.notClaude.localizedDescription) }
+        activeCorrection = id
+        correctionProgress = nil
+        correctionCancelledByUser = false
+        defer {
+            activeCorrection = nil
+            correctionProgress = nil
+            correctionTask = nil
+        }
+        let job = Task { () throws -> [String: CorrectedPiece] in
+            try await TranscriptCorrector.correct(units: units, context: context, vocabulary: vocabulary, reference: reference, cacheKey: cacheKey) { done, total in
+                await MainActor.run { [weak self] in
+                    guard let self, self.activeCorrection == id else { return }
+                    self.correctionProgress = (done, total)
+                }
+            }
+        }
+        correctionTask = job
+        do {
+            let pieces = try await withTaskCancellationHandler {
+                try await job.value
+            } onCancel: {
+                job.cancel()
+            }
+            TranscriptCorrector.clearCache(key: cacheKey)
+            return .success(pieces)
+        } catch {
+            if correctionCancelledByUser { return .failure("已取消") }
+            if Task.isCancelled { return .interrupted }
+            appLog.error("校正失敗：\(error.localizedDescription)")
+            return .failure(Summarizer.describe(error))
         }
     }
 
@@ -553,12 +804,13 @@ final class ProcessingQueue {
                         $0.transcript = text
                         $0.aligned = nil
                         $0.correctedTranscript = nil
+                        $0.correction = nil
                         $0.whisperImproved = true
                     }
                 } else if let id = c.lectureID, var latest = store.lecture(id) {
                     let end = c.lectureOffset + c.clipLength
                     latest.lines.removeAll { $0.offset >= c.lectureOffset && $0.offset < end }
-                    latest.lines += result.map { LiveLine(offset: c.lectureOffset + min($0.0, c.clipLength - 0.1), source: $0.1, translation: "") }
+                    latest.lines += result.map { LiveLine(offset: c.lectureOffset + min($0.0, c.clipLength - 0.1), source: $0.1, translation: "", part: c.file) }
                     latest.lines.sort { $0.offset < $1.offset }
                     if var windows = latest.aligned {
                         windows.removeAll { $0.offset >= c.lectureOffset && $0.offset < end }

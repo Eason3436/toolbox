@@ -63,11 +63,58 @@ struct Segment: Codable, Identifiable, Hashable, Sendable {
     var whisperImproved: Bool?
     /// Claude 透過同步伺服器寫回的摘要（Markdown）
     var claudeNotes: String?
+    /// Claude 逐句校正的狀態（1.7.0 起）。校正結果一行對一行寫在 correctedTranscript
+    var correction: CorrectionInfo?
 
     var duration: TimeInterval { end.timeIntervalSince(start) }
     var hasText: Bool { !(transcript ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     /// 最好的那份文字
     var bestTranscript: String? { correctedTranscript ?? transcript }
+    /// 原始辨識一行一個片段（片段 ID＝行號）
+    var rawLines: [String] { (transcript ?? "").components(separatedBy: "\n") }
+    /// 原文的版本：原文一改，舊的校正就不算數
+    var transcriptRevision: String { TranscriptCorrector.revision(rawLines.enumerated().map { (String($0.offset), $0.element) }) }
+    /// 校正版跟目前的原文對得上（結構化校正才有逐行對應）
+    var correctedLines: [String]? {
+        guard let corrected = correctedTranscript, let info = correction, info.state == .done || info.previousDone == true,
+              info.revision == transcriptRevision else { return nil }
+        let lines = corrected.components(separatedBy: "\n")
+        return lines.count == rawLines.count ? lines : nil
+    }
+}
+
+// MARK: - AI 校正
+
+enum CorrectionState: String, Codable, Sendable {
+    /// 排著等 Claude 校正
+    case queued
+    /// 校正好了（版本對得上才有效）
+    case done
+    /// 失敗或取消：原文和上一次成功的版本都保留
+    case failed
+}
+
+/// Claude 校正逐字稿的紀錄：哪個版本的原文、哪個模型、什麼時候、哪些片段要人工核對。
+struct CorrectionInfo: Codable, Hashable, Sendable {
+    var state: CorrectionState
+    /// 校正結果對應的原文版本（state == .done 時才有意義）
+    var revision: String?
+    var model: String?
+    var correctedAt: Date?
+    var jobID: UUID?
+    var error: String?
+    /// 要人工核對的片段 ID（日常：行號；課堂：句子的 UUID）
+    var reviewIDs: [String]?
+    /// 上一次成功的結果（重新校正失敗時還在）
+    var previousDone: Bool?
+
+    static func queued(after old: CorrectionInfo?) -> CorrectionInfo {
+        var info = old ?? CorrectionInfo(state: .queued)
+        info.state = .queued
+        info.error = nil
+        info.previousDone = old?.state == .done || old?.previousDone == true
+        return info
+    }
 }
 
 /// 一天的總整理。
@@ -88,6 +135,15 @@ struct LiveLine: Codable, Identifiable, Hashable, Sendable {
     var offset: TimeInterval
     var source: String
     var translation: String?
+    /// Claude 校正後的文字（原文 source 不動）
+    var corrected: String?
+    /// Claude 不確定，要人工核對
+    var review: Bool?
+    /// 這句來自哪個音檔（AudioPart.file）；舊資料是 nil，用時間判斷
+    var part: String?
+
+    /// 校正版優先
+    var text: String { corrected ?? source }
 }
 
 struct LectureSummary: Codable, Hashable, Sendable {
@@ -99,12 +155,25 @@ struct LectureSummary: Codable, Hashable, Sendable {
     var generatedAt: Date
     /// 老師說會考／講者特別強調的地方
     var examPoints: [String]? = nil
+    /// 整理時有音檔轉文字失敗，內容不完整
+    var incomplete: Bool? = nil
 }
 
+/// 一堂課的一個音檔。`file`（Recordings 裡的相對路徑）就是它穩定的 ID。
+/// start／end 決定它在整堂課的位置：匯入的多個檔案依使用者排的順序首尾相接。
 struct AudioPart: Codable, Hashable, Sendable {
     var file: String
     var start: Date
     var end: Date
+    /// 匯入時的原始檔名
+    var name: String?
+    /// 下課後已經轉成文字（舊資料是 nil）
+    var transcribed: Bool?
+    /// 轉文字失敗的原因（重試時清掉）
+    var error: String?
+
+    var id: String { file }
+    var duration: TimeInterval { max(0, end.timeIntervalSince(start)) }
 }
 
 /// 一堂課。
@@ -142,6 +211,45 @@ struct Lecture: Codable, Identifiable, Hashable, Sendable {
     var subjectFromTimetable: Bool?
     /// AI 已經確認過科目
     var subjectChecked: Bool?
+    /// Claude 逐句校正的狀態（1.7.0 起）
+    var correction: CorrectionInfo?
+
+    /// 依時間排好的音檔
+    var orderedParts: [AudioPart] { audioParts.sorted { $0.start < $1.start } }
+
+    /// 某個音檔在整堂課的起點（秒）
+    func base(of part: AudioPart) -> TimeInterval { part.start.timeIntervalSince(start) }
+
+    /// 整堂課的累計時間對應到哪個音檔的第幾秒。落在兩段之間的空檔就給下一段的開頭。
+    func locate(_ offset: TimeInterval) -> (index: Int, local: TimeInterval)? {
+        let parts = orderedParts
+        guard !parts.isEmpty else { return nil }
+        for (index, part) in parts.enumerated() {
+            let base = base(of: part)
+            if offset < base { return (index, 0) }
+            if offset < base + part.duration { return (index, offset - base) }
+        }
+        let last = parts.count - 1
+        return (last, parts[last].duration)
+    }
+
+    /// 有一句以上校正過
+    var hasCorrection: Bool { lines.contains { $0.corrected != nil } }
+
+    /// 原文的版本（句子 ID＋原文）：原文一改，舊的校正就要重做
+    var transcriptRevision: String { TranscriptCorrector.revision(lines.map { ($0.id.uuidString, $0.source) }) }
+
+    /// 校正過的句子，原文沒變
+    var correctionIsCurrent: Bool { correction?.state == .done && correction?.revision == transcriptRevision }
+
+    /// 給筆記、摘要、追問用的逐字稿：有 Claude 逐句校正就用校正版，否則用舊的合併稿或原文
+    var bestTranscript: String {
+        if hasCorrection { return lines.map(\.text).joined(separator: "\n") }
+        return refinedTranscript ?? sourceText
+    }
+
+    /// 轉文字失敗的音檔
+    var failedParts: [AudioPart] { orderedParts.filter { $0.error != nil } }
 
     var displayTitle: String {
         if let name, !name.isEmpty { return name }
@@ -154,9 +262,11 @@ struct Lecture: Codable, Identifiable, Hashable, Sendable {
     }
 
     var sourceText: String { lines.map(\.source).joined(separator: "\n") }
-    var needsSummary: Bool { end != nil && summary == nil && !lines.isEmpty }
-    /// 只錄音的課，下課後還沒轉文字
-    var needsTranscription: Bool { recordOnly == true && end != nil && transcribedAfterClass != true && !audioParts.isEmpty }
+    var needsSummary: Bool { end != nil && summary == nil && !lines.isEmpty && !needsTranscription }
+    /// 只錄音的課，下課後還沒轉文字（失敗的音檔不算，等使用者按重試）
+    var needsTranscription: Bool {
+        recordOnly == true && end != nil && transcribedAfterClass != true && audioParts.contains { $0.transcribed != true && $0.error == nil }
+    }
 }
 
 /// 一天的資料（存成一個 JSON 檔）。

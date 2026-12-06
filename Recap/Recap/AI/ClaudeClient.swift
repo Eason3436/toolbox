@@ -50,12 +50,14 @@ enum ClaudeClient {
     }()
 
     /// 產生純文字回應。伺服器忙（429／529／5xx）會稍等重試。
-    static func generate(system: String, prompt: String, maxTokens: Int = 8_000, effort: Effort = .low, model: String = ClaudeClient.model, apiKey: String = AIConfig.claudeKey) async throws -> String {
+    /// outputSchema：JSON Schema（字串）。有給就用結構化輸出，回傳的文字保證是符合格式的 JSON。
+    static func generate(system: String, prompt: String, maxTokens: Int = 8_000, effort: Effort = .low, model: String = ClaudeClient.model,
+                         outputSchema: String? = nil, apiKey: String = AIConfig.claudeKey) async throws -> String {
         var attempt = 0
         while true {
             try Task.checkCancellation()
             do {
-                return try await generateOnce(system: system, prompt: prompt, maxTokens: maxTokens, effort: effort, model: model, apiKey: apiKey)
+                return try await generateOnce(system: system, prompt: prompt, maxTokens: maxTokens, effort: effort, model: model, outputSchema: outputSchema, apiKey: apiKey)
             } catch ClaudeError.overloaded where attempt < 2 {
                 attempt += 1
                 try await Task.sleep(for: .seconds(attempt == 1 ? 5 : 20))
@@ -66,7 +68,7 @@ enum ClaudeClient {
         }
     }
 
-    private static func generateOnce(system: String, prompt: String, maxTokens: Int, effort: Effort, model: String, apiKey: String) async throws -> String {
+    private static func generateOnce(system: String, prompt: String, maxTokens: Int, effort: Effort, model: String, outputSchema: String? = nil, apiKey: String) async throws -> String {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -80,6 +82,10 @@ enum ClaudeClient {
             "messages": [["role": "user", "content": prompt]],
             "output_config": ["effort": effort.rawValue],
         ]
+        if let outputSchema, let data = outputSchema.data(using: .utf8),
+           let schema = try? JSONSerialization.jsonObject(with: data) {
+            body["output_config"] = ["effort": effort.rawValue, "format": ["type": "json_schema", "schema": schema]]
+        }
         // Sonnet 被安全分類器誤擋時，伺服器自動換模型重跑（Haiku 沒有這個功能）
         if model != lightModel {
             request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
