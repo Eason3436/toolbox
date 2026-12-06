@@ -29,18 +29,28 @@ struct CorrectionParseTests {
         #expect(throws: CorrectionError.self) { try TranscriptCorrector.parse(duplicate, originals: originals) }
     }
 
-    @Test func rejectsBlankAndGarbage() {
-        let blank = #"{"segments":[{"id":"1","text":" ","review":false},{"id":"2","text":"b","review":false},{"id":"3","text":"c","review":false}]}"#
-        #expect(throws: CorrectionError.self) { try TranscriptCorrector.parse(blank, originals: originals) }
+    @Test func noiseCanBeClearedButNotEverything() throws {
+        // 一段雜訊清成空字串可以
+        let one = #"{"segments":[{"id":"1","text":"","review":false},{"id":"2","text":"碳鋅電池","review":false},{"id":"3","text":"好。","review":false}]}"#
+        let result = try TranscriptCorrector.parse(one, originals: originals)
+        #expect(result["1"]?.text == "")
+        #expect(result["1"]?.review == false)
+        // 一批大部分都被清空：不採用
+        let many = Dictionary(uniqueKeysWithValues: (1...6).map { ("\($0)", "第\($0)句有內容的話") })
+        let cleared = #"{"segments":[{"id":"1","text":"","review":false},{"id":"2","text":"","review":false},{"id":"3","text":"","review":false},{"id":"4","text":"","review":false},{"id":"5","text":"","review":false},{"id":"6","text":"第6句有內容的話。","review":false}]}"#
+        #expect(throws: CorrectionError.self) { try TranscriptCorrector.parse(cleared, originals: many) }
         #expect(throws: CorrectionError.self) { try TranscriptCorrector.parse("對不起，我無法…", originals: originals) }
     }
 
-    @Test func keepsOriginalWhenRewrittenTooMuch() {
-        // 改寫成摘要（變很短）或加了一大段：保留原文、標待核對
+    @Test func shorterIsFineButAddingIsNot() {
         let original = "老師說下禮拜三要考第三章的氧化還原，記得帶計算機"
-        let shortened = TranscriptCorrector.accept(original: original, corrected: "考氧化還原", review: false)
-        #expect(shortened.text == original)
-        #expect(shortened.review)
+        // 刪贅字變短：接受
+        let cleaned = TranscriptCorrector.accept(original: "那個那個，老師說，嗯，下禮拜三要考", corrected: "老師說下禮拜三要考。", review: false)
+        #expect(cleaned.text == "老師說下禮拜三要考。")
+        // 加了一大段沒說過的：保留原文、標待核對
+        let padded = TranscriptCorrector.accept(original: original, corrected: original + "，氧化還原是指電子轉移的反應，常見於電池與金屬腐蝕，考試很常出。", review: false)
+        #expect(padded.text == original)
+        #expect(padded.review)
         let normal = TranscriptCorrector.accept(original: original, corrected: "老師說下禮拜三要考第三章的氧化還原，記得帶計算機。", review: false)
         #expect(normal.text.hasSuffix("。"))
         #expect(!normal.review)
@@ -81,6 +91,11 @@ struct CorrectionModelTests {
         segment.correctedTranscript = "錳正三價\n碳鋅電池"
         segment.correction = CorrectionInfo(state: .done, revision: segment.transcriptRevision)
         #expect(segment.correctedLines == ["錳正三價", "碳鋅電池"])
+        // 雜訊那行清成空行：行數不變，摘要用的文字拿掉空行
+        segment.correctedTranscript = "錳正三價\n"
+        #expect(segment.correctedLines == ["錳正三價", ""])
+        #expect(segment.bestTranscript == "錳正三價")
+        #expect(segment.correction?.usesOldRules == true)
         // 原文改了（重新辨識）：舊的校正不算數
         segment.transcript = "膜正三價\n碳心電池\n下課"
         #expect(segment.correctedLines == nil)
@@ -104,6 +119,11 @@ struct CorrectionModelTests {
         #expect(lecture.bestTranscript == "舊的合併稿")
         lecture.lines[0].corrected = "碳鋅電池"
         #expect(lecture.bestTranscript == "碳鋅電池\n下課")
+        #expect(lecture.sourceText == "碳心電池\n下課")
+        // 整句雜訊被清掉：校正版拿掉，原文還在
+        lecture.lines[1].corrected = ""
+        #expect(lecture.lines[1].isCleared)
+        #expect(lecture.bestTranscript == "碳鋅電池")
         #expect(lecture.sourceText == "碳心電池\n下課")
     }
 

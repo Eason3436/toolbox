@@ -372,7 +372,7 @@ enum MarkdownExport {
             if !s.todos.isEmpty { out += "## 提醒\n\n" + s.todos.map { "- [ ] \($0)" }.joined(separator: "\n") + "\n\n" }
         }
         out += "## 逐字稿\n\n"
-        for line in lecture.lines {
+        for line in lecture.lines where !line.isCleared {
             out += "[\(line.offset.clockText)] \(line.text)\n"
             if let t = line.translation, !t.isEmpty { out += "> \(t)\n" }
             out += "\n"

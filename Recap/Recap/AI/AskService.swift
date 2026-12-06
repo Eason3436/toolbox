@@ -73,7 +73,7 @@ enum AskService {
                 var index = 0
                 while index < lines.count {
                     let group = lines[index..<min(index + 8, lines.count)]
-                    let text = group.map { line in
+                    let text = group.filter { !$0.isCleared }.map { line in
                         line.text + ((line.translation ?? "").isEmpty ? "" : "（\(line.translation!)）")
                     }.joined(separator: " ")
                     let time = lecture.start.addingTimeInterval(group.first?.offset ?? 0)

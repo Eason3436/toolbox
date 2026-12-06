@@ -48,9 +48,22 @@ struct CorrectionStatusRow: View {
                 }
             case .done:
                 if isCurrent {
-                    HStack {
+                    VStack(alignment: .leading, spacing: 6) {
                         Label(doneText(info), systemImage: "checkmark.seal").font(.footnote).foregroundStyle(.secondary)
-                        Spacer()
+                        if let count = info.reviewIDs?.count, count > 0 {
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                ReviewMark()
+                                Text("的句子有聽不清的重要詞（術語、數字、人名等），那幾個字保留原始辨識，點問號看說明。")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        if info.usesOldRules {
+                            HStack {
+                                Text("校正規則更新了：全形標點、清掉口頭禪和雜訊").font(.caption).foregroundStyle(.secondary)
+                                Spacer()
+                                Button("重新校正", action: onStart).font(.footnote)
+                            }
+                        }
                     }
                 } else {
                     HStack {
@@ -83,13 +96,32 @@ struct CorrectionStatusRow: View {
     }
 }
 
-/// 待核對的句子：旁邊一個小記號。
+/// 待核對的句子：旁邊一個小問號，點了說明是什麼意思。
 struct ReviewMark: View {
+    @State private var showing = false
+
+    static let explanation = "Claude 不確定這句裡的重要詞（像術語、數字、人名、作業或考試的資訊），所以那幾個字保留原始辨識，句子其他部分已經校正。可以聽錄音確認；切到「原文」看原始辨識。"
+
     var body: some View {
-        Image(systemName: "questionmark.circle")
-            .font(.caption)
-            .foregroundStyle(.orange)
-            .accessibilityLabel("待核對")
+        Button {
+            Haptics.tap()
+            showing = true
+        } label: {
+            Image(systemName: "questionmark.circle")
+                .font(.caption)
+                .foregroundStyle(.orange)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("待核對")
+        .accessibilityHint("說明這個標記")
+        .popover(isPresented: $showing) {
+            Text(Self.explanation)
+                .font(.footnote)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 260, alignment: .leading)
+                .padding()
+                .presentationCompactAdaptation(.popover)
+        }
     }
 }
 

@@ -754,8 +754,10 @@ struct LectureDetailView: View {
                     startCorrection(lecture)
                 }
             }
-            ForEach(Array(lecture.lines.enumerated()), id: \.element.id) { index, line in
-                if multi, let divider = partDivider(lecture, parts: parts, line: line, previous: index > 0 ? lecture.lines[index - 1] : nil) {
+            // 校正版：被當成雜訊清掉的句子不顯示（切到「原文」還看得到）
+            let visible = raw ? lecture.lines : lecture.lines.filter { !$0.isCleared }
+            ForEach(Array(visible.enumerated()), id: \.element.id) { index, line in
+                if multi, let divider = partDivider(lecture, parts: parts, line: line, previous: index > 0 ? visible[index - 1] : nil) {
                     Text(divider)
                         .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         .padding(.top, index > 0 ? 8 : 0)

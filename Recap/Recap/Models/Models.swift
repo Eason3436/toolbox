@@ -69,7 +69,12 @@ struct Segment: Codable, Identifiable, Hashable, Sendable {
     var duration: TimeInterval { end.timeIntervalSince(start) }
     var hasText: Bool { !(transcript ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     /// 最好的那份文字
-    var bestTranscript: String? { correctedTranscript ?? transcript }
+    var bestTranscript: String? {
+        guard let corrected = correctedTranscript else { return transcript }
+        // Claude 逐句校正會把雜訊那行清成空行（為了一行對一行），給摘要、追問時拿掉
+        guard correction != nil else { return corrected }
+        return corrected.components(separatedBy: "\n").filter { !$0.isEmpty }.joined(separator: "\n")
+    }
     /// 原始辨識一行一個片段（片段 ID＝行號）
     var rawLines: [String] { (transcript ?? "").components(separatedBy: "\n") }
     /// 原文的版本：原文一改，舊的校正就不算數
@@ -107,6 +112,11 @@ struct CorrectionInfo: Codable, Hashable, Sendable {
     var reviewIDs: [String]?
     /// 上一次成功的結果（重新校正失敗時還在）
     var previousDone: Bool?
+    /// 用第幾版校正規則（nil＝第 1 版：只改錯字、半形標點、標很多待核對）
+    var rules: Int? = nil
+
+    /// 是用舊規則校正的，可以重新校正
+    var usesOldRules: Bool { (rules ?? 1) < TranscriptCorrector.rulesVersion }
 
     static func queued(after old: CorrectionInfo?) -> CorrectionInfo {
         var info = old ?? CorrectionInfo(state: .queued)
@@ -142,8 +152,10 @@ struct LiveLine: Codable, Identifiable, Hashable, Sendable {
     /// 這句來自哪個音檔（AudioPart.file）；舊資料是 nil，用時間判斷
     var part: String?
 
-    /// 校正版優先
+    /// 校正版優先（校正版是空字串＝整句是雜訊，被清掉了）
     var text: String { corrected ?? source }
+    /// 校正時整句被當成雜訊清掉
+    var isCleared: Bool { corrected?.isEmpty == true }
 }
 
 struct LectureSummary: Codable, Hashable, Sendable {
@@ -244,7 +256,7 @@ struct Lecture: Codable, Identifiable, Hashable, Sendable {
 
     /// 給筆記、摘要、追問用的逐字稿：有 Claude 逐句校正就用校正版，否則用舊的合併稿或原文
     var bestTranscript: String {
-        if hasCorrection { return lines.map(\.text).joined(separator: "\n") }
+        if hasCorrection { return lines.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n") }
         return refinedTranscript ?? sourceText
     }
 

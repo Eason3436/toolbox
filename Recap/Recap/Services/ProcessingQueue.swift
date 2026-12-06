@@ -305,7 +305,7 @@ final class ProcessingQueue {
             guard !Task.isCancelled, allowSummaries else { return }
             statusText = "\(AIConfig.engineName) 製作課程筆記：\(lecture.displayTitle)"
             let transcript = lecture.hasCorrection
-                ? lecture.lines.map { "[\($0.offset.clockText)] \($0.text)" }.joined(separator: "\n")
+                ? lecture.lines.filter { !$0.text.isEmpty }.map { "[\($0.offset.clockText)] \($0.text)" }.joined(separator: "\n")
                 : (lecture.refinedTranscript ?? lecture.lines.map { "[\($0.offset.clockText)] \($0.source)" }.joined(separator: "\n"))
             var notes: String?
             var failure: String?
@@ -548,7 +548,7 @@ final class ProcessingQueue {
         statusText = "Claude 校正逐字稿（\(segment.start.hm)）"
         let outcome = await runCorrection(id: segment.id, units: units, context: settings.highSchoolMode ? Self.dailyContext : "",
                                           vocabulary: settings.recognitionVocabulary(), reference: reference,
-                                          cacheKey: "\(segment.id.uuidString)-\(revision)")
+                                          cacheKey: "\(segment.id.uuidString)-\(revision)-r\(TranscriptCorrector.rulesVersion)")
         guard let latest = store.day(key).segments.first(where: { $0.id == segment.id }) else { return }
         switch outcome {
         case .success(let pieces):
@@ -559,7 +559,8 @@ final class ProcessingQueue {
             store.updateSegment(segment.id, in: key) {
                 $0.correctedTranscript = corrected
                 $0.correction = CorrectionInfo(state: .done, revision: revision, model: ClaudeClient.model, correctedAt: .now,
-                                               jobID: UUID(), reviewIDs: review.isEmpty ? nil : review)
+                                               jobID: UUID(), reviewIDs: review.isEmpty ? nil : review,
+                                               rules: TranscriptCorrector.rulesVersion)
             }
             LearningMemory.shared.learn(corrected: corrected, original: segment.transcript ?? "", subject: nil)
         case .failure(let message):
@@ -595,7 +596,7 @@ final class ProcessingQueue {
         statusText = "Claude 校正逐字稿：\(lecture.displayTitle)"
         let outcome = await runCorrection(id: lecture.id, units: units, context: context,
                                           vocabulary: settings.recognitionVocabulary(subject: lecture.subject), reference: nil,
-                                          cacheKey: "\(lecture.id.uuidString)-\(revision)")
+                                          cacheKey: "\(lecture.id.uuidString)-\(revision)-r\(TranscriptCorrector.rulesVersion)")
         guard var latest = store.lecture(lecture.id) else { return }
         switch outcome {
         case .success(let pieces):
@@ -608,7 +609,8 @@ final class ProcessingQueue {
                 if piece.review { review.append(latest.lines[i].id.uuidString) }
             }
             latest.correction = CorrectionInfo(state: .done, revision: revision, model: ClaudeClient.model, correctedAt: .now,
-                                               jobID: UUID(), reviewIDs: review.isEmpty ? nil : review)
+                                               jobID: UUID(), reviewIDs: review.isEmpty ? nil : review,
+                                               rules: TranscriptCorrector.rulesVersion)
             store.upsertLecture(latest)
             LearningMemory.shared.learn(corrected: latest.bestTranscript, original: latest.sourceText, subject: latest.subject)
         case .failure(let message):
