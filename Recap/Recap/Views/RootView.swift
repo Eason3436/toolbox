@@ -3,7 +3,11 @@ import SwiftUI
 struct RootView: View {
     @Environment(Router.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(AppSettings.self) private var settings
+    @Environment(ProcessingQueue.self) private var queue
+    @Environment(\.scenePhase) private var scenePhase
     @State private var theme = ThemeStore.shared
+    @State private var askConsent = false
 
     var body: some View {
         @Bindable var router = router
@@ -32,5 +36,14 @@ struct RootView: View {
         .sheet(isPresented: $router.showQuickRecap) {
             QuickRecapSheet()
         }
+        // 用 Claude 又開著自動校正：第一次送逐字稿前先問
+        .correctionConsent(isPresented: $askConsent) { queue.kick(summaries: true) }
+        .onAppear(perform: checkConsent)
+        .onChange(of: scenePhase) { if scenePhase == .active { checkConsent() } }
+        .onChange(of: settings.aiCorrection) { checkConsent() }
+    }
+
+    private func checkConsent() {
+        if AIConfig.usesClaude, settings.aiCorrection, CorrectionConsent.answer == nil { askConsent = true }
     }
 }

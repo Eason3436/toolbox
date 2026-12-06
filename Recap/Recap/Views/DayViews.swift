@@ -120,57 +120,35 @@ private struct CalendarDraft: Identifiable {
     let event: EKEvent
 }
 
-/// 一則待辦：下面一顆「加到提醒事項」，文字裡有日期時再多一顆「加到行事曆」。
+/// 一則待辦：文字裡有日期時下面一顆「加到行事曆」（1.7.0 起不再加到提醒事項）。
 struct TodoActionCard: View {
     let text: String
     var source: String? = nil
-    @State private var added = false
     @State private var draft: CalendarDraft?
-    @State private var message: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: added ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(added ? Theme.accent : Color.secondary)
-                    .contentTransition(.symbolEffect(.replace))
+                Image(systemName: "checklist")
+                    .foregroundStyle(Color.secondary)
+                    .accessibilityHidden(true)
                 Text(text).fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: 18) {
-                Button(added ? "已加到提醒事項" : "加到提醒事項") { addReminder() }
-                    .disabled(added)
-                if CalendarActions.detectDate(in: text) != nil {
-                    Button("加到行事曆") {
-                        draft = CalendarDraft(event: CalendarActions.draftEvent(text, notes: source))
-                    }
+            if CalendarActions.detectDate(in: text) != nil {
+                Button("加到行事曆") {
+                    Haptics.tap()
+                    draft = CalendarDraft(event: CalendarActions.draftEvent(text, notes: source))
                 }
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Theme.accent)
-            .buttonStyle(.plain)
-            .padding(.leading, 28)
-            if let message {
-                Text(message).font(.footnote).foregroundStyle(.orange).padding(.leading, 28)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.accent)
+                .buttonStyle(.plain)
+                .padding(.leading, 28)
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.bg, in: .rect(cornerRadius: 20))
-        .sensoryFeedback(.success, trigger: added)
-        .animation(.smooth, value: added)
         .sheet(item: $draft) { EventEditor(event: $0.event) }
-    }
-
-    private func addReminder() {
-        message = nil
-        Task {
-            do {
-                try await CalendarActions.addReminder(text, notes: source)
-                added = true
-            } catch {
-                message = error.localizedDescription
-            }
-        }
     }
 }
 

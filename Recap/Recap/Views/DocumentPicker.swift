@@ -7,14 +7,15 @@ import UniformTypeIdentifiers
 /// 常常點了檔案沒反應（選不到），所以匯入一律用這個。
 struct DocumentPicker: UIViewControllerRepresentable {
     var types: [UTType]
-    var onPick: (URL) -> Void
+    var multiple = false
+    var onPick: ([URL]) -> Void
     var onCancel: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick, onCancel: onCancel) }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
-        picker.allowsMultipleSelection = false
+        picker.allowsMultipleSelection = multiple
         picker.shouldShowFileExtensions = true
         picker.delegate = context.coordinator
         return picker
@@ -23,15 +24,15 @@ struct DocumentPicker: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
 
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let onPick: (URL) -> Void
+        let onPick: ([URL]) -> Void
         let onCancel: () -> Void
-        init(onPick: @escaping (URL) -> Void, onCancel: @escaping () -> Void) {
+        init(onPick: @escaping ([URL]) -> Void, onCancel: @escaping () -> Void) {
             self.onPick = onPick
             self.onCancel = onCancel
         }
 
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            if let url = urls.first { onPick(url) } else { onCancel() }
+            if urls.isEmpty { onCancel() } else { onPick(urls) }
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
@@ -43,10 +44,17 @@ struct DocumentPicker: UIViewControllerRepresentable {
 extension View {
     /// 取代 `.fileImporter`：複製模式的檔案選擇器（見 `DocumentPicker`）
     func documentPicker(isPresented: Binding<Bool>, types: [UTType], onPick: @escaping (URL) -> Void) -> some View {
+        documentPicker(isPresented: isPresented, types: types, multiple: false) { urls in
+            if let url = urls.first { onPick(url) }
+        }
+    }
+
+    /// 可以一次選多個檔案
+    func documentPicker(isPresented: Binding<Bool>, types: [UTType], multiple: Bool, onPick: @escaping ([URL]) -> Void) -> some View {
         sheet(isPresented: isPresented) {
-            DocumentPicker(types: types) { url in
+            DocumentPicker(types: types, multiple: multiple) { urls in
                 isPresented.wrappedValue = false
-                onPick(url)
+                onPick(urls)
             } onCancel: {
                 isPresented.wrappedValue = false
             }

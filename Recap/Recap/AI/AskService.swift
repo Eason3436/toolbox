@@ -73,8 +73,8 @@ enum AskService {
                 var index = 0
                 while index < lines.count {
                     let group = lines[index..<min(index + 8, lines.count)]
-                    let text = group.map { line in
-                        line.source + ((line.translation ?? "").isEmpty ? "" : "（\(line.translation!)）")
+                    let text = group.filter { !$0.isCleared }.map { line in
+                        line.text + ((line.translation ?? "").isEmpty ? "" : "（\(line.translation!)）")
                     }.joined(separator: " ")
                     let time = lecture.start.addingTimeInterval(group.first?.offset ?? 0)
                     result.append(Passage(time: time, label: "課堂 " + label(time, multiDay: records.count > 1), text: text, lectureID: lecture.id))
