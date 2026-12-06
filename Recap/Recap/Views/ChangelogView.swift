@@ -10,6 +10,9 @@ enum Changelog {
     }
 
     static let entries: [Entry] = [
+        Entry(date: "2026-12-06", title: "兩組新配色", items: [
+            "設定 → 外觀 → 配色新增「陶土」（焦糖、蜜桃、長春花藍、開心果綠配深青）和「港灣」（午夜藍、青、鼠尾草灰、橄欖配霧白），跟 Lexi 同一組顏色",
+        ]),
         Entry(date: "2026-12-02", title: "在 LiveContainer 裡顯示即時動態", items: [
             "裝在 LiveContainer 裡時，錄音的即時動態改用 LiveContainer 的格式，一樣會出現在動態島和鎖定畫面",
             "LiveContainer 裡的即時動態沒有暫停、停止按鈕，點一下會打開 Recap",

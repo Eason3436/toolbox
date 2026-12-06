@@ -1,10 +1,10 @@
 import SwiftUI
 import UIKit
 
-/// 配色：色票取自設計師公開的配色系統（跟 EnRecall 同一批），淺色／深色各一套。
+/// 配色：色票取自設計師公開的配色系統（跟 EnRecall 同一批），淺色／深色各一套；陶土、港灣是使用者自己挑的 Coolors 色票（照原色）。
 /// 大面積底色把彩度壓低，背景才不會黃黃的。顏色只在這個檔案出現，畫面一律用 `Theme.*`。
 enum AppPalette: String, CaseIterable, Identifiable, Sendable {
-    case system, nord, rosePine, everforest, flexoki, gruvbox, solarized, iceberg, melange
+    case system, nord, rosePine, everforest, flexoki, gruvbox, solarized, iceberg, melange, terracotta, harbor
 
     var id: String { rawValue }
 
@@ -19,6 +19,8 @@ enum AppPalette: String, CaseIterable, Identifiable, Sendable {
         case .solarized: "Solarized"
         case .iceberg: "Iceberg"
         case .melange: "Melange"
+        case .terracotta: "陶土"
+        case .harbor: "港灣"
         }
     }
 
@@ -40,6 +42,8 @@ enum AppPalette: String, CaseIterable, Identifiable, Sendable {
         case .solarized: Tokens(bg: 0xF4F2EC, card: 0xFDFCF8, sub: 0x586E75, track: 0xEAE6DA, hero: 0x002B36, heroTile: 0x073642, heroInk: 0xEEE8D5, heroSub: 0x93A1A1, accent: 0x1A6BA5, onAccent: 0xFDF6E3, lecture: 0xB58900, rec: 0xDC322F)
         case .iceberg: Tokens(bg: 0xE8E9EC, card: 0xF4F5F7, sub: 0x5A5F76, track: 0xDCDFE7, hero: 0x161821, heroTile: 0x1E2132, heroInk: 0xC6C8D1, heroSub: 0x8389A3, accent: 0x2D539E, onAccent: 0xE8E9EC, lecture: 0xC57339, rec: 0xCC517A)
         case .melange: Tokens(bg: 0xF4F1EC, card: 0xFBF9F5, sub: 0x7D6658, track: 0xE9E1DB, hero: 0x292522, heroTile: 0x34302C, heroInk: 0xECE1D7, heroSub: 0xC1A78E, accent: 0x465AA4, onAccent: 0xF1F1F1, lecture: 0xA06D00, rec: 0xBF0021)
+        case .terracotta: Tokens(bg: 0xF1F3F8, card: 0xFAFBFC, sub: 0x114B5F, track: 0xE7EAF3, hero: 0x114B5F, heroTile: 0x25596E, heroInk: 0xF1F3F8, heroSub: 0xB9C0DA, accent: 0x9D6B49, onAccent: 0xFFFFFF, lecture: 0xE8985E, rec: 0xE86A4E)
+        case .harbor: Tokens(bg: 0xEEF4ED, card: 0xF8FBF8, sub: 0x45462A, track: 0xE1E8DF, hero: 0x101935, heroTile: 0x232C43, heroInk: 0xEEF4ED, heroSub: 0xCAD2C5, accent: 0x1E7688, onAccent: 0xEEF4ED, lecture: 0x726E34, rec: 0xC0392B)
         }
     }
 
@@ -54,6 +58,8 @@ enum AppPalette: String, CaseIterable, Identifiable, Sendable {
         case .solarized: Tokens(bg: 0x002B36, card: 0x073642, sub: 0x93A1A1, track: 0x0E4452, hero: 0x0E4452, heroTile: 0x165566, heroInk: 0xEEE8D5, heroSub: 0x93A1A1, accent: 0x2AA198, onAccent: 0x002B36, lecture: 0xB58900, rec: 0xDC322F)
         case .iceberg: Tokens(bg: 0x161821, card: 0x1E2132, sub: 0x8389A3, track: 0x2A3158, hero: 0x2A3158, heroTile: 0x363E70, heroInk: 0xC6C8D1, heroSub: 0x8389A3, accent: 0x84A0C6, onAccent: 0x161821, lecture: 0xE2A478, rec: 0xE27878)
         case .melange: Tokens(bg: 0x292522, card: 0x34302C, sub: 0xC1A78E, track: 0x403A36, hero: 0x403A36, heroTile: 0x4D4540, heroInk: 0xECE1D7, heroSub: 0xC1A78E, accent: 0xA3A9CE, onAccent: 0x292522, lecture: 0xE49B5D, rec: 0xD47766)
+        case .terracotta: Tokens(bg: 0x05151B, card: 0x071E26, sub: 0xB9C0DA, track: 0x092731, hero: 0x114B5F, heroTile: 0x25596E, heroInk: 0xF1F3F8, heroSub: 0xB9C0DA, accent: 0xE8985E, onAccent: 0x05151B, lecture: 0xD5E1A3, rec: 0xF56545)
+        case .harbor: Tokens(bg: 0x0B1225, card: 0x101935, sub: 0xCAD2C5, track: 0x1F2841, hero: 0x132B45, heroTile: 0x14364F, heroInk: 0xEEF4ED, heroSub: 0xCAD2C5, accent: 0x5D9FA9, onAccent: 0x101935, lecture: 0x919482, rec: 0xE5534B)
         }
     }
 

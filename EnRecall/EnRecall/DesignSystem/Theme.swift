@@ -5,7 +5,7 @@ import SwiftUI
 // 全部取自 Assets 的 Color Set（每組都有淺色／深色），畫面程式碼一律用 Color.er.*，
 // 不准出現 hex、Color.white、Color.black。色票來源：設計稿「EnRecall iOS」。
 // 配色主題（設定 → 外觀 → 配色）：色票取自設計師公開的配色系統（Nord、Rosé Pine、Everforest、
-// Flexoki、Radix Colors、Gruvbox Material、Solarized、Iceberg、Melange），對應到下面的角色，放在 Assets 的 Themes/<名稱>/，用 scripts/palettes.py 產生。
+// Flexoki、Radix Colors、Gruvbox Material、Solarized、Iceberg、Melange；陶土、港灣是使用者自己挑的 Coolors 色票），對應到下面的角色，放在 Assets 的 Themes/<名稱>/，用 scripts/palettes.py 產生。
 // 評分、危險色、螢光筆、陰影每個主題都一樣。
 
 extension Color {
@@ -34,6 +34,10 @@ enum AppPalette: String, CaseIterable, Identifiable {
     case iceberg
     /// Melange：焦糖、暖灰
     case melange
+    /// 陶土：焦糖、蜜桃、長春花藍、深青（使用者的色票）
+    case terracotta
+    /// 港灣：午夜藍、青、鼠尾草灰、橄欖（使用者的色票）
+    case harbor
 
     var id: String { rawValue }
 
@@ -49,6 +53,8 @@ enum AppPalette: String, CaseIterable, Identifiable {
         case .solarized: "日曬"
         case .iceberg: "冰山"
         case .melange: "焦糖"
+        case .terracotta: "陶土"
+        case .harbor: "港灣"
         }
     }
 
@@ -65,6 +71,8 @@ enum AppPalette: String, CaseIterable, Identifiable {
         case .solarized: "Solarized"
         case .iceberg: "Iceberg"
         case .melange: "Melange"
+        case .terracotta: "Terracotta"
+        case .harbor: "Harbor"
         }
     }
 
