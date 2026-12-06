@@ -589,10 +589,13 @@ struct LectureDetailView: View {
     @Environment(ProcessingQueue.self) private var queue
     @State private var renaming = false
     @State private var newName = ""
-    @State private var showSource = true
+    /// nil：照預設（有校正版就看校正版，沒有就顯示原文）
+    @State private var showSource: Bool?
     @State private var showingNotes = false
     @State private var importingFile = false
     @State private var notice: String?
+    @State private var player = LecturePlayerModel()
+    @State private var askConsent = false
 
     var body: some View {
         if let lecture = store.lecture(id) {
@@ -604,16 +607,22 @@ struct LectureDetailView: View {
                     } else {
                         richNotesCard(lecture)
                     }
+                    if !lecture.failedParts.isEmpty { failedPartsCard(lecture) }
                     summaryCard(lecture)
                     if !lecture.audioParts.isEmpty {
                         Card {
-                            Text("錄音").font(.headline)
-                            ForEach(Array(lecture.audioParts.enumerated()), id: \.offset) { index, part in
-                                AudioPlayerView(url: store.audioURL(part.file), title: lecture.audioParts.count > 1 ? "第 \(index + 1) 段・\(part.start.hm)" : nil)
+                            HStack {
+                                Text("錄音").font(.headline)
+                                Spacer()
+                                if lecture.audioParts.count > 1 {
+                                    Text("\(lecture.audioParts.count) 個檔案・\(player.total.clockText)").font(.caption).foregroundStyle(.secondary)
+                                }
                             }
+                            LecturePlayerView(model: player)
+                            if lecture.audioParts.count > 1 { partList(lecture) }
                         }
                     }
-                    if let refined = lecture.refinedTranscript, !refined.isEmpty {
+                    if !lecture.hasCorrection, let refined = lecture.refinedTranscript, !refined.isEmpty {
                         Card {
                             DisclosureGroup {
                                 Text(refined).font(.subheadline).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
@@ -622,27 +631,17 @@ struct LectureDetailView: View {
                             }
                         }
                     }
-                    Card {
-                        HStack {
-                            Text("逐字稿（\(lecture.lines.count) 句）").font(.headline)
-                            Spacer()
-                            Toggle("原文", isOn: $showSource).fixedSize().font(.footnote)
-                        }
-                        ForEach(lecture.lines) { line in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(line.offset.clockText).font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
-                                if showSource { Text(line.source).font(.subheadline).foregroundStyle(.secondary) }
-                                if let t = line.translation, !t.isEmpty { Text(t) }
-                            }
-                            .textSelection(.enabled)
-                        }
-                    }
+                    transcriptCard(lecture)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
             }
             .navigationTitle(lecture.displayTitle)
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear { player.load(playerItems(lecture)) }
+            .onChange(of: lecture.audioParts) { player.load(playerItems(lecture)) }
+            .onDisappear { player.stop() }
+            .correctionConsent(isPresented: $askConsent) { queue.requestCorrection(lecture: lecture.id) }
             // 螢幕感知：Siri 知道「這堂課」是哪一堂
             .userActivity(SiriScreen.lectureActivity) { activity in
                 activity.title = lecture.displayTitle
@@ -664,6 +663,12 @@ struct LectureDetailView: View {
                         Label("科目：\(lecture.subject?.title ?? "未判斷")", systemImage: "books.vertical")
                     }
                     .pickerStyle(.menu)
+                    if AIConfig.usesClaude, !lecture.lines.isEmpty {
+                        Button(lecture.correction == nil ? "AI 校正逐字稿" : "重新校正逐字稿", systemImage: "text.badge.checkmark") {
+                            startCorrection(lecture)
+                        }
+                        .disabled(queue.activeCorrection == lecture.id || lecture.correction?.state == .queued)
+                    }
                     Button("重新整理重點", systemImage: "sparkles") { queue.resummarizeLecture(lecture.id) }
                     if AIConfig.usesCloud {
                         Button("重新製作詳細筆記", systemImage: "doc.richtext") { queue.regenerateRichNotes(lecture.id) }
@@ -698,8 +703,141 @@ struct LectureDetailView: View {
 
     static let importTypes: [UTType] = [.html, .plainText, .text, .utf8PlainText] + [UTType(filenameExtension: "md")].compactMap { $0 }
 
+    private func playerItems(_ lecture: Lecture) -> [LecturePlayerModel.Item] {
+        lecture.orderedParts.enumerated().map { index, part in
+            LecturePlayerModel.Item(url: store.audioURL(part.file), base: lecture.base(of: part), duration: part.duration,
+                                    title: part.name ?? "第 \(index + 1) 段・\(part.start.hm)")
+        }
+    }
+
+    private func startCorrection(_ lecture: Lecture) {
+        CorrectionRequest.start(asking: $askConsent) { queue.requestCorrection(lecture: lecture.id) }
+    }
+
+    /// 轉文字失敗的音檔：各自重試，不會重複加句子
+    private func failedPartsCard(_ lecture: Lecture) -> some View {
+        Card {
+            Label("有 \(lecture.failedParts.count) 個音檔沒轉成文字", systemImage: "exclamationmark.triangle")
+                .font(.headline).foregroundStyle(.orange)
+            ForEach(lecture.failedParts, id: \.file) { part in
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(part.name ?? part.start.hm).font(.subheadline).lineLimit(1)
+                        Text(part.error ?? "").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("重試") {
+                        Haptics.tap()
+                        queue.retryPart(lecture: lecture.id, file: part.file)
+                    }
+                    .buttonStyle(.glass)
+                }
+            }
+            Text("這些檔案轉好之前，重點和筆記不算完整。").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func transcriptCard(_ lecture: Lecture) -> some View {
+        let raw = showSource ?? !lecture.hasCorrection
+        let parts = lecture.orderedParts
+        let multi = parts.count > 1
+        let review = Set(lecture.lines.filter { $0.review == true }.map(\.id))
+        return Card {
+            HStack {
+                Text("逐字稿（\(lecture.lines.count) 句）").font(.headline)
+                Spacer()
+                Toggle("原文", isOn: Binding(get: { raw }, set: { showSource = $0 })).fixedSize().font(.footnote)
+            }
+            if lecture.end != nil {
+                CorrectionStatusRow(id: lecture.id, info: lecture.correction, isCurrent: lecture.correctionIsCurrent,
+                                    hasText: !lecture.lines.isEmpty, hasCorrected: lecture.hasCorrection) {
+                    startCorrection(lecture)
+                }
+            }
+            ForEach(Array(lecture.lines.enumerated()), id: \.element.id) { index, line in
+                if multi, let divider = partDivider(lecture, parts: parts, line: line, previous: index > 0 ? lecture.lines[index - 1] : nil) {
+                    Text(divider)
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .padding(.top, index > 0 ? 8 : 0)
+                }
+                transcriptLine(line, lecture: lecture, raw: raw, flagged: !raw && review.contains(line.id))
+            }
+        }
+    }
+
+    /// 多個音檔：每個檔案的長度、轉文字狀態，點了從那個檔案開頭播
+    private func partList(_ lecture: Lecture) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(lecture.orderedParts.enumerated()), id: \.element.file) { index, part in
+                Button {
+                    player.play(at: lecture.base(of: part))
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("\(index + 1)").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 18)
+                        Text(part.name ?? part.start.hm).font(.subheadline).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 8)
+                        Text(part.duration.clockText).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        partStatus(lecture, part)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("從這個檔案開頭播放")
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    @ViewBuilder
+    private func partStatus(_ lecture: Lecture, _ part: AudioPart) -> some View {
+        if part.error != nil {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityLabel("轉文字失敗")
+        } else if lecture.recordOnly == true, part.transcribed != true, lecture.transcribedAfterClass != true {
+            Image(systemName: "clock").foregroundStyle(.secondary).accessibilityLabel("等待轉文字")
+        } else {
+            Image(systemName: "checkmark.circle").foregroundStyle(.secondary).accessibilityLabel("已轉文字")
+        }
+    }
+
+    /// 換到下一個音檔時的分隔標題
+    private func partDivider(_ lecture: Lecture, parts: [AudioPart], line: LiveLine, previous: LiveLine?) -> String? {
+        guard let current = lecture.locate(line.offset)?.index else { return nil }
+        if let previous, lecture.locate(previous.offset)?.index == current { return nil }
+        let part = parts[current]
+        return "第 \(current + 1)／\(parts.count) 個檔案" + (part.name.map { "・\($0)" } ?? "")
+    }
+
+    private func transcriptLine(_ line: LiveLine, lecture: Lecture, raw: Bool, flagged: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Button {
+                player.play(at: line.offset)
+            } label: {
+                Text(line.offset.clockText).font(.caption2.monospacedDigit())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.tertiary)
+            .disabled(lecture.audioParts.isEmpty)
+            .accessibilityLabel("從 \(line.offset.clockText) 播放")
+            if lecture.hasCorrection {
+                // 有校正版：開關切換原始辨識／校正版，翻譯照常顯示
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if flagged { ReviewMark() }
+                    Text(raw ? line.source : line.text)
+                        .font(.subheadline)
+                        .foregroundStyle(raw ? .secondary : .primary)
+                }
+                if let t = line.translation, !t.isEmpty { Text(t) }
+            } else {
+                let translated = !(line.translation ?? "").isEmpty
+                if raw || !translated { Text(line.source).font(.subheadline).foregroundStyle(translated ? .secondary : .primary) }
+                if let t = line.translation, !t.isEmpty { Text(t) }
+            }
+        }
+        .textSelection(.enabled)
+    }
+
     private func exportText(_ lecture: Lecture) -> String {
-        let transcript = lecture.refinedTranscript ?? lecture.sourceText
+        let transcript = lecture.bestTranscript
         return RichNotes.exportText(lecture: lecture, transcript: transcript, memory: LearningMemory.previousLectureContext(for: lecture, in: store))
     }
 
@@ -817,6 +955,19 @@ struct LectureDetailView: View {
             }
             .font(.subheadline).foregroundStyle(.secondary)
             if let s = lecture.summary, !s.title.isEmpty {
+                if s.incomplete == true {
+                    Label("有音檔沒轉成文字，這份重點不完整", systemImage: "exclamationmark.triangle")
+                        .font(.footnote).foregroundStyle(.orange)
+                }
+                if lecture.correctionIsCurrent, let corrected = lecture.correction?.correctedAt, s.generatedAt < corrected {
+                    // 舊的筆記不自動覆蓋：讓使用者自己決定要不要重做
+                    HStack {
+                        Label("這份重點是用校正前的逐字稿整理的", systemImage: "info.circle")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("重新整理") { queue.resummarizeLecture(lecture.id) }.font(.footnote)
+                    }
+                }
                 Text(s.title).font(.title2.bold())
                 Text(s.overview)
                 if !s.keyPoints.isEmpty {

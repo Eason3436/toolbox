@@ -222,12 +222,14 @@ struct DayDetailView: View {
 struct SegmentDetailView: View {
     let route: SegmentRoute
     @State private var showRaw = false
+    @State private var askConsent = false
     @Environment(RecapStore.self) private var store
     @Environment(ProcessingQueue.self) private var queue
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         content
+            .correctionConsent(isPresented: $askConsent) { queue.requestCorrection(segment: route.id, dayKey: route.dayKey) }
             .userActivity(SiriScreen.segmentActivity) { activity in
                 activity.title = store.day(route.dayKey).segments.first(where: { $0.id == route.id })?.title ?? "錄音片段"
                 activity.appEntityIdentifier = EntityIdentifier(for: RecordingSegmentEntity.self, identifier: RecordingSegmentEntity.makeID(dayKey: route.dayKey, segmentID: route.id))
@@ -254,23 +256,7 @@ struct SegmentDetailView: View {
                     if let file = segment.audioFile {
                         Card { AudioPlayerView(url: store.audioURL(file)) }
                     }
-                    Card {
-                        HStack {
-                            Text("逐字稿").font(.headline)
-                            Spacer()
-                            if segment.correctedTranscript != nil {
-                                Toggle("原始辨識", isOn: $showRaw).fixedSize().font(.footnote)
-                            }
-                        }
-                        if let transcript = showRaw ? segment.transcript : segment.bestTranscript, !transcript.isEmpty {
-                            Text(transcript).textSelection(.enabled)
-                            if segment.correctedTranscript != nil, !showRaw {
-                                Label("已用 AI 校正錯字", systemImage: "wand.and.sparkles").font(.caption).foregroundStyle(.secondary)
-                            }
-                        } else {
-                            Text(segment.status.label).foregroundStyle(.secondary)
-                        }
-                    }
+                    transcriptCard(segment)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
@@ -285,9 +271,19 @@ struct SegmentDetailView: View {
                             queue.kick(summaries: true)
                         }
                     }
+                    if segment.hasText, AIConfig.usesClaude {
+                        Button(segment.correction == nil ? "AI 校正逐字稿" : "重新校正逐字稿", systemImage: "text.badge.checkmark") {
+                            startCorrection(segment)
+                        }
+                        .disabled(queue.activeCorrection == segment.id || segment.correction?.state == .queued)
+                    }
                     if segment.hasText {
                         Button("重新摘要", systemImage: "sparkles") {
-                            store.updateSegment(segment.id, in: route.dayKey) { $0.status = .transcribed; $0.correctedTranscript = nil }
+                            store.updateSegment(segment.id, in: route.dayKey) {
+                                $0.status = .transcribed
+                                // Claude 逐句校正的結果留著（摘要會用它）；舊的整段改寫才重做
+                                if $0.correction == nil { $0.correctedTranscript = nil }
+                            }
                             queue.kick(summaries: true)
                         }
                     }
@@ -301,6 +297,52 @@ struct SegmentDetailView: View {
             }
         } else {
             ContentUnavailableView("找不到這段", systemImage: "questionmark")
+        }
+    }
+
+    private func startCorrection(_ segment: Segment) {
+        CorrectionRequest.start(asking: $askConsent) { queue.requestCorrection(segment: segment.id, dayKey: route.dayKey) }
+    }
+
+    private func transcriptCard(_ segment: Segment) -> some View {
+        let lines = segment.correctedLines
+        let review = Set(segment.correction?.reviewIDs ?? [])
+        return Card {
+            HStack {
+                Text("逐字稿").font(.headline)
+                Spacer()
+                if segment.correctedTranscript != nil {
+                    Toggle("原文", isOn: $showRaw).fixedSize().font(.footnote)
+                }
+            }
+            if segment.hasText {
+                CorrectionStatusRow(id: segment.id, info: segment.correction,
+                                    isCurrent: segment.correction?.revision == segment.transcriptRevision,
+                                    hasText: segment.hasText, hasCorrected: lines != nil) {
+                    startCorrection(segment)
+                }
+            }
+            if let lines, !showRaw {
+                // Claude 逐句校正：一行對一行，不確定的句子標記待核對
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                        if !line.isEmpty {
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                if review.contains(String(index)) { ReviewMark() }
+                                Text(line)
+                            }
+                        }
+                    }
+                }
+                .textSelection(.enabled)
+            } else if let transcript = showRaw ? segment.transcript : segment.bestTranscript, !transcript.isEmpty {
+                Text(transcript).textSelection(.enabled)
+                if segment.correctedTranscript != nil, segment.correction == nil, !showRaw {
+                    Label("已用 AI 校正錯字", systemImage: "wand.and.sparkles").font(.caption).foregroundStyle(.secondary)
+                }
+            } else {
+                Text(segment.status.label).foregroundStyle(.secondary)
+            }
         }
     }
 }
@@ -331,7 +373,7 @@ enum MarkdownExport {
         }
         out += "## 逐字稿\n\n"
         for line in lecture.lines {
-            out += "[\(line.offset.clockText)] \(line.source)\n"
+            out += "[\(line.offset.clockText)] \(line.text)\n"
             if let t = line.translation, !t.isEmpty { out += "> \(t)\n" }
             out += "\n"
         }

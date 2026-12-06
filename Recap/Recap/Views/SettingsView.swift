@@ -229,10 +229,15 @@ struct RecognitionSettingsView: View {
                 Toggle("中英夾雜辨識", isOn: $settings.mixedLanguage)
                 Toggle("高中上課用語與專有名詞", isOn: $settings.highSchoolMode)
                 if !AIConfig.usesMuse {
-                    Toggle("AI 校正逐字稿錯字", isOn: $settings.aiCorrection)
+                    Toggle("AI 校正逐字稿錯字", isOn: Binding(get: { settings.aiCorrection }, set: { value in
+                        settings.aiCorrection = value
+                        // 打開時重新問一次同意（之前按過「不要」的也算）
+                        if value, AIConfig.usesClaude, CorrectionConsent.answer != true { CorrectionConsent.answer = nil }
+                    }))
                 }
             } footer: {
-                Text("打勾代表語音模型已在手機上，之後完全離線。中英夾雜：中文和英文模型各聽一次再合併，英文術語不會變成中文諧音。")
+                Text("打勾代表語音模型已在手機上，之後完全離線。中英夾雜：中文和英文模型各聽一次再合併，英文術語不會變成中文諧音。"
+                     + (AIConfig.usesClaude ? "\nAI 校正用 Claude 逐句改錯字、標點和術語，原始辨識一直保留，逐字稿上方的「原文」開關可以切回去看。" : ""))
             }
             Section {
                 NavigationLink {

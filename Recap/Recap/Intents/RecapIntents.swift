@@ -202,29 +202,6 @@ struct OpenLectureIntent: OpenIntent {
     }
 }
 
-/// 「把待辦加到提醒事項」：先確認再加。
-struct AddTodoToRemindersIntent: AppIntent {
-    static let title: LocalizedStringResource = "待辦加到提醒事項"
-    static let description = IntentDescription("把 Recap 或課堂筆記裡的一個待辦加到「提醒事項」，提到日期會自動設成期限。")
-
-    @Parameter(title: "待辦")
-    var todo: TodoEntity
-
-    @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        try await requestConfirmation(result: .result(dialog: "要把「\(todo.text)」加到提醒事項嗎？"))
-        do {
-            try await CalendarActions.addReminder(todo.text, notes: "來自 Recap：\(todo.source)")
-        } catch {
-            throw RecapIntentError.from(error)
-        }
-        if let due = todo.dueDate {
-            return .result(dialog: "已加到提醒事項，期限 \(due.formatted(.dateTime.month().day()))。")
-        }
-        return .result(dialog: "已加到提醒事項。")
-    }
-}
-
 struct RecapShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(

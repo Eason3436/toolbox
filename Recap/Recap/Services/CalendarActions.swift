@@ -2,7 +2,7 @@ import EventKit
 import EventKitUI
 import SwiftUI
 
-/// 把待辦加到「提醒事項」、把行程加到「行事曆」。
+/// 把行程加到「行事曆」（用系統的新增畫面，不需要讀取權限）。
 @MainActor
 enum CalendarActions {
     static let store = EKEventStore()
@@ -16,24 +16,6 @@ enum CalendarActions {
         // 沒寫時間時 NSDataDetector 通常給中午 12:00
         let hasTime = !(comps.hour == 12 && comps.minute == 0)
         return (date, hasTime)
-    }
-
-    /// 直接新增一筆提醒事項。
-    static func addReminder(_ text: String, notes: String? = nil) async throws {
-        guard try await store.requestFullAccessToReminders() else { throw CalendarError.denied("提醒事項") }
-        let reminder = EKReminder(eventStore: store)
-        reminder.title = text
-        reminder.notes = notes
-        reminder.calendar = store.defaultCalendarForNewReminders()
-        if let found = detectDate(in: text) {
-            var comps = Calendar.current.dateComponents([.year, .month, .day], from: found.date)
-            if found.hasTime {
-                comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: found.date)
-                reminder.addAlarm(EKAlarm(absoluteDate: found.date))
-            }
-            reminder.dueDateComponents = comps
-        }
-        try store.save(reminder, commit: true)
     }
 
     /// 準備一個行事曆事件（交給系統的編輯畫面讓使用者確認）。
@@ -56,15 +38,6 @@ enum CalendarActions {
             event.endDate = start.addingTimeInterval(3600)
         }
         return event
-    }
-}
-
-enum CalendarError: LocalizedError {
-    case denied(String)
-    var errorDescription: String? {
-        switch self {
-        case .denied(let app): "沒有「\(app)」權限。請到「設定 → Recap」打開。"
-        }
     }
 }
 
@@ -99,66 +72,36 @@ private struct EventDraft: Identifiable {
     let event: EKEvent
 }
 
-/// 待辦清單：每項可以加到提醒事項或行事曆。
+/// 待辦清單：每項可以加到行事曆（1.7.0 起不再加到提醒事項）。
 struct TodoList: View {
     let items: [String]
     /// 放進備註的來源說明，例如「Recap 11/4 課堂：經濟學」
     var source: String? = nil
     @State private var draft: EventDraft?
-    @State private var message: String?
-    @State private var added: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: added.contains(item) ? "checkmark.circle.fill" : "checkmark.circle")
-                        .foregroundStyle(.green)
+                    Image(systemName: "circle.fill")
+                        .font(.system(size: 6))
+                        .foregroundStyle(.tint)
                         .frame(width: 14)
                     Text(item).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
-                    Menu {
-                        Button("加到提醒事項", systemImage: "checklist") { addReminder(item) }
-                        Button("加到行事曆", systemImage: "calendar.badge.plus") {
-                            Haptics.tap()
-                            draft = EventDraft(event: CalendarActions.draftEvent(item, notes: source))
-                        }
+                    Button {
+                        Haptics.tap()
+                        draft = EventDraft(event: CalendarActions.draftEvent(item, notes: source))
                     } label: {
-                        Image(systemName: "plus.circle").font(.body).foregroundStyle(.tint)
+                        Image(systemName: "calendar.badge.plus").font(.body).foregroundStyle(.tint)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("加到行事曆")
                 }
-            }
-            if items.count > 1 {
-                Button("全部加到提醒事項", systemImage: "checklist") {
-                    Task {
-                        for item in items where !added.contains(item) { await add(item) }
-                    }
-                }
-                .font(.footnote)
-                .buttonStyle(.glass)
-            }
-            if let message {
-                Text(message).font(.caption).foregroundStyle(.secondary)
             }
         }
         .sheet(item: $draft) { draft in
             EventEditor(event: draft.event).ignoresSafeArea()
-        }
-    }
-
-    private func addReminder(_ item: String) {
-        Task { await add(item) }
-    }
-
-    private func add(_ item: String) async {
-        do {
-            try await CalendarActions.addReminder(item, notes: source)
-            added.insert(item)
-            message = "已加到提醒事項"
-            Haptics.success()
-        } catch {
-            message = error.localizedDescription
-            Haptics.error()
         }
     }
 }

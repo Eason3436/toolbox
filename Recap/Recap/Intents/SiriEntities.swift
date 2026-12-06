@@ -8,7 +8,6 @@ enum RecapIntentError: Error, CustomLocalizedStringResourceConvertible {
     case notRecording
     case notPaused
     case lectureNotFound
-    case remindersDenied
     case failed(String)
 
     var localizedStringResource: LocalizedStringResource {
@@ -17,7 +16,6 @@ enum RecapIntentError: Error, CustomLocalizedStringResourceConvertible {
         case .notRecording: "Recap 目前沒有在錄音。"
         case .notPaused: "Recap 沒有暫停，正在錄音中。"
         case .lectureNotFound: "找不到這堂課，可能已經刪除了。"
-        case .remindersDenied: "Recap 沒有提醒事項權限，請到「設定 → Recap」打開。"
         case .failed(let message): "\(message)"
         }
     }
@@ -25,7 +23,6 @@ enum RecapIntentError: Error, CustomLocalizedStringResourceConvertible {
     /// 把 App 內部錯誤轉成 Siri 唸得出來的句子
     static func from(_ error: Error) -> Error {
         if let error = error as? RecapError, case .microphoneDenied = error { return RecapIntentError.microphoneDenied }
-        if error is CalendarError { return RecapIntentError.remindersDenied }
         if error is RecapIntentError { return error }
         return RecapIntentError.failed(error.localizedDescription)
     }
