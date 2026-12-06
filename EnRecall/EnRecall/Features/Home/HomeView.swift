@@ -1,20 +1,39 @@
 import SwiftUI
 import SwiftData
 
+/// 首頁「今天」：只放今天要做的事。
+/// - 最上面一張深色主卡＝「下一步」：考試最近、今天有字要背的考前清單（今天＋逾期）；沒有的話是今日複習。
+///   卡上直接選背 3 個、5 個或全部
+/// - 上次沒背完的那一輪（接著背）
+/// - 兩條學習路徑：考前清單、自主單字書（細節進下一層）
+/// - 練習：測驗、單字 PDF、單字商店
 struct HomeView: View {
     @Query(sort: \Deck.sortIndex) private var decks: [Deck]
     /// 只讀今天的複習紀錄（今天的數字用）；連續天數用共用的每日張數
     @Query private var logs: [ReviewLog]
     @AppStorage(SettingsKey.dailyNewLimit) private var dailyNewLimit = AppDefaults.dailyNewLimit
     @Environment(StoreModel.self) private var store
-    @State private var session: ReviewSession?
     @Environment(StudySummaryCache.self) private var studyCache
+    @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var scenePhase
+
+    @State private var session: ReviewSession?
     @State private var isQuizzing = false
     @State private var isPickingHandout = false
-    @State private var isMakingHandout = false
-    @State private var handoutURL: URL?
-    @Environment(\.modelContext) private var context
-    @Environment(ToastCenter.self) private var toasts
+    /// 上次沒背完、最近的那一輪
+    @State private var resumable: Resumable?
+    /// 跨過午夜回來時重算今天／逾期
+    @State private var now = Date()
+
+    struct Resumable: Equatable {
+        var snapshot: ReviewSessionSnapshot
+        var deckName: String
+    }
+
+    init() {
+        let start = Calendar.current.startOfDay(for: Date())
+        _logs = Query(filter: #Predicate<ReviewLog> { $0.reviewedAt >= start })
+    }
 
     private var summary: StudySummary {
         studyCache.summary(decks: decks, logs: logs, globalNewLimit: dailyNewLimit)
@@ -23,100 +42,97 @@ struct HomeView: View {
     private var examDecks: [Deck] { decks.filter(\.isExam) }
     private var wordbookDecks: [Deck] { decks.filter { !$0.isExam } }
 
-    /// 句型卡要有句型牌組才出現在練習模式
-    private var practiceCategories: [DeckCategory] {
-        DeckCategory.allCases.filter { $0 != .pattern || decks.contains { $0.category == .pattern } }
-    }
-
-    /// 最近加入的自訂牌組（跟其他牌組一樣顯示，不特別標來源）
-    private var latestCustomDeck: Deck? {
-        decks.filter { $0.kind == .custom }.max { ($0.lastImportedAt ?? $0.createdAt) < ($1.lastImportedAt ?? $1.createdAt) }
-    }
-
-    init() {
-        let start = Calendar.current.startOfDay(for: Date())
-        _logs = Query(filter: #Predicate<ReviewLog> { $0.reviewedAt >= start })
-    }
-
     var body: some View {
         let summary = summary
         let streak = studyCache.logDigest(context: context).streak()
+        let exams = UpcomingExams(decks: examDecks, now: now)
+        let wordbook = studyCache.summary(decks: wordbookDecks, logs: logs, globalNewLimit: dailyNewLimit).all
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.stack) {
+            VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Text(Date.now, format: .dateTime.month().day().weekday(.wide))
+                    Text(now, format: .dateTime.month().day().weekday(.wide))
                         .font(.subheadline)
                         .foregroundStyle(Color.er.textSecondary)
                     Spacer()
                     if streak > 0 {
-                        Chip(text: "連續 \(streak) 天", systemImage: "flame")
+                        Chip(text: "連續 \(streak.formatted()) 天", systemImage: "flame")
                     }
                 }
 
-                TodayHeroCard(summary: summary) {
-                    session = ReviewSession(category: nil)
-                }
+                NextStepCard(step: NextStep(exams: exams, summary: summary), now: now) { session = $0 }
 
-                // 兩條學習路徑：有考試日期的考前清單、沒有期限的自主單字書，分開不混
-                SectionHeader(title: "學習路徑")
-                VStack(spacing: 0) {
-                    NavigationLink(value: Route.examLists) {
-                        ExamPathRow(decks: examDecks)
-                    }
-                    .buttonStyle(.plain)
-                    Divider().overlay(Color.er.outline).padding(.leading, 64)
-                    NavigationLink(value: Route.wordbook) {
-                        WordbookPathRow(bookCount: wordbookDecks.count,
-                                        counts: studyCache.summary(decks: wordbookDecks, logs: logs, globalNewLimit: dailyNewLimit).all)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .erCard(padding: 0, elevated: true)
-
-                SectionHeader(title: "練習模式")
-                VStack(spacing: 0) {
-                    ForEach(practiceCategories) { category in
-                        PracticeRow(category: category, counts: summary.counts(for: category)) {
-                            session = ReviewSession(category: category)
+                if let resumable {
+                    ResumeBanner(resumable: resumable) {
+                        session = .resuming(resumable.snapshot)
+                    } discard: {
+                        withAnimation(.spring(duration: 0.3)) {
+                            ReviewSessionStore.shared.clear(deckID: resumable.snapshot.deckID)
+                            reloadResumable()
                         }
-                        Divider().overlay(Color.er.outline).padding(.leading, 64)
                     }
-                    QuizRow {
-                        isQuizzing = true
-                    }
-                    Divider().overlay(Color.er.outline).padding(.leading, 64)
-                    HandoutRow(isMaking: isMakingHandout, open: { isPickingHandout = true }, make: makeHandout)
-                }
-                .erCard(padding: 0, elevated: true)
-
-                if let deck = latestCustomDeck {
-                    SectionHeader(title: "最近加入")
-                    NavigationLink(value: Route.deck(deck)) {
-                        RecentDeckRow(deck: deck)
-                    }
-                    .buttonStyle(.plain)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
                 }
 
-                SectionHeader(title: "單字")
-                NavigationLink(value: Route.store) {
-                    StoreRow(updates: store.updatesAvailable(decks: decks).count)
+                VStack(alignment: .leading, spacing: 8) {
+                    HomeSectionTitle("學習路徑")
+                    VStack(spacing: 0) {
+                        NavigationLink(value: Route.examLists) {
+                            ExamPathRow(exams: exams, hasLists: !examDecks.isEmpty)
+                        }
+                        .buttonStyle(.plain)
+                        Divider().overlay(Color.er.outline).padding(.leading, 66)
+                        NavigationLink(value: Route.wordbook) {
+                            WordbookPathRow(bookCount: wordbookDecks.count, counts: wordbook)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .erCard(padding: 0, elevated: true)
                 }
-                .buttonStyle(.plain)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HomeSectionTitle("練習")
+                    HStack(spacing: 10) {
+                        Button {
+                            isQuizzing = true
+                        } label: {
+                            PracticeTile(title: "測驗", systemImage: "checklist")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("中翻英、英文填空、片語填空")
+
+                        Button {
+                            isPickingHandout = true
+                        } label: {
+                            PracticeTile(title: "單字 PDF", systemImage: "doc.richtext")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("選範圍、字數和版面")
+
+                        NavigationLink(value: Route.store) {
+                            PracticeTile(title: "單字商店", systemImage: "bag",
+                                         badge: store.updatesAvailable(decks: decks).isEmpty ? nil : "新版")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
             .padding(.horizontal, Theme.Spacing.page)
             .padding(.bottom, 24)
+            .animation(.spring(duration: 0.35), value: resumable)
         }
         .erPageBackground()
         .navigationTitle("今天")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(value: Route.store) {
-                    Image(systemName: "bag")
-                }
-                .accessibilityLabel("單字商店")
-            }
+        .onAppear {
+            now = Date()
+            reloadResumable()
         }
-        .fullScreenCover(item: $session) { session in
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { now = Date() }
+        }
+        .fullScreenCover(item: $session, onDismiss: {
+            now = Date()
+            reloadResumable()
+        }) { session in
             ReviewView(session: session)
         }
         .fullScreenCover(isPresented: $isQuizzing) {
@@ -125,149 +141,325 @@ struct HomeView: View {
         .sheet(isPresented: $isPickingHandout) {
             HandoutView()
         }
-        .quickLookPreview($handoutURL)
     }
 
-    /// 一鍵：照上次的設定做 PDF，做好直接預覽（可以分享、列印）
-    private func makeHandout() {
-        guard !isMakingHandout else { return }
-        isMakingHandout = true
-        Task {
-            do {
-                handoutURL = try await HandoutMaker.make(.saved, context: context)
-            } catch {
-                toasts.show(error.localizedDescription, systemImage: "doc")
-            }
-            isMakingHandout = false
+    /// 所有清單裡最近一次沒背完的那一輪
+    private func reloadResumable() {
+        let latest = decks.compactMap { deck -> Resumable? in
+            ReviewSessionStore.shared.load(deckID: deck.id).map { Resumable(snapshot: $0, deckName: deck.name) }
+        }
+        .max { $0.snapshot.updatedAt < $1.snapshot.updatedAt }
+        resumable = latest
+    }
+}
+
+// MARK: - 資料
+
+/// 還沒考完的考前清單，和它們今天要背的量
+struct UpcomingExams {
+    struct Item {
+        let deck: Deck
+        let counts: ExamStudyPlanner.Counts
+        var due: Int { counts.today + counts.overdue }
+    }
+
+    let items: [Item]
+
+    @MainActor
+    init(decks: [Deck], now: Date) {
+        let today = Calendar.current.startOfDay(for: now)
+        items = decks
+            .filter { ($0.examDate ?? .distantPast) >= today }
+            .sorted { ($0.examDate ?? .distantFuture) < ($1.examDate ?? .distantFuture) }
+            .map { Item(deck: $0, counts: ExamStudyPlanner.counts(of: $0, now: now)) }
+    }
+
+    var due: Int { items.map(\.due).reduce(0, +) }
+    /// 考試最近、今天有字要背的那一份
+    var next: Item? { items.first { $0.due > 0 } }
+}
+
+/// 主卡要做的事
+enum NextStep {
+    case exam(UpcomingExams.Item)
+    case review(StudyCounts)
+    case done
+
+    @MainActor
+    init(exams: UpcomingExams, summary: StudySummary) {
+        if let next = exams.next {
+            self = .exam(next)
+        } else if summary.all.total > 0 {
+            self = .review(summary.all)
+        } else {
+            self = .done
         }
     }
 }
 
-// MARK: - 今日複習主卡
+// MARK: - 下一步主卡
 
-private struct TodayHeroCard: View {
-    let summary: StudySummary
-    let start: () -> Void
+private struct NextStepCard: View {
+    let step: NextStep
+    let now: Date
+    let start: (ReviewSession) -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                Text("今日複習")
-                    .font(.erLabel)
-                    .tracking(1.1)
+                Text(label)
+                    .font(.caption.weight(.semibold))
+                    .tracking(1.2)
                     .foregroundStyle(Color.er.heroTextSecondary)
-                Spacer()
-                Chip(text: "新卡 \(summary.all.new)", style: .hero)
+                Spacer(minLength: 8)
+                if let chip {
+                    Chip(text: chip, style: .hero)
+                }
             }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(summary.all.due, format: .number)
-                    .numberFont(48, relativeTo: .largeTitle, weight: .bold)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.title2.weight(.bold))
                     .foregroundStyle(Color.er.heroText)
-                    .contentTransition(.numericText(value: Double(summary.all.due)))
-                Text("張到期")
-                    .font(.subheadline)
-                    .foregroundStyle(Color.er.heroTextSecondary)
+                    .lineLimit(2)
+                if let total {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(total, format: .number)
+                            .numberFont(52, relativeTo: .largeTitle, weight: .bold)
+                            .foregroundStyle(Color.er.heroText)
+                            .contentTransition(.numericText(value: Double(total)))
+                        Text(detail)
+                            .font(.subheadline)
+                            .foregroundStyle(Color.er.heroTextSecondary)
+                    }
+                } else {
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.er.heroTextSecondary)
+                        .padding(.top, 4)
+                }
             }
             .accessibilityElement(children: .combine)
 
-            DistributionBar(summary: summary)
-
-            Button(action: start) {
-                Text("開始複習")
-                    .font(.headline)
-                    .foregroundStyle(Color.er.hero)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+            if let parts {
+                SplitBar(first: parts.first, second: parts.second,
+                         firstColor: Color.er.heroText, secondColor: parts.secondColor)
             }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            .tint(Color.er.heroText)
-            .disabled(summary.all.total == 0)
+
+            if let total, total > 0 {
+                HStack(spacing: 8) {
+                    Button {
+                        start(session(.focus))
+                    } label: {
+                        Text("開始 \(total.formatted()) 字")
+                            .font(.headline)
+                            .foregroundStyle(Color.er.hero)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .tint(Color.er.heroText)
+                    ForEach([3, 5], id: \.self) { n in
+                        if total > n {
+                            Button {
+                                start(session(.quick(n)))
+                            } label: {
+                                Text("\(n) 字")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Color.er.heroText)
+                                    .frame(width: 62, height: 50)
+                                    .background(Color.er.heroTile, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(Color.er.heroOutline))
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("快速背 \(n) 個")
+                        }
+                    }
+                }
+                .padding(.top, 2)
+            }
         }
-        .padding(Theme.Spacing.cardLarge)
+        .padding(22)
         .background(Color.er.hero, in: shape)
         .overlay(shape.strokeBorder(Color.er.heroOutline, lineWidth: 1))
     }
-}
 
-/// 記憶卡／片語記憶卡的比例條
-private struct DistributionBar: View {
-    let summary: StudySummary
-
-    var body: some View {
-        let word = summary.counts(for: .word).total
-        let phrase = summary.counts(for: .phrase).total
-        let total = max(word + phrase, 1)
-        VStack(alignment: .leading, spacing: 8) {
-            GeometryReader { proxy in
-                HStack(spacing: 3) {
-                    Capsule()
-                        .fill(Color.er.heroText)
-                        .frame(width: max(0, proxy.size.width - 3) * CGFloat(word) / CGFloat(total))
-                    Capsule()
-                        .fill(Color.er.heroMuted)
-                }
-            }
-            .frame(height: 6)
-            HStack(spacing: 14) {
-                legend(color: Color.er.heroText, title: "記憶卡", value: word)
-                legend(color: Color.er.heroMuted, title: "片語記憶卡", value: phrase)
-            }
+    private func session(_ batch: StudyBatch) -> ReviewSession {
+        switch step {
+        case .exam(let item):
+            .list(deckID: item.deck.id, scope: .examDue, batch: batch)
+        case .review, .done:
+            ReviewSession(category: nil, batch: batch)
         }
-        .accessibilityElement(children: .combine)
     }
 
-    private func legend(color: Color, title: String, value: Int) -> some View {
-        HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 6, height: 6)
-            Text(title)
-                .foregroundStyle(Color.er.heroTextSecondary)
-            Text(value, format: .number)
-                .foregroundStyle(Color.er.heroText)
-                .monospacedDigit()
+    private var label: String {
+        switch step {
+        case .exam: "下一步・考前清單"
+        case .review: "下一步・今日複習"
+        case .done: "今天"
         }
-        .font(.caption)
+    }
+
+    private var chip: String? {
+        guard case .exam(let item) = step, let date = item.deck.examDate else { return nil }
+        return "\(ExamDateText.shortDay(date)) 考・\(ExamDateText.countdown(to: date, now: now))"
+    }
+
+    private var title: String {
+        switch step {
+        case .exam(let item): item.deck.name
+        case .review: "到期的字和新字"
+        case .done: "今天都背完了"
+        }
+    }
+
+    private var total: Int? {
+        switch step {
+        case .exam(let item): item.due
+        case .review(let counts): counts.total
+        case .done: nil
+        }
+    }
+
+    private var detail: String {
+        switch step {
+        case .exam(let item):
+            var parts: [String] = []
+            if item.counts.today > 0 { parts.append("今天 \(item.counts.today.formatted())") }
+            if item.counts.overdue > 0 { parts.append("逾期 \(item.counts.overdue.formatted())") }
+            return "個字・" + parts.joined(separator: "＋")
+        case .review(let counts):
+            var parts: [String] = []
+            if counts.due > 0 { parts.append("到期 \(counts.due.formatted())") }
+            if counts.new > 0 { parts.append("新字 \(counts.new.formatted())") }
+            return "個字・" + parts.joined(separator: "＋")
+        case .done:
+            return "想多背幾個，可以到自主單字書"
+        }
+    }
+
+    private var parts: (first: Int, second: Int, secondColor: Color)? {
+        switch step {
+        case .exam(let item): (first: item.counts.today, second: item.counts.overdue, secondColor: Color.er.ratingHard)
+        case .review(let counts): (first: counts.due, second: counts.new, secondColor: Color.er.heroMuted)
+        case .done: nil
+        }
+    }
+}
+
+/// 兩段的比例條（今天／逾期、到期／新字）
+private struct SplitBar: View {
+    let first: Int
+    let second: Int
+    let firstColor: Color
+    let secondColor: Color
+
+    var body: some View {
+        let total = max(first + second, 1)
+        GeometryReader { proxy in
+            let width = max(0, proxy.size.width - (first > 0 && second > 0 ? 3 : 0))
+            HStack(spacing: first > 0 && second > 0 ? 3 : 0) {
+                if first > 0 {
+                    Capsule().fill(firstColor)
+                        .frame(width: width * CGFloat(first) / CGFloat(total))
+                }
+                if second > 0 {
+                    Capsule().fill(secondColor)
+                }
+            }
+        }
+        .frame(height: 6)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - 接著背
+
+private struct ResumeBanner: View {
+    let resumable: HomeView.Resumable
+    let resume: () -> Void
+    let discard: () -> Void
+
+    var body: some View {
+        let snapshot = resumable.snapshot
+        HStack(spacing: Theme.Spacing.row) {
+            Image(systemName: "clock.arrow.circlepath")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Color.er.text)
+                .frame(width: 38, height: 38)
+                .background(Color.er.fill, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("接著背")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.er.text)
+                Text("\(resumable.deckName)・\(progress(snapshot))")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.er.textSecondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Button("繼續", action: resume)
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .tint(Color.er.text)
+        }
+        .erCard(elevated: true)
+        .contextMenu {
+            Button("放棄這一輪", systemImage: "xmark", role: .destructive, action: discard)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "放棄這一輪", discard)
+    }
+
+    private func progress(_ snapshot: ReviewSessionSnapshot) -> String {
+        let total = snapshot.cardIDs.count
+        let position = min(snapshot.cursor + 1, total)
+        if let limit = snapshot.limit {
+            return "\(limit.formatted()) 個背到第 \(position.formatted()) 個"
+        }
+        return "背到第 \(position.formatted())／\(total.formatted()) 個"
     }
 }
 
 // MARK: - 學習路徑
 
-/// 考前清單：今日排定、逾期分開顯示（還沒考完的清單才算）
-private struct ExamPathRow: View {
-    let decks: [Deck]
+private struct HomeSectionTitle: View {
+    let title: String
+
+    init(_ title: String) {
+        self.title = title
+    }
 
     var body: some View {
-        let today = Calendar.current.startOfDay(for: Date())
-        let upcoming = decks.filter { ($0.examDate ?? .distantPast) >= today }
-        let counts = upcoming.reduce(ExamStudyPlanner.Counts()) { $0 + ExamStudyPlanner.counts(of: $1) }
-        let next = upcoming.min { ($0.examDate ?? .distantFuture) < ($1.examDate ?? .distantFuture) }
-        HStack(spacing: Theme.Spacing.row) {
-            PathIcon(systemImage: "calendar.badge.clock", style: .info)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("考前清單")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.er.text)
-                if upcoming.isEmpty {
-                    Text(decks.isEmpty ? "家教、學校雜誌、課堂的考試單字" : "目前沒有要考的清單")
-                        .font(.caption)
-                        .foregroundStyle(Color.er.textSecondary)
-                } else {
-                    ExamCountsLine(counts: counts)
-                    if let next, let date = next.examDate {
-                        Text("\(next.name) · \(ExamDateText.countdown(to: date))")
-                            .font(.caption)
-                            .foregroundStyle(Color.er.textTertiary)
-                            .lineLimit(1)
-                    }
-                }
-            }
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.forward")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.er.textTertiary)
+        Text(title)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Color.er.textSecondary)
+            .padding(.leading, 4)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// 考前清單：最近的考試；右邊是今天要背的字（今天＋逾期）
+private struct ExamPathRow: View {
+    let exams: UpcomingExams
+    let hasLists: Bool
+
+    var body: some View {
+        PathRow(systemImage: "calendar", title: "考前清單",
+                subtitle: subtitle, count: exams.due)
+    }
+
+    private var subtitle: String {
+        guard let first = exams.items.first else {
+            return hasLists ? "目前沒有要考的清單" : "家教、學校雜誌、課堂的考試單字"
         }
-        .padding(Theme.Spacing.card)
-        .contentShape(Rectangle())
+        let date = first.deck.examDate.map { ExamDateText.shortDay($0) + " " } ?? ""
+        return "\(exams.items.count.formatted()) 份・最近 \(date)\(first.deck.name)"
     }
 }
 
@@ -277,169 +469,17 @@ private struct WordbookPathRow: View {
     let counts: StudyCounts
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.row) {
-            PathIcon(systemImage: "books.vertical", style: .muted)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("自主單字書")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.er.text)
-                Text("\(bookCount.formatted()) 本 · 到期 \(counts.due.formatted()) · 新卡 \(counts.new.formatted())")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.er.textSecondary)
-            }
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.forward")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.er.textTertiary)
-        }
-        .padding(Theme.Spacing.card)
-        .contentShape(Rectangle())
+        PathRow(systemImage: "books.vertical", title: "自主單字書",
+                subtitle: "\(bookCount.formatted()) 本・到期 \(counts.due.formatted())・新字 \(counts.new.formatted())",
+                count: counts.total)
     }
 }
 
-private struct PathIcon: View {
+private struct PathRow: View {
     let systemImage: String
-    let style: IconTile.Style
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous)
-            .fill(style == .info ? Color.er.infoContainer : Color.er.fill)
-            .frame(width: 40, height: 40)
-            .overlay {
-                Image(systemName: systemImage)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(style == .info ? Color.er.info : Color.er.text)
-            }
-            .accessibilityHidden(true)
-    }
-}
-
-// MARK: - 列
-
-private struct PracticeRow: View {
-    let category: DeckCategory
-    let counts: StudyCounts
-    let start: () -> Void
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.row) {
-            IconTile(label: category.tileLabel)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(category.practiceTitle)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.er.text)
-                Text("到期 \(counts.due) · 新卡 \(counts.new)")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.er.textSecondary)
-            }
-            Spacer(minLength: 8)
-            Button("開始", action: start)
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
-                .disabled(counts.total == 0)
-        }
-        .padding(Theme.Spacing.card)
-    }
-}
-
-/// 測驗：中翻英、英文填空、片語填空
-private struct QuizRow: View {
-    let start: () -> Void
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.row) {
-            IconTile(label: "Qz")
-            VStack(alignment: .leading, spacing: 2) {
-                Text("測驗")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.er.text)
-                Text("中翻英 · 英文填空 · 片語填空")
-                    .font(.caption)
-                    .foregroundStyle(Color.er.textSecondary)
-            }
-            Spacer(minLength: 8)
-            Button("開始", action: start)
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
-        }
-        .padding(Theme.Spacing.card)
-    }
-}
-
-/// 單字 PDF：按「產生」照上次的設定一鍵做好；點這一列改設定
-private struct HandoutRow: View {
-    let isMaking: Bool
-    let open: () -> Void
-    let make: () -> Void
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.row) {
-            Button(action: open) {
-                HStack(spacing: Theme.Spacing.row) {
-                    IconTile(label: "PDF")
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("單字 PDF")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Color.er.text)
-                        Text(HandoutOptions.saved.summary)
-                            .font(.caption)
-                            .foregroundStyle(Color.er.textSecondary)
-                    }
-                    Spacer(minLength: 8)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("改 PDF 的用途、範圍、字數")
-
-            Button(action: make) {
-                if isMaking {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Text("產生")
-                }
-            }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.small)
-            .disabled(isMaking)
-        }
-        .padding(Theme.Spacing.card)
-    }
-}
-
-private struct RecentDeckRow: View {
-    let deck: Deck
-
-    var body: some View {
-        let cards = deck.activeCards
-        let newCount = cards.filter(\.isNew).count
-        HStack(spacing: Theme.Spacing.row) {
-            IconTile(label: deck.tileLabel)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(deck.name)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.er.text)
-                Text("\(deck.category.countText(cards.count)) · 新卡 \(newCount)")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.er.textSecondary)
-            }
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.forward")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.er.textTertiary)
-        }
-        .erCard(elevated: true)
-    }
-}
-
-private struct StoreRow: View {
-    let updates: Int
+    let title: String
+    let subtitle: String
+    let count: Int
 
     var body: some View {
         HStack(spacing: Theme.Spacing.row) {
@@ -447,34 +487,79 @@ private struct StoreRow: View {
                 .fill(Color.er.fill)
                 .frame(width: 40, height: 40)
                 .overlay {
-                    Image(systemName: "bag")
+                    Image(systemName: systemImage)
                         .font(.body.weight(.semibold))
                         .foregroundStyle(Color.er.text)
                 }
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("單字商店")
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Color.er.text)
-                if updates > 0 {
-                    HStack(spacing: 6) {
-                        Circle().fill(Color.er.accent).frame(width: 6, height: 6)
-                        Text("\(updates) 包有新版")
-                    }
+                Text(subtitle)
                     .font(.caption)
-                    .foregroundStyle(Color.er.info)
-                } else {
-                    Text("學測 Level 1–6 · 片語")
-                        .font(.caption)
-                        .foregroundStyle(Color.er.textSecondary)
-                }
+                    .monospacedDigit()
+                    .foregroundStyle(Color.er.textSecondary)
+                    .lineLimit(1)
             }
             Spacer(minLength: 8)
+            if count > 0 {
+                Text(count, format: .number)
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.er.text)
+            }
             Image(systemName: "chevron.forward")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Color.er.textTertiary)
         }
-        .erCard(elevated: true)
+        .padding(Theme.Spacing.card)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - 練習
+
+private struct PracticeTile: View {
+    let title: String
+    let systemImage: String
+    var isBusy = false
+    var badge: String?
+
+    var body: some View {
+        VStack(spacing: 7) {
+            ZStack {
+                if isBusy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: systemImage)
+                        .font(.title3.weight(.medium))
+                        .foregroundStyle(Color.er.text)
+                }
+            }
+            .frame(height: 24)
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.er.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, minHeight: 76)
+        .background(Color.er.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.er.outline))
+        .overlay(alignment: .topTrailing) {
+            if let badge {
+                Text(badge)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(Color.er.info)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.er.infoContainer, in: Capsule())
+                    .padding(6)
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
 

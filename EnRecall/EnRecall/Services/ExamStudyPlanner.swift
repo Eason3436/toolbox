@@ -143,6 +143,99 @@ enum ExamStudyPlanner {
                        minPerDay: perDay.min() ?? 0, maxPerDay: perDay.max() ?? 0)
     }
 
+    /// 改考試日（或重新安排）前後，每天各排幾個新字：給使用者先看再確認
+    struct Comparison: Equatable {
+        struct Day: Equatable, Identifiable {
+            var day: Date
+            var before: Int
+            var after: Int
+            var id: Date { day }
+        }
+
+        /// 今天以後的每一天（原本有排的、改了以後會排的），照日期
+        var days: [Day]
+        /// 原本逾期的（排在今天以前）
+        var overdueBefore: Int
+        /// 原本還沒排的
+        var unscheduledBefore: Int
+        /// 改了以後沒有日子可以排、留在「尚未安排」的
+        var unscheduledAfter: Int
+        /// 會重新安排的未完成字
+        var count: Int
+    }
+
+    /// pending：每個未完成字現在的排定日（nil＝還沒排）
+    static func comparison(pending: [Date?], now: Date, examDate: Date?, calendar: Calendar = .current) -> Comparison {
+        let today = calendar.startOfDay(for: now)
+        var before: [Date: Int] = [:]
+        var overdue = 0
+        var unscheduled = 0
+        for date in pending {
+            guard let date else {
+                unscheduled += 1
+                continue
+            }
+            let day = calendar.startOfDay(for: date)
+            if day < today {
+                overdue += 1
+            } else {
+                before[day, default: 0] += 1
+            }
+        }
+        let available = availableDays(now: now, examDate: examDate, calendar: calendar)
+        var after: [Date: Int] = [:]
+        for (day, quota) in zip(available, quotas(count: pending.count, days: available.count)) where quota > 0 {
+            after[day] = quota
+        }
+        let days = Set(before.keys).union(after.keys).sorted().map {
+            Comparison.Day(day: $0, before: before[$0] ?? 0, after: after[$0] ?? 0)
+        }
+        return Comparison(days: days, overdueBefore: overdue, unscheduledBefore: unscheduled,
+                          unscheduledAfter: available.isEmpty ? pending.count : 0, count: pending.count)
+    }
+
+    /// 清單每天的份量（還沒背的）：逾期合成一格，之後照日期；給清單詳情上方的長條用
+    struct DayLoad: Equatable, Identifiable {
+        enum Kind: Equatable {
+            case overdue
+            case day(Date)
+            /// 考試日（不排新字）
+            case exam(Date)
+        }
+
+        var kind: Kind
+        var count: Int
+        var id: String {
+            switch kind {
+            case .overdue: "overdue"
+            case .day(let date): "day-\(date.timeIntervalSinceReferenceDate)"
+            case .exam(let date): "exam-\(date.timeIntervalSinceReferenceDate)"
+            }
+        }
+    }
+
+    static func dayLoads(scheduled: [Date?], now: Date, examDate: Date?, calendar: Calendar = .current) -> [DayLoad] {
+        let today = calendar.startOfDay(for: now)
+        var overdue = 0
+        var byDay: [Date: Int] = [:]
+        for date in scheduled.compactMap({ $0 }) {
+            let day = calendar.startOfDay(for: date)
+            if day < today { overdue += 1 } else { byDay[day, default: 0] += 1 }
+        }
+        var result: [DayLoad] = []
+        if overdue > 0 { result.append(DayLoad(kind: .overdue, count: overdue)) }
+        var days = Set(byDay.keys)
+        days.formUnion(availableDays(now: now, examDate: examDate, calendar: calendar))
+        let exam = examDate.map { calendar.startOfDay(for: $0) }
+        for day in days.sorted() where day != exam {
+            result.append(DayLoad(kind: .day(day), count: byDay[day] ?? 0))
+        }
+        if let exam, exam >= today {
+            result.append(DayLoad(kind: .exam(exam), count: byDay[exam] ?? 0))
+        }
+        return result
+    }
+
     // MARK: 清單的連結
 
     /// 清單裡的字（停用、已刪的卡不算），照清單順序

@@ -37,7 +37,7 @@ enum HandoutRange: String, CaseIterable, Identifiable {
     case today
     /// 最近 7 天複習過的
     case recent
-    /// 某個牌組（照牌組的順序，含還沒背的）
+    /// 選的牌組（照牌組的順序，含還沒背的）
     case deck
 
     var id: String { rawValue }
@@ -84,13 +84,36 @@ enum HandoutDirection: String, CaseIterable, Identifiable {
     }
 }
 
+/// 紙張版面
+enum HandoutPaper: String, CaseIterable, Identifiable {
+    /// 一般 A4 直印
+    case a4
+    /// 對折小書：每頁排成 A5，兩頁並排印在 A4 橫的正反面，整疊對折就是一本小書（頁序自動排好）
+    case booklet
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .a4: "A4"
+        case .booklet: "對折小書（A5）"
+        }
+    }
+}
+
 struct HandoutOptions: Equatable {
     var kind: HandoutKind = .notes
     var range: HandoutRange = .weakest
-    var deckID: String?
+    /// 範圍是牌組時：選了哪些（照牌組的排序印）
+    var deckIDs: [String] = []
     var count = 30
     var amount: HandoutAmount = .standard
     var direction: HandoutDirection = .zhToEn
+    /// 印過的字也印（預設跳過）
+    var includePrinted = false
+    var paper: HandoutPaper = .a4
+
+    static let countRange = 5...300
 }
 
 /// PDF 上的一個字
@@ -114,27 +137,64 @@ struct HandoutEntry {
     var levelText: String? { card.deck?.level.map { "L\($0)" } }
 }
 
+/// 這個範圍有幾個字、幾個印過
+struct HandoutTally: Equatable {
+    /// 範圍裡全部（含印過的）
+    var matched = 0
+    /// 其中印過的
+    var printed = 0
+    /// 這次會印幾個
+    var willPrint = 0
+}
+
 enum HandoutBuilder {
-    /// 範圍的說明（頁首、頁尾）
+    /// 範圍的說明（頁首、頁尾、檔名）
     @MainActor
     static func rangeTitle(_ options: HandoutOptions, context: ModelContext) -> String {
-        if options.range == .deck, let deck = deck(options.deckID, context: context) { return deck.name }
-        return options.range.title
+        guard options.range == .deck else { return options.range.title }
+        let names = decks(options.deckIDs, context: context).map(\.name)
+        switch names.count {
+        case 0: return options.range.title
+        case 1, 2: return names.joined(separator: "、")
+        default: return "\(names[0]) 等 \(names.count) 個牌組"
+        }
     }
 
+    /// 要印的字：範圍裡、照順序，跳過印過的（除非 includePrinted），取前 count 個
     @MainActor
-    static func entries(_ options: HandoutOptions, context: ModelContext, now: Date = Date()) throws -> [HandoutEntry] {
-        let scheduler = FSRSScheduler()
-        func recall(_ card: Card) -> Double? {
-            guard !card.isNew else { return nil }
-            let elapsed = card.lastReview.map { now.timeIntervalSince($0) / 86_400 } ?? 0
-            return scheduler.retrievability(elapsedDays: max(elapsed, 0), stability: card.stability)
+    static func entries(_ options: HandoutOptions, context: ModelContext, now: Date = Date(),
+                        printed: Set<String> = []) throws -> [HandoutEntry] {
+        let recall = recaller(now: now)
+        var cards = try candidates(options, context: context, now: now)
+        if !options.includePrinted {
+            cards = cards.filter { !printed.contains($0.id) }
         }
+        return cards.prefix(max(options.count, 1)).map { card in
+            HandoutEntry(card: card, detail: CardDetail.load(for: card.id, in: context), recall: recall(card))
+        }
+    }
 
+    /// 設定頁即時顯示：範圍裡幾個字、幾個印過、這次印幾個
+    @MainActor
+    static func tally(_ options: HandoutOptions, context: ModelContext, now: Date = Date(),
+                      printed: Set<String>) throws -> HandoutTally {
+        let cards = try candidates(options, context: context, now: now)
+        let printedCount = cards.reduce(0) { $0 + (printed.contains($1.id) ? 1 : 0) }
+        let available = options.includePrinted ? cards.count : cards.count - printedCount
+        return HandoutTally(matched: cards.count, printed: printedCount, willPrint: min(available, max(options.count, 1)))
+    }
+
+    /// 範圍裡的卡，照要印的順序（還沒跳過印過的、還沒取前幾個）
+    @MainActor
+    static func candidates(_ options: HandoutOptions, context: ModelContext, now: Date = Date()) throws -> [Card] {
+        let recall = recaller(now: now)
         var cards: [Card]
         switch options.range {
         case .deck:
-            cards = deck(options.deckID, context: context)?.orderedActiveCards ?? []
+            var seen: Set<String> = []
+            cards = decks(options.deckIDs, context: context)
+                .flatMap(\.orderedActiveCards)
+                .filter { seen.insert($0.id).inserted }
         case .weakest:
             cards = try allCards(context).filter { !$0.isNew }
         case .today, .recent:
@@ -152,9 +212,15 @@ enum HandoutBuilder {
         if options.kind == .test {
             cards = cards.filter { $0.deck?.category != .pattern }
         }
+        return cards
+    }
 
-        return cards.prefix(options.count).map { card in
-            HandoutEntry(card: card, detail: CardDetail.load(for: card.id, in: context), recall: recall(card))
+    private static func recaller(now: Date) -> (Card) -> Double? {
+        let scheduler = FSRSScheduler()
+        return { card in
+            guard !card.isNew else { return nil }
+            let elapsed = card.lastReview.map { now.timeIntervalSince($0) / 86_400 } ?? 0
+            return scheduler.retrievability(elapsedDays: max(elapsed, 0), stability: card.stability)
         }
     }
 
@@ -165,11 +231,12 @@ enum HandoutBuilder {
             .filter { !$0.isRetired && seen.insert($0.id).inserted }
     }
 
+    /// 選的牌組，照牌組自己的排序
     @MainActor
-    private static func deck(_ id: String?, context: ModelContext) -> Deck? {
-        guard let id else { return nil }
-        var descriptor = FetchDescriptor<Deck>(predicate: #Predicate { $0.id == id })
-        descriptor.fetchLimit = 1
-        return try? context.fetch(descriptor).first
+    private static func decks(_ ids: [String], context: ModelContext) -> [Deck] {
+        guard !ids.isEmpty else { return [] }
+        let wanted = Set(ids)
+        let all = (try? context.fetch(FetchDescriptor<Deck>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
+        return all.filter { wanted.contains($0.id) }
     }
 }

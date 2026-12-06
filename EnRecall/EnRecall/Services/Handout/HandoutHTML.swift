@@ -28,6 +28,7 @@ struct HandoutStyle: Equatable {
 /// - 講義：雙欄字卡，襯線字的單字、記憶條、例句螢光筆，最後是易混淆字對
 /// - 自測卷：每題右邊有答案，沿虛線往後折就蓋住，寫完翻開對；上面有得分欄
 /// - 速查表：照記得的程度分組（還不熟／快記住了／穩了／新字），三欄
+/// 對折小書：每頁是 A5，字縮小一點、間距收緊，一頁放得下更多字（body 加 class bk）
 /// 頁尾由 PDFRenderer 畫
 enum HandoutHTML {
     static let blank = "_____"
@@ -50,8 +51,9 @@ enum HandoutHTML {
         <html lang="zh-Hant"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width">
         <style>:root { --a: \(style.accent); --t: \(style.tint); --r: \(style.rule); }
+        html { zoom: \(options.paper == .booklet ? "0.68" : "0.75"); }
         \(css)</style></head>
-        <body><main>\(body)</main></body></html>
+        <body\(options.paper == .booklet ? " class=\"bk\"" : "")><main>\(body)</main></body></html>
         """
     }
 
@@ -59,7 +61,6 @@ enum HandoutHTML {
 
     /// 不能用透明（transparent、rgba、漸層）：印成 PDF 時透明的地方會變成黑色
     private static let css = """
-    html { zoom: 0.75; }
     * { box-sizing: border-box; }
     body { margin: 0; font: 11px/1.45 -apple-system, "PingFang TC", sans-serif; color: rgb(28,28,30); background: white; -webkit-print-color-adjust: exact; }
     .sf { font-family: ui-serif, "New York", Georgia, serif; }
@@ -137,6 +138,25 @@ enum HandoutHTML {
     .it b { font: 700 10.6px ui-serif, "New York", Georgia, serif; }
     .it .ps { font: italic 8.4px ui-serif, "New York", Georgia, serif; color: rgb(150,150,155); }
     .it .z { overflow: hidden; text-overflow: ellipsis; color: rgb(58,58,60); }
+
+    /* 對折小書：A5 一頁，縮小、收緊，一頁放更多字 */
+    .bk .top { padding-bottom: 6px; }
+    .bk .top h1 { font-size: 22px; margin-top: 3px; }
+    .bk .top .big { font-size: 24px; }
+    .bk .note { margin-bottom: 4px; }
+    .bk .cards { column-gap: 14px; }
+    .bk .e { padding: 5px 0 6px; }
+    .bk .e .d { padding-left: 20px; }
+    .bk .ex { margin-top: 2px; }
+    .bk .x { margin-top: 2px; }
+    .bk h2 { margin-top: 10px; }
+    .bk .pair { padding: 5px 0; column-gap: 12px; }
+    .bk .q { grid-template-columns: 20px 1fr 118px 12px 92px; padding: 4px 0; }
+    .bk .q .line { height: 17px; }
+    .bk .q .fold { margin-top: -4px; margin-bottom: -4px; }
+    .bk .grp { margin-top: 8px; }
+    .bk .list { columns: 2; column-gap: 14px; }
+    .bk .it { padding: 1.8px 0; }
     """
 
     private static func header(options: HandoutOptions, rangeTitle: String, count: Int, meta: String) -> String {

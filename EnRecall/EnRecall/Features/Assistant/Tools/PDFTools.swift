@@ -23,6 +23,7 @@ enum PDFTools {
         default: options.amount = .standard
         }
         options.direction = args.string("direction") == "en_to_zh" ? .enToZh : .zhToEn
+        options.paper = args.bool("booklet") ? .booklet : .a4
         options.count = ids.count
         let title = args.string("title") ?? "精選"
 
@@ -49,13 +50,15 @@ enum PDFTools {
 
         do {
             let data = try await HandoutMaker.render(entries: entries, options: options, rangeTitle: title, now: ctx.now)
-            let name = "EnRecall_\(options.kind.title)_\(title)_\(ctx.now.dayString).pdf"
+            let name = "EnRecall_\(options.kind.title)\(options.paper == .booklet ? "小書" : "")_\(title)_\(ctx.now.dayString).pdf"
                 .replacingOccurrences(of: "/", with: "-")
                 .replacingOccurrences(of: ":", with: "-")
             let folder = URL.documentsDirectory.appending(path: "PDF", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appending(path: name)
             try data.write(to: url, options: .atomic)
+            // 跟首頁做的一樣記成印過，下次在 App 裡做 PDF 預設跳過
+            PrintHistory.shared.record(entries.map(\.card.id), at: ctx.now)
             let document = PDFDocument(data: data)
             let pages = document?.pageCount ?? 0
             let thumbnail = document?.page(at: 0)?.thumbnail(of: CGSize(width: 240, height: 340), for: .mediaBox).pngData()

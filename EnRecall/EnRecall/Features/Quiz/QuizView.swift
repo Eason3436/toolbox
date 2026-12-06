@@ -174,7 +174,8 @@ struct QuizView: View {
                 .padding(.horizontal, Theme.Spacing.page)
                 .padding(.bottom, 24)
             }
-            .scrollDismissesKeyboard(.never)
+            // 作答時往下拖也能收鍵盤（點輸入框再叫出來）
+            .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom) {
                 actionBar
                     .padding(.horizontal, Theme.Spacing.page)

@@ -9,7 +9,12 @@ import SwiftData
 /// - 清單的一輪（考前清單的今日／逾期／未安排、自主單字書，3／5／專注）：開始時就固定字序，
 ///   中途加進清單的字不插進來；背到第幾個存在 ReviewSessionStore，中斷後從同一個位置接著背
 struct ReviewView: View {
-    let session: ReviewSession
+    /// 背完一輪可以接著「再 3 個」，所以是 State
+    @State private var session: ReviewSession
+
+    init(session: ReviewSession) {
+        _session = State(initialValue: session)
+    }
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var mainContext
@@ -17,6 +22,8 @@ struct ReviewView: View {
     @Environment(StudySummaryCache.self) private var studyCache
     @AppStorage(SettingsKey.dailyNewLimit) private var dailyNewLimit = AppDefaults.dailyNewLimit
     @AppStorage(SettingsKey.reviewMix) private var mix: ReviewMix = .mixed
+    /// 情境回想：正面先出例句挖空
+    @AppStorage(SettingsKey.clozeFront) private var clozeFront = false
 
     @State private var context: ModelContext?
     @State private var plan = StudyPlanner.Plan()
@@ -39,6 +46,12 @@ struct ReviewView: View {
     /// 存過檔、還沒通知首頁和學習紀錄
     @State private var hasUnreportedProgress = false
     @State private var isHoldingStats = false
+    /// 清單的一輪：清單名稱（上方標題）
+    @State private var listName: String?
+    /// 考前清單：每張卡在這份清單是哪一區（正面左上角的「逾期」「今天新進度」）
+    @State private var badges: [String: FlashCardBadge] = [:]
+    /// 情境回想給了幾個字母（換卡就歸零）
+    @State private var hints = 0
 
     private let scheduler = FSRSScheduler()
 
@@ -77,6 +90,8 @@ struct ReviewView: View {
             .padding(.bottom, 8)
             .erPageBackground()
             .sensoryFeedback(.selection, trigger: ratedCount)
+            .sensoryFeedback(.selection, trigger: hints)
+            .onChange(of: index) { hints = 0 }
             .toolbar { toolbar }
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -137,7 +152,10 @@ struct ReviewView: View {
             Spacer()
         } else if let card = current {
             FlashCardView(card: card, detail: details.detail(for: card, in: context), isFlipped: isRevealed,
-                          lookalikes: lookalikes(for: card))
+                          lookalikes: lookalikes(for: card), badge: badges[card.id],
+                          cloze: clozeFront ? details.cloze(for: card, in: context) : nil,
+                          hints: hints,
+                          onHint: { withAnimation(.snappy(duration: 0.2)) { hints += 1 } })
                 .id("\(index)-\(card.id)")
                 .transition(.asymmetric(
                     insertion: .move(edge: .trailing).combined(with: .opacity),
@@ -167,25 +185,58 @@ struct ReviewView: View {
     }
 
     private var finished: some View {
-        VStack(spacing: 16) {
-            Spacer()
-            Image(systemName: "checkmark.circle")
-                .font(.system(size: 44, weight: .regular))
-                .foregroundStyle(Color.er.ratingGood)
-            Text("\(isListSession ? "這一輪背完了" : "今天複習完了") · \(Set(history.map(\.card.id)).count) 張")
-                .font(.headline)
-                .foregroundStyle(Color.er.text)
-            Button {
-                close()
-            } label: {
-                Text("完成")
-                    .font(.headline)
-                    .foregroundStyle(Color.er.onPrimary)
-                    .frame(minWidth: 120, minHeight: 36)
-            }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            Spacer()
+        RoundSummaryView(
+            results: roundResults,
+            isList: isListSession,
+            remaining: remainingInScope(),
+            batch: session.batch,
+            onMore: startNextRound,
+            onClose: close
+        )
+    }
+
+    /// 這一輪評過的字（同一張卡只留最後一次）
+    private var roundResults: [RoundSummaryView.Result] {
+        var seen: Set<String> = []
+        var results: [RoundSummaryView.Result] = []
+        for step in history.reversed() where seen.insert(step.card.id).inserted {
+            results.append(.init(card: step.card, rating: Rating(rawValue: step.log.rating) ?? .good))
+        }
+        return results.reversed()
+    }
+
+    /// 同一區還有幾個字可以接著背（考前清單看這份清單、自主單字書看這本今天的量）
+    private func remainingInScope() -> Int {
+        guard let scope = session.scope, let deckID = session.deckID, let context else { return 0 }
+        var descriptor = FetchDescriptor<Deck>(predicate: #Predicate { $0.id == deckID })
+        descriptor.fetchLimit = 1
+        guard let deck = try? context.fetch(descriptor).first else { return 0 }
+        if scope.isExam {
+            let counts = ExamStudyPlanner.counts(of: deck)
+            return scope.examSections.map { counts[$0] }.reduce(0, +)
+        }
+        let start = Calendar.current.startOfDay(for: Date())
+        let todayLogs = (try? context.fetch(FetchDescriptor<ReviewLog>(predicate: #Predicate { $0.reviewedAt >= start }))) ?? []
+        let plan = StudyPlanner.plan(decks: [deck], logs: todayLogs, globalNewLimit: dailyNewLimit)
+        return plan.due.count + plan.new.count
+    }
+
+    /// 背完一輪接著背：「再 3 個」或「背完剩下的」。同一個畫面重新載入，不用關掉再開
+    private func startNextRound(_ batch: StudyBatch) {
+        guard let scope = session.scope, let deckID = session.deckID else { return }
+        save()
+        history = []
+        queue = []
+        index = 0
+        isRevealed = false
+        viewing = nil
+        fixedIDs = []
+        listLinks = [:]
+        badges = [:]
+        details = DetailCache()
+        withAnimation(.spring(duration: 0.35)) {
+            session = .list(deckID: deckID, scope: scope, batch: batch)
+            load()
         }
     }
 
@@ -203,15 +254,20 @@ struct ReviewView: View {
             if isLoaded {
                 if let scope = session.scope {
                     // 清單的一輪：字序固定，不切換混合／新字／複習
-                    VStack(spacing: 0) {
-                        Text(scope.title)
-                            .font(.headline)
-                            .foregroundStyle(Color.er.text)
-                        Text(progressText)
-                            .font(.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(Color.er.textSecondary)
-                            .contentTransition(.numericText())
+                    VStack(spacing: 5) {
+                        HStack(spacing: 8) {
+                            Text(listName ?? scope.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.er.text)
+                                .lineLimit(1)
+                            Text(progressText)
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(Color.er.textSecondary)
+                                .contentTransition(.numericText())
+                        }
+                        RoundProgressBar(total: fixedIDs.count, done: min(index, fixedIDs.count))
+                            .frame(width: 150)
                     }
                     .accessibilityElement(children: .combine)
                 } else {
@@ -227,6 +283,17 @@ struct ReviewView: View {
             }
             .disabled(history.isEmpty)
             .accessibilityLabel("復原上一張")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Toggle(isOn: $clozeFront.animation(.snappy(duration: 0.25))) {
+                    Label("情境回想", systemImage: "text.word.spacing")
+                    Text("正面先看例句挖空，想出是哪個字")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .accessibilityLabel("更多")
         }
     }
 
@@ -264,6 +331,9 @@ struct ReviewView: View {
         }
         self.plan = plan
         queue = StudyPlanner.arrange(due: plan.due, new: plan.new, mix: mix)
+        if let limit = session.batch.limit {
+            queue = Array(queue.prefix(limit))
+        }
         isLoaded = true
     }
 
@@ -272,6 +342,7 @@ struct ReviewView: View {
         var descriptor = FetchDescriptor<Deck>(predicate: #Predicate { $0.id == deckID })
         descriptor.fetchLimit = 1
         guard let deck = try? context.fetch(descriptor).first else { return }
+        listName = deck.name
 
         var links: [String: DeckLink] = [:]
         if deck.isExam {
@@ -283,7 +354,7 @@ struct ReviewView: View {
         let cardsByID = Dictionary(deck.activeCards.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let isValid: (String) -> Bool = { id in
             guard cardsByID[id] != nil else { return false }
-            if scope.examSection != nil {
+            if scope.isExam {
                 // 考前清單：這份清單已經完成的字不再出（只看這份清單，不看別的牌組）
                 guard let link = links[id] else { return false }
                 return link.assignmentCompletedAt == nil
@@ -294,8 +365,10 @@ struct ReviewView: View {
         var ids: [String]
         if let snapshot = session.resume, snapshot.deckID == deckID {
             ids = ReviewSessionStore.resumable(snapshot, isValid: isValid).cardIDs
-        } else if let section = scope.examSection {
-            ids = ExamStudyPlanner.items(of: deck, in: section).compactMap { $0.card?.id }
+        } else if scope.isExam {
+            ids = scope.examSections.flatMap { section in
+                ExamStudyPlanner.items(of: deck, in: section).compactMap { $0.card?.id }
+            }
         } else {
             let start = Calendar.current.startOfDay(for: Date())
             let todayLogs = (try? context.fetch(FetchDescriptor<ReviewLog>(predicate: #Predicate { $0.reviewedAt >= start }))) ?? []
@@ -310,10 +383,34 @@ struct ReviewView: View {
 
         fixedIDs = ids
         queue = ids.compactMap { cardsByID[$0] }
+        badges = scope.isExam ? Self.badges(for: queue, links: links) : [:]
         var plan = StudyPlanner.Plan()
         for card in queue { plan.deckOf[card.id] = deckID }
         self.plan = plan
         saveSnapshot()
+    }
+
+    /// 考前清單的卡：正面標出是逾期的還是今天的
+    private static func badges(for cards: [Card], links: [String: DeckLink]) -> [String: FlashCardBadge] {
+        let now = Date()
+        var result: [String: FlashCardBadge] = [:]
+        for card in cards {
+            guard let link = links[card.id] else { continue }
+            switch ExamStudyPlanner.section(scheduled: link.scheduledDate, completedAt: link.assignmentCompletedAt, now: now) {
+            case .overdue:
+                let day = link.scheduledDate.map { ExamDateText.shortDay($0) + " 該背" } ?? "逾期"
+                result[card.id] = FlashCardBadge(text: "逾期・" + day, tone: .alert)
+            case .today:
+                result[card.id] = FlashCardBadge(text: "今天新進度", tone: .info)
+            case .unscheduled:
+                result[card.id] = FlashCardBadge(text: "尚未安排")
+            case .upcoming:
+                result[card.id] = FlashCardBadge(text: link.scheduledDate.map { "提前背・原本 " + ExamDateText.shortDay($0) } ?? "提前背")
+            case .completed:
+                break
+            }
+        }
+        return result
     }
 
     /// 每評一張就存（卡片的 FSRS＋這份清單的完成狀態在同一個 context，一起存）
@@ -358,6 +455,8 @@ struct ReviewView: View {
 
     /// 換「混合／新字／複習」：決定下一張起出什麼字，現在這張和已經看過的不動
     private func rebuildUpcoming() {
+        // 3／5 個的一輪：數量固定，不因為換模式變多
+        guard session.batch.limit == nil else { return }
         // 現在這張留著（翻開了也不動），從下一張開始照新的選擇排
         let keep = current == nil ? index : index + 1
         let shownIDs = Set(queue.prefix(keep).map(\.id))
@@ -497,6 +596,16 @@ final class DetailCache {
         let detail = CardDetail.load(for: card.id, in: context)
         store[card.id] = .some(detail)
         return detail
+    }
+
+    private var clozes: [String: Cloze?] = [:]
+
+    /// 情境回想的挖空例句：同一張只找一次
+    func cloze(for card: Card, in context: ModelContext?) -> Cloze? {
+        if let cached = clozes[card.id] { return cached }
+        let cloze = Cloze.make(card: card, detail: detail(for: card, in: context))
+        clozes[card.id] = .some(cloze)
+        return cloze
     }
 }
 

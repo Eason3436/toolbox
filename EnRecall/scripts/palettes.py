@@ -10,6 +10,7 @@
 #   Solarized（Ethan Schoonover）      https://ethanschoonover.com/solarized
 #   Iceberg（cocopon）                 https://github.com/cocopon/iceberg.vim
 #   Melange（savq）                    https://github.com/savq/melange-nvim
+#   陶土、港灣：使用者 2026-12-06 給的 Coolors 色票（各 5 色），不壓彩度、照原色用
 # 文字、按鈕、資訊色若對比不足，會往同一套的最深／最淺色微調到 WCAG 標準（mix），不另外發明顏色。
 #
 # 用法：python3 EnRecall/scripts/palettes.py
@@ -313,6 +314,54 @@ def melange():
     return light, dark
 
 
+def terracotta():
+    # 使用者的色票 1：焦糖 A9714B、蜜桃 E8985E、長春花藍 B9C0DA、開心果 D5E1A3、深青 114B5F
+    caramel, peach, peri, pista, teal = "#A9714B", "#E8985E", "#B9C0DA", "#D5E1A3", "#114B5F"
+    light = dict(
+        background=mix(peri, "#FFFFFF", 0.8), surface=mix(peri, "#FFFFFF", 0.93), surfaceHigh=mix(peri, "#FFFFFF", 0.93),
+        surfaceMuted=mix(peri, "#FFFFFF", 0.66), fill=mix(peri, "#FFFFFF", 0.66), outline=mix(peri, "#FFFFFF", 0.5),
+        outlineStrong=peri, mid=mix(peri, teal, 0.45),
+        text=mix(teal, "#000000", 0.45), textSecondary=teal, textTertiary=mix(teal, peri, 0.4),
+        primary=caramel, onPrimary="#FFFFFF", accent=peach, info=teal,
+        infoContainer=mix(pista, "#FFFFFF", 0.55), infoTrack=pista,
+        hero=teal, heroTile=mix(teal, peri, 0.12), heroOutline=mix(teal, peri, 0.24), heroText=mix(peri, "#FFFFFF", 0.8),
+        heroTextSecondary=peri, heroMuted=mix(peri, teal, 0.35))
+    dark = dict(
+        background=mix(teal, "#000000", 0.72), surface=mix(teal, "#000000", 0.6), surfaceHigh=mix(teal, "#000000", 0.48),
+        surfaceMuted=mix(teal, "#000000", 0.48), fill=mix(teal, "#000000", 0.48), outline=mix(teal, "#000000", 0.38),
+        outlineStrong=mix(teal, peri, 0.18), mid=mix(peri, teal, 0.5),
+        text=mix(peri, "#FFFFFF", 0.75), textSecondary=peri, textTertiary=mix(peri, teal, 0.3),
+        primary=peach, onPrimary=mix(teal, "#000000", 0.72), accent=peach, info=pista,
+        infoContainer=alpha(pista, 0.14), infoTrack=alpha(pista, 0.3),
+        hero=teal, heroTile=mix(teal, peri, 0.12), heroOutline=mix(teal, peri, 0.24), heroText=mix(peri, "#FFFFFF", 0.8),
+        heroTextSecondary=peri, heroMuted=mix(peri, teal, 0.35))
+    return light, dark
+
+
+def harbor():
+    # 使用者的色票 2：橄欖 45462A、午夜藍 101935、鼠尾草灰 CAD2C5、青 1F7A8C、霧白 EEF4ED
+    olive, navy, sage, teal, mist = "#45462A", "#101935", "#CAD2C5", "#1F7A8C", "#EEF4ED"
+    light = dict(
+        background=mist, surface=mix(mist, "#FFFFFF", 0.6), surfaceHigh=mix(mist, "#FFFFFF", 0.6),
+        surfaceMuted=mix(mist, sage, 0.35), fill=mix(mist, sage, 0.35), outline=mix(mist, sage, 0.6),
+        outlineStrong=sage, mid=mix(sage, olive, 0.45),
+        text=navy, textSecondary=olive, textTertiary=mix(olive, sage, 0.35),
+        primary=teal, onPrimary=mist, accent=teal, info=teal,
+        infoContainer=mix(teal, mist, 0.86), infoTrack=mix(teal, mist, 0.6),
+        hero=navy, heroTile=mix(navy, sage, 0.1), heroOutline=mix(navy, sage, 0.2), heroText=mist,
+        heroTextSecondary=sage, heroMuted=mix(sage, navy, 0.4))
+    dark = dict(
+        background=mix(navy, "#000000", 0.3), surface=navy, surfaceHigh=mix(navy, sage, 0.08),
+        surfaceMuted=mix(navy, sage, 0.08), fill=mix(navy, sage, 0.08), outline=mix(navy, sage, 0.14),
+        outlineStrong=mix(navy, sage, 0.25), mid=mix(sage, navy, 0.5),
+        text=mist, textSecondary=sage, textTertiary=mix(sage, navy, 0.3),
+        primary=mix(teal, mist, 0.3), onPrimary=navy, accent=mix(teal, mist, 0.3), info=mix(teal, mist, 0.3),
+        infoContainer=alpha(teal, 0.2), infoTrack=alpha(teal, 0.4),
+        hero=mix(navy, teal, 0.18), heroTile=mix(navy, teal, 0.3), heroOutline=mix(navy, teal, 0.42), heroText=mist,
+        heroTextSecondary=sage, heroMuted=mix(sage, navy, 0.4))
+    return light, dark
+
+
 THEMES = [
     ("Nord", nord),
     ("RosePine", rose_pine),
@@ -323,7 +372,12 @@ THEMES = [
     ("Solarized", solarized),
     ("Iceberg", iceberg),
     ("Melange", melange),
+    ("Terracotta", terracotta),
+    ("Harbor", harbor),
 ]
+
+# 使用者自己挑的色票：照原色，不壓彩度
+EXACT = {"Terracotta", "Harbor"}
 
 
 BACKGROUND_KEYS = ("background", "surface", "surfaceHigh", "surfaceMuted", "fill", "outline", "outlineStrong")
@@ -333,15 +387,21 @@ BACKGROUND_CHROMA_LIGHT = 0.012
 BACKGROUND_CHROMA_DARK = 0.026
 
 
-def finalize(tokens, is_dark):
+def finalize(tokens, is_dark, exact=False):
     """補對比：文字、按鈕、資訊色"""
     out = {k: (v if isinstance(v, tuple) and len(v) == 2 and isinstance(v[1], float) else solid(v)) for k, v in tokens.items()}
+    if exact:
+        return contrast_fix(out, is_dark)
     # 大面積的底色壓低彩度（使用者 2026-11-17：背景不要太黃）；文字、按鈕、主色照原本的色票
     limit = BACKGROUND_CHROMA_DARK if is_dark else BACKGROUND_CHROMA_LIGHT
     for key in BACKGROUND_KEYS:
         out[key] = (calm(out[key][0], limit), out[key][1])
     for key in HERO_KEYS:
         out[key] = (calm(out[key][0], BACKGROUND_CHROMA_DARK), out[key][1])
+    return contrast_fix(out, is_dark)
+
+
+def contrast_fix(out, is_dark):
     bg = out["surface"][0]
     far = out["text"][0]
     extreme = "#FFFFFF" if is_dark else "#000000"
@@ -392,7 +452,7 @@ write(root, {"info": {"author": "xcode", "version": 1}})
 for name, make in THEMES:
     light, dark = make()
     assert set(light) == set(NAMES) and set(dark) == set(NAMES), name
-    light, dark = finalize(light, False), finalize(dark, True)
+    light, dark = finalize(light, False, name in EXACT), finalize(dark, True, name in EXACT)
     folder = os.path.join(root, name)
     write(folder, {"info": {"author": "xcode", "version": 1}, "properties": {"provides-namespace": True}})
     for key, asset in NAMES.items():
