@@ -9,6 +9,13 @@ struct FlashCardView: View {
     let isFlipped: Bool
     /// 容易搞混的字（≠ adapt、adult），背面單字下面
     var lookalikes: [Lookalike] = []
+    /// 正面左上角的狀態（「逾期・12/2 該背」「今天新進度」）；nil 顯示牌組名稱
+    var badge: FlashCardBadge? = nil
+    /// 情境回想：正面改成挖空的例句
+    var cloze: Cloze? = nil
+    /// 情境回想已經給了幾個字母
+    var hints = 0
+    var onHint: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: DetailTab = .examples
@@ -62,34 +69,103 @@ struct FlashCardView: View {
 
     private var front: some View {
         VStack(spacing: 0) {
+            frontLabel
+                .frame(maxWidth: .infinity, alignment: cloze == nil ? .center : .leading)
+            if let cloze {
+                clozeFront(cloze)
+            } else {
+                wordFront
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private var frontLabel: some View {
+        if let badge {
+            Text(badge.text)
+                .font(.caption.weight(.semibold))
+                .tracking(0.6)
+                .foregroundStyle(badge.tone.color)
+        } else {
             Text(deckLabel)
                 .font(.erLabel)
                 .tracking(1.1)
                 .foregroundStyle(Color.er.textTertiary)
-            Spacer(minLength: 16)
-            VStack(spacing: 12) {
-                Text(card.word)
-                    .font(.system(size: isPattern ? 28 : 40, weight: .bold))
-                    .minimumScaleFactor(0.5)
+        }
+    }
+
+    @ViewBuilder
+    private var wordFront: some View {
+        Spacer(minLength: 16)
+        VStack(spacing: 12) {
+            Text(card.word)
+                .font(.system(size: isPattern ? 28 : 40, weight: .bold))
+                .minimumScaleFactor(0.5)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Color.er.text)
+            if !metaLine.isEmpty {
+                Text(metaLine)
+                    .font(.erMono)
+                    .foregroundStyle(Color.er.textSecondary)
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(Color.er.text)
-                if !metaLine.isEmpty {
-                    Text(metaLine)
-                        .font(.erMono)
-                        .foregroundStyle(Color.er.textSecondary)
-                        .multilineTextAlignment(.center)
-                }
-                if !isPattern {
-                    SpeakButton(text: card.word, size: 52)
-                        .padding(.top, 8)
-                }
             }
-            Spacer(minLength: 16)
+            if !isPattern {
+                SpeakButton(text: card.word, size: 52)
+                    .padding(.top, 8)
+            }
+        }
+        Spacer(minLength: 16)
+        Text("點卡片看答案")
+            .font(.footnote)
+            .foregroundStyle(Color.er.textTertiary)
+    }
+
+    /// 情境回想的正面：例句挖空＋中文翻譯，可以要一個字母的提示
+    @ViewBuilder
+    private func clozeFront(_ cloze: Cloze) -> some View {
+        Spacer(minLength: 16)
+        VStack(alignment: .leading, spacing: 16) {
+            Text("從例句想出這個字")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.er.textSecondary)
+            Text(clozeSentence(cloze))
+                .font(.title2.weight(.medium))
+                .foregroundStyle(Color.er.text)
+                .lineSpacing(6)
+                .fixedSize(horizontal: false, vertical: true)
+            if let zh = cloze.zh, !zh.isEmpty {
+                Text(zh)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.er.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        Spacer(minLength: 16)
+        HStack {
+            if let onHint, hints < cloze.letterCount - 1 {
+                Button(action: onHint) {
+                    Label("給一個字母", systemImage: "character.cursor.ibeam")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .tint(Color.er.text)
+            }
+            Spacer(minLength: 8)
             Text("點卡片看答案")
                 .font(.footnote)
                 .foregroundStyle(Color.er.textTertiary)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func clozeSentence(_ cloze: Cloze) -> AttributedString {
+        var blank = AttributedString(" " + cloze.hint(hints) + " ")
+        blank.font = .title2.weight(.bold).monospaced()
+        blank.kern = 2
+        blank.underlineStyle = .single
+        return AttributedString(cloze.before) + blank + AttributedString(cloze.after)
     }
 
     // MARK: 背面
@@ -163,6 +239,28 @@ struct FlashCardView: View {
             .scrollEdgeEffectHidden(true, for: .all)
         }
     }
+}
+
+/// 記憶卡正面左上角的狀態
+struct FlashCardBadge: Equatable {
+    enum Tone {
+        /// 逾期
+        case alert
+        /// 今天的新進度、新字
+        case info
+        case plain
+
+        var color: Color {
+            switch self {
+            case .alert: Color.er.ratingHard
+            case .info: Color.er.info
+            case .plain: Color.er.textSecondary
+            }
+        }
+    }
+
+    var text: String
+    var tone: Tone = .plain
 }
 
 /// 「≠ adapt 適應　≠ adult 成人」：跟原本的字不一樣的字母上色

@@ -112,11 +112,12 @@ struct DictionaryView: View {
                     Label("從照片選", systemImage: "photo")
                 }
             } label: {
+                // 搜尋框旁的控制鍵：玻璃圓鍵、黑白圖示
                 Image(systemName: "text.viewfinder")
                     .font(.title3.weight(.semibold))
-                    .foregroundStyle(Color.er.onPrimary)
+                    .foregroundStyle(Color.er.text)
                     .frame(width: 56, height: 56)
-                    .background(Color.er.primary, in: Circle())
+                    .glassEffect(.regular.interactive(), in: Circle())
             }
             .accessibilityLabel("拍照找片語和句型")
         }

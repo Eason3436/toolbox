@@ -6,6 +6,9 @@ enum StudyScope: String, Codable, Hashable {
     case examOverdue
     case examUnscheduled
     case examUpcoming
+    /// 考前清單「今天要背」：逾期的先、再今天的新進度（首頁「下一步」、清單底部的開始鍵）。
+    /// 逾期的字還是留在原本那天，只是一起背
+    case examDue
     /// 自主單字書：這個牌組今天到期的複習＋新字（照 FSRS 和每天新卡）
     case wordbook
 
@@ -25,12 +28,22 @@ enum StudyScope: String, Codable, Hashable {
         case .examOverdue: .overdue
         case .examUnscheduled: .unscheduled
         case .examUpcoming: .upcoming
-        case .wordbook: nil
+        case .examDue, .wordbook: nil
         }
     }
 
+    /// 這一輪從清單的哪幾區拿字（照順序）；自主單字書是空的
+    var examSections: [ExamStudyPlanner.Section] {
+        if self == .examDue { return [.overdue, .today] }
+        return examSection.map { [$0] } ?? []
+    }
+
+    /// 考前清單的一輪（只完成這份清單的任務）
+    var isExam: Bool { !examSections.isEmpty }
+
     var title: String {
-        examSection?.title ?? "自主單字書"
+        if self == .examDue { return "今天要背" }
+        return examSection?.title ?? "自主單字書"
     }
 }
 

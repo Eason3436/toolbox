@@ -163,7 +163,7 @@ struct WordProposalView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             CardTitle(title: "加入牌組", systemImage: "rectangle.stack.badge.plus",
-                      trailing: "\(proposal.items.filter(\.isLibrary).count) 單字庫 · \(proposal.items.filter { !$0.isLibrary }.count) AI 撰寫")
+                      trailing: "\(proposal.items.filter(\.isLibrary).count) 單字庫 · \(proposal.items.filter { !$0.isLibrary }.count) 新寫的")
             DeckNameField(name: proposal.deck, isEditable: isPending) { name in
                 session.editCard(cardID) { kind in
                     if case .words(var p) = kind { p.deck = name; kind = .words(p) }
@@ -365,7 +365,7 @@ private struct WordProposalRow: View {
                             .foregroundStyle(Color.er.textTertiary)
                     }
                     Spacer(minLength: 4)
-                    Chip(text: item.isLibrary ? "單字庫" : "AI 撰寫", style: item.isLibrary ? .muted : .info)
+                    Chip(text: item.isLibrary ? "單字庫" : "新寫的", style: item.isLibrary ? .muted : .info)
                 }
                 Text(item.zh.replacingOccurrences(of: "\n", with: "；"))
                     .font(.subheadline)
