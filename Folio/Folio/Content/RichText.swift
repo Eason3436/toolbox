@@ -77,9 +77,9 @@ struct RichText: Hashable, Sendable {
             } else if let href = span.href, let url = URL(string: href) {
                 piece.link = AppLink.rewrite(url)
             }
-            if let (fg, bg) = NotionColor.colors(span.color) {
-                if let fg { piece.foregroundColor = fg }
-                if let bg { piece.backgroundColor = bg }
+            if let colors = NotionColor.colors(span.color) {
+                if let fg = colors.0 { piece.foregroundColor = fg }
+                if let bg = colors.1 { piece.backgroundColor = bg }
             }
             if span.code {
                 piece.backgroundColor = piece.backgroundColor ?? Color.secondary.opacity(0.12)

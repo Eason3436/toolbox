@@ -117,7 +117,14 @@ actor NotionClient {
             "sorts": .array([.object(["timestamp": .string("last_edited_time"), "direction": .string("descending")])]),
         ]
         if let cursor { body["start_cursor"] = .string(cursor) }
-        let encodedQuery = propertyIDs.map { URLQueryItem(name: "filter_properties", value: $0) }
+        // 屬性 ID 已經是 URL 編碼過的；先解開再用安全的字元集重新編碼，避免 URLComponents 遇到不合法字元
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&=+;")
+        let encodedQuery = propertyIDs.compactMap { id -> URLQueryItem? in
+            let raw = id.removingPercentEncoding ?? id
+            guard let value = raw.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+            return URLQueryItem(name: "filter_properties", value: value)
+        }
         return try list(await request("POST", "data_sources/\(dataSourceID)/query", encodedQuery: encodedQuery, body: .object(body)))
     }
 
