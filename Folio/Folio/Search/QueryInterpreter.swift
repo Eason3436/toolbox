@@ -66,12 +66,9 @@ enum QueryInterpreter {
             }
         }
 
-        for word in openTaskWords {
-            if let found = text.range(of: word) {
-                intent.openTasksOnly = true
-                text.removeSubrange(found)
-                break
-            }
+        for word in openTaskWords where text.contains(word) {
+            intent.openTasksOnly = true
+            text = text.replacingOccurrences(of: word, with: " ")
         }
 
         for filler in fillers {
