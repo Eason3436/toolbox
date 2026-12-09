@@ -34,6 +34,9 @@ final class Outbox {
     /// 暫時 ID 換成正式 ID
     @ObservationIgnored var onIDResolved: ((String, String) -> Void)?
 
+    /// 新增區塊的 anchorID 是這個值時，放在上層的最前面
+    static let startAnchor = "start"
+
     private let context: ModelContext
     @ObservationIgnored private var inFlight: String?
     @ObservationIgnored private var scheduled: Task<Void, Never>?
@@ -387,7 +390,8 @@ final class Outbox {
             resolveBlock(local: op.targetID, json: found, op: op)
             return
         }
-        let created = try await client.appendChildren(parent, children: [op.payloadJSON], after: op.anchorID)
+        let atStart = op.anchorID == Self.startAnchor
+        let created = try await client.appendChildren(parent, children: [op.payloadJSON], after: atStart ? nil : op.anchorID, atStart: atStart)
         let match = created.first { json in
             BlockWrite.fingerprint(json) == op.intendedFingerprint && blockRecord(Self.id(json)) == nil
         } ?? (created.count == 1 ? created.first : nil)

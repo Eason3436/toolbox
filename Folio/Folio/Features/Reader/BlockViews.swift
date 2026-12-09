@@ -39,6 +39,7 @@ struct BlockView: View {
     let depth: Int
 
     @Environment(\.openRoute) private var openRoute
+    @Environment(\.toggleTodo) private var toggleTodo
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.blockSpacing) {
@@ -93,8 +94,7 @@ struct BlockView: View {
                 RichTextView(text: text, color: block.color)
             }
         case .todo(let text, let checked):
-            ListItem(marker: Image(systemName: checked ? "checkmark.square.fill" : "square")
-                .foregroundStyle(checked ? Color.accentColor : Color.secondary)) {
+            ListItem(marker: TodoMarker(checked: checked, blockID: block.id, toggle: toggleTodo)) {
                 RichTextView(text: text, color: block.color)
                     .foregroundStyle(checked ? .secondary : .primary)
                     .strikethrough(checked, color: .secondary)
@@ -161,6 +161,26 @@ struct BlockView: View {
             BlockList(blocks: block.children, depth: depth)
         case .unsupported(let type):
             UnsupportedBlockView(type: type)
+        }
+    }
+}
+
+/// 待辦的勾選框：閱讀時點一下就能勾，馬上更新、背景送到 Notion
+private struct TodoMarker: View {
+    let checked: Bool
+    let blockID: String
+    let toggle: ((String) -> Void)?
+
+    var body: some View {
+        let image = Image(systemName: checked ? "checkmark.square.fill" : "square")
+            .foregroundStyle(checked ? Color.accentColor : Color.secondary)
+        if let toggle {
+            Button { toggle(blockID) } label: { image.contentShape(.rect) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(checked ? "標成未完成" : "標成完成")
+                .appFeedback(.selection, trigger: checked)
+        } else {
+            image
         }
     }
 }

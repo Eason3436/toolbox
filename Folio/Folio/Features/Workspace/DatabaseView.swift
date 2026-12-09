@@ -1,16 +1,19 @@
 import SwiftData
 import SwiftUI
 
-/// 資料庫（資料來源）的列：清單檢視，顯示狀態、日期、選項等常用屬性。第一版只讀
+/// 資料庫（資料來源）的列：清單檢視，顯示狀態、日期、選項等常用屬性。可以新增項目、直接勾核取方塊
 struct DatabaseView: View {
     let dataSourceID: String
 
     @Environment(SyncEngine.self) private var sync
+    @Environment(Outbox.self) private var outbox
+    @Environment(\.openRoute) private var openRoute
     @Query private var source: [PageRecord]
     @Query private var rows: [PageRecord]
     @State private var error: String?
     @State private var loading = false
     @State private var sort: RowSort = .edited
+    @State private var addingItem = false
 
     enum RowSort: String, CaseIterable, Identifiable {
         case edited, due, title
@@ -60,9 +63,21 @@ struct DatabaseView: View {
                 .contextMenu { PageContextMenu(page: row) }
             }
         }
-        .listStyle(.plain)
+        .listStyle(.insetGrouped)
         .navigationTitle(source.first?.displayTitle ?? "資料庫")
+        .sheet(isPresented: $addingItem) {
+            if let source = source.first {
+                NewItemSheet(source: source) { id in openRoute(.page(id)) }
+            }
+        }
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { addingItem = true } label: {
+                    Image(systemName: "plus")
+                }
+                .disabled(source.first == nil || !(sync.isConnected || (source.first?.isSample ?? false)))
+                .accessibilityLabel("新增項目")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Picker("排序", selection: $sort) {
@@ -100,15 +115,26 @@ struct DatabaseView: View {
 struct DatabaseRowView: View {
     let page: PageRecord
 
+    @Environment(\.modelContext) private var context
+    @Environment(Outbox.self) private var outbox
+    @Environment(SyncEngine.self) private var sync
+
     var body: some View {
         let values = PropertyValue.parse(page.properties)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 if let checkbox = values.first(where: { if case .checkbox = $0.kind { return true }; return false }),
                    case .checkbox(let checked) = checkbox.kind {
-                    Image(systemName: checked ? "checkmark.square.fill" : "square")
-                        .foregroundStyle(checked ? Color.accentColor : .secondary)
-                        .accessibilityLabel(checked ? "已完成" : "未完成")
+                    Button {
+                        PageWriter.toggleCheckbox(page, property: checkbox.name, context: context, outbox: outbox, sync: sync)
+                    } label: {
+                        Image(systemName: checked ? "checkmark.square.fill" : "square")
+                            .foregroundStyle(checked ? Color.accentColor : .secondary)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(checked ? "標成未完成" : "標成完成")
+                    .appFeedback(.selection, trigger: checked)
                 }
                 Text(page.displayTitle).font(.body).lineLimit(2)
             }

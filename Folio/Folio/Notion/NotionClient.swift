@@ -142,10 +142,12 @@ actor NotionClient {
         try await request("PATCH", "blocks/\(blockID)", body: body)
     }
 
-    /// 在 parent 底下新增區塊。after 是同一層的前一個區塊；nil 代表放到最後
-    func appendChildren(_ parentID: String, children: [JSONValue], after: String?) async throws -> [JSONValue] {
+    /// 在 parent 底下新增區塊。after 是同一層的前一個區塊；nil 代表放到最後，atStart 放到最前面
+    func appendChildren(_ parentID: String, children: [JSONValue], after: String?, atStart: Bool = false) async throws -> [JSONValue] {
         var body: [String: JSONValue] = ["children": .array(children)]
-        if let after {
+        if atStart {
+            body["position"] = .object(["type": .string("start")])
+        } else if let after {
             body["position"] = .object(["type": .string("after_block"), "after_block": .object(["id": .string(after)])])
         }
         let json = try await request("PATCH", "blocks/\(parentID)/children", body: .object(body))

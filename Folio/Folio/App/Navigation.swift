@@ -14,8 +14,10 @@ struct Route: Hashable {
     var id: String
     /// 從首頁卡片打開時用 zoom 轉場，從來源延伸出去
     var zoom = false
+    /// 打開就進入編輯（新增的筆記）
+    var edit = false
 
-    static func page(_ id: String, zoom: Bool = false) -> Route { Route(kind: .page, id: id, zoom: zoom) }
+    static func page(_ id: String, zoom: Bool = false, edit: Bool = false) -> Route { Route(kind: .page, id: id, zoom: zoom, edit: edit) }
 
     static func record(_ record: PageRecord, zoom: Bool = false) -> Route {
         switch record.kind {
@@ -89,7 +91,7 @@ struct RouteDestination: View {
 
     var body: some View {
         switch route.kind {
-        case .page: PageReaderView(pageID: route.id)
+        case .page: PageScreen(routeID: route.id, startEditing: route.edit)
         case .dataSource: DatabaseView(dataSourceID: route.id)
         case .database: DatabaseResolverView(databaseID: route.id)
         }
