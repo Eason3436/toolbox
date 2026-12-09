@@ -5,6 +5,8 @@ struct SettingsView: View {
     @Environment(SyncEngine.self) private var sync
     @Environment(SearchService.self) private var search
     @Environment(SummaryService.self) private var summaries
+    @Environment(Outbox.self) private var outbox
+    @Environment(\.modelContext) private var context
     @AppStorage(SettingsKeys.appearance) private var appearance = AppearanceMode.system.rawValue
     @AppStorage(SettingsKeys.haptics) private var haptics = true
     @AppStorage(SettingsKeys.displayName) private var displayName = ""
@@ -14,6 +16,15 @@ struct SettingsView: View {
     @State private var confirmClear = false
     @State private var imageBytes = 0
     @State private var summaryCount = 0
+    @AppStorage(SettingsKeys.newNoteParent) private var newNoteParent = ""
+    @AppStorage(SettingsKeys.todoDataSource) private var todoDataSource = ""
+    @AppStorage(SettingsKeys.todoDateProperty) private var todoDateProperty = ""
+    @State private var picking: PickTarget?
+
+    private enum PickTarget: String, Identifiable {
+        case noteParent, todoSource
+        var id: String { rawValue }
+    }
 
     var body: some View {
         Form {
@@ -22,6 +33,8 @@ struct SettingsView: View {
             Section("首頁") {
                 TextField("稱呼（例如名字，留空就只顯示問候）", text: $displayName)
             }
+
+            writingSection
 
             Section("外觀") {
                 Picker("外觀", selection: $appearance) {
@@ -83,6 +96,21 @@ struct SettingsView: View {
                 if enabled { await sync.rebuildIndex() } else { await SpotlightIndex.removeAll() }
             }
         }
+        .sheet(item: $picking) { target in
+            switch target {
+            case .noteParent:
+                PagePickerSheet(title: "新增筆記位置", kind: .page, selectedID: newNoteParent.nilIfEmpty,
+                                message: "首頁右上角的新增筆記會放在這一頁底下。") { page, _ in
+                    newNoteParent = page.notionID
+                }
+            case .todoSource:
+                PagePickerSheet(title: "待辦資料庫", kind: .dataSource, selectedID: todoDataSource.nilIfEmpty,
+                                message: "擷取的待辦事項預設加到這個資料庫；首頁的今日待辦用它的日期欄位。") { page, _ in
+                    todoDataSource = page.notionID
+                    todoDateProperty = dateProperties(of: page).first ?? ""
+                }
+            }
+        }
         .confirmationDialog("清除本機快取？", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("清除", role: .destructive) {
                 Task {
@@ -94,7 +122,7 @@ struct SettingsView: View {
                 }
             }
         } message: {
-            Text("Notion 上的資料不會被刪除。")
+            Text(unsentWarning + "Notion 上的資料不會被刪除。")
         }
         .confirmationDialog("中斷與 Notion 的連線？", isPresented: $confirmDisconnect, titleVisibility: .visible) {
             Button("中斷連線", role: .destructive) {
@@ -106,7 +134,55 @@ struct SettingsView: View {
                 }
             }
         } message: {
-            Text("會刪掉金鑰和這台 iPhone 上的所有快取。Notion 上的資料不會被刪除。")
+            Text(unsentWarning + "會刪掉金鑰和這台 iPhone 上的所有快取。Notion 上的資料不會被刪除。")
+        }
+    }
+
+    /// 清除快取、中斷連線會連還沒送出的修改一起刪掉，要先講清楚
+    private var unsentWarning: String {
+        outbox.pendingCount > 0 ? "還有 \(outbox.pendingCount.formatted()) 項修改沒送到 Notion，會一起刪掉。" : ""
+    }
+
+    private func record(_ id: String) -> PageRecord? {
+        guard !id.isEmpty else { return nil }
+        var descriptor = FetchDescriptor<PageRecord>(predicate: #Predicate { $0.notionID == id })
+        descriptor.fetchLimit = 1
+        return try? context.fetch(descriptor).first
+    }
+
+    private func dateProperties(of source: PageRecord) -> [String] {
+        SchemaProperty.parse(source.properties).filter { $0.type == "date" }.map(\.name)
+    }
+
+    private var writingSection: some View {
+        Section {
+            Button { picking = .noteParent } label: {
+                LabeledContent("新增筆記位置", value: record(newNoteParent)?.displayTitle ?? "每次詢問")
+            }
+            .foregroundStyle(.primary)
+            Button { picking = .todoSource } label: {
+                LabeledContent("待辦資料庫", value: record(todoDataSource)?.displayTitle ?? "未設定")
+            }
+            .foregroundStyle(.primary)
+            if let source = record(todoDataSource) {
+                let dates = dateProperties(of: source)
+                if !dates.isEmpty {
+                    Picker("日期欄位", selection: $todoDateProperty) {
+                        ForEach(dates, id: \.self) { Text($0).tag($0) }
+                    }
+                }
+            }
+            if !newNoteParent.isEmpty || !todoDataSource.isEmpty {
+                Button("清除預設位置", role: .destructive) {
+                    newNoteParent = ""
+                    todoDataSource = ""
+                    todoDateProperty = ""
+                }
+            }
+        } header: {
+            Text("編輯")
+        } footer: {
+            Text("修改會先存在這台 iPhone，再依序送到 Notion；離線時會等連線後送出。Notion 上也改過的內容會請你決定保留哪一份。")
         }
     }
 
@@ -133,7 +209,7 @@ struct SettingsView: View {
             Text("Notion")
         } footer: {
             if sync.isConnected {
-                Text("App 只讀得到你分享給整合的頁面。回到 App、下拉重新整理或打開頁面時會同步，不保證在背景即時更新。")
+                Text("App 只看得到你分享給整合的頁面。回到 App、下拉重新整理或打開頁面時會同步，不保證在背景即時更新。")
             }
         }
     }
@@ -177,13 +253,13 @@ struct ConnectNotionView: View {
 
             Section("怎麼拿到金鑰") {
                 Step(number: 1, text: "在電腦開啟 notion.so/profile/integrations，新增一個 Internal 整合。")
-                Step(number: 2, text: "權限勾選「讀取內容」。之後要在 App 裡編輯時再加「更新內容」「插入內容」。")
+                Step(number: 2, text: "權限勾選「讀取內容」「更新內容」「插入內容」。只勾讀取也可以，但就不能在 App 裡編輯。")
                 Step(number: 3, text: "複製 Internal Integration Secret，貼到上面。")
                 Step(number: 4, text: "在 Notion 打開要看的頁面，從 ⋯ › 連線 加入這個整合。子頁面會一起分享。")
             }
 
             Section {
-                Text("金鑰只存在這台 iPhone 的鑰匙圈，不會上傳或寫進紀錄。App 不會修改 Notion 上的資料（這一版只讀）。")
+                Text("金鑰只存在這台 iPhone 的鑰匙圈，不會上傳或寫進紀錄。只有你在 App 裡編輯、勾選或確認加入待辦時才會寫回 Notion；刪除的區塊會放進 Notion 的垃圾桶，可以復原。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

@@ -92,19 +92,32 @@ enum Favorites {
     }
 }
 
-/// 低干擾的同步狀態：平常只是一個小圖示，同步中轉圈，離線或失敗才換圖示
+/// 低干擾的同步狀態：平常只是一個小圖示，同步中轉圈，離線、失敗或有修改等著送才換圖示
 struct SyncStatusView: View {
     @Environment(SyncEngine.self) private var sync
+    @Environment(Outbox.self) private var outbox
     @State private var showsDetail = false
+    @State private var showsChanges = false
 
     var body: some View {
         Button { showsDetail = true } label: {
             Group {
-                switch sync.phase {
-                case .syncing: ProgressView().controlSize(.small)
-                case .offline: Image(systemName: "icloud.slash")
-                case .failed: Image(systemName: "exclamationmark.icloud")
-                case .idle: Image(systemName: sync.isConnected ? "checkmark.icloud" : "icloud")
+                if outbox.attentionCount > 0 {
+                    Image(systemName: "exclamationmark.icloud").foregroundStyle(.orange)
+                } else {
+                    switch sync.phase {
+                    case .syncing: ProgressView().controlSize(.small)
+                    case .offline: Image(systemName: "icloud.slash")
+                    case .failed: Image(systemName: "exclamationmark.icloud")
+                    case .idle:
+                        if outbox.isSending {
+                            ProgressView().controlSize(.small)
+                        } else if outbox.pendingCount > 0 {
+                            Image(systemName: "icloud.and.arrow.up")
+                        } else {
+                            Image(systemName: sync.isConnected ? "checkmark.icloud" : "icloud")
+                        }
+                    }
                 }
             }
             .foregroundStyle(.secondary)
@@ -118,18 +131,45 @@ struct SyncStatusView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+                if outbox.pendingCount > 0 {
+                    Text(pendingLine)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Button("查看修改") {
+                        showsDetail = false
+                        showsChanges = true
+                    }
+                    .font(.footnote.weight(.medium))
+                    .padding(.top, 2)
+                }
             }
             .padding()
+            .frame(minWidth: 220, alignment: .leading)
             .presentationCompactAdaptation(.popover)
+        }
+        .sheet(isPresented: $showsChanges) {
+            NavigationStack { PendingChangesView() }
         }
     }
 
+    private var pendingLine: String {
+        let waiting = outbox.pendingCount - outbox.attentionCount
+        var parts: [String] = []
+        if waiting > 0 { parts.append("\(waiting.formatted()) 項修改等著送出") }
+        if outbox.attentionCount > 0 { parts.append("\(outbox.attentionCount.formatted()) 項需要你確認") }
+        return parts.joined(separator: "，")
+    }
+
     private var label: String {
+        if outbox.attentionCount > 0 { return "有修改需要你確認" }
         switch sync.phase {
-        case .syncing(let text): text
-        case .offline: "離線中，顯示本機資料"
-        case .failed(let message): message
-        case .idle: sync.isConnected ? "已同步" : "尚未連接 Notion"
+        case .syncing(let text): return text
+        case .offline: return outbox.pendingCount > 0 ? "離線中，修改會在連線後送出" : "離線中，顯示本機資料"
+        case .failed(let message): return message
+        case .idle:
+            if outbox.isSending { return "正在儲存到 Notion" }
+            if outbox.pendingCount > 0 { return "有修改還沒送出" }
+            return sync.isConnected ? "已同步" : "尚未連接 Notion"
         }
     }
 }
