@@ -16,6 +16,8 @@ struct RichSpan: Hashable, Sendable {
     var color = "default"
     /// 提及頁面／資料庫時的 ID（點了在 App 裡打開）
     var mentionedPageID: String?
+    /// 提及、方程式的原始 JSON：寫回 Notion 時原樣保留
+    var raw: JSONValue?
 }
 
 struct RichText: Hashable, Sendable {
@@ -36,6 +38,7 @@ struct RichText: Hashable, Sendable {
         let a = item["annotations"]
         var span = RichSpan(text: item["plain_text"]?.string ?? item["text"]?["content"]?.string ?? "")
         span.href = item["href"]?.string ?? item["text"]?["link"]?["url"]?.string
+        if item["type"]?.string != "text" { span.raw = item }
         span.bold = a?["bold"]?.bool ?? false
         span.italic = a?["italic"]?.bool ?? false
         span.strikethrough = a?["strikethrough"]?.bool ?? false

@@ -1,10 +1,11 @@
 import Foundation
 import SwiftData
 
-/// 同步引擎（第一階段：唯讀）。
+/// 同步引擎。
 ///
 /// 讀取流程：畫面先顯示本機快取 → 背景向 Notion 取變更 → 局部更新本機資料 → 更新搜尋索引；
 /// AI 摘要用內容雜湊判斷是否過期，所以這裡不用另外通知。
+/// 寫入：畫面先改本機，再交給 Outbox 照順序送出。某頁還有修改沒送完、或正在編輯時，不用 Notion 的版本覆蓋本機內容。
 /// 不假設 iOS 允許 App 在背景一直跑；回到前景、下拉、打開頁面時才同步。
 @MainActor
 @Observable
@@ -24,9 +25,13 @@ final class SyncEngine {
     private(set) var lastSyncedAt: Date?
     private(set) var isConnected = NotionCredentials.isConnected
     private(set) var workspaceName: String?
+    /// 正在編輯的頁面：同步不要覆蓋它的區塊
+    private(set) var editingPages: Set<String> = []
 
     private let context: ModelContext
     private let search: SearchService
+    let outbox: Outbox
+    private var textTasks: [String: Task<Void, Never>] = [:]
     private var workspaceTask: Task<Void, Never>?
     private var contentTasks: [String: Task<Void, Never>] = [:]
 
@@ -38,11 +43,25 @@ final class SyncEngine {
         static let workspace = "sync.workspaceName"
     }
 
-    init(context: ModelContext, search: SearchService) {
+    init(context: ModelContext, search: SearchService, outbox: Outbox) {
         self.context = context
         self.search = search
+        self.outbox = outbox
         lastSyncedAt = defaults.object(forKey: Keys.lastSync) as? Date
         workspaceName = defaults.string(forKey: Keys.workspace)
+        outbox.onPageSettled = { [weak self] pageID in
+            guard let self, !self.editingPages.contains(pageID) else { return }
+            self.loadContent(pageID)
+        }
+        outbox.onContentChanged = { [weak self] pageID in self?.contentDidChange(pageID, delay: .zero) }
+        outbox.onIDResolved = { [weak self] local, real in
+            guard let self else { return }
+            if self.editingPages.remove(local) != nil { self.editingPages.insert(real) }
+            Task {
+                await self.search.remove([local])
+                self.contentDidChange(real, delay: .zero)
+            }
+        }
     }
 
     private var client: NotionClient? { NotionClient.stored() }
@@ -76,8 +95,9 @@ final class SyncEngine {
         await clearCache()
     }
 
-    /// 清除本機快取（頁面、區塊、AI 摘要、搜尋索引）。第一階段沒有待同步的修改，所以不用先送出
+    /// 清除本機快取（頁面、區塊、AI 摘要、搜尋索引、還沒送出的修改）。畫面會先提醒還有幾項修改沒送出
     func clearCache() async {
+        outbox.removeAll()
         try? context.delete(model: BlockRecord.self)
         try? context.delete(model: SummaryRecord.self)
         try? context.delete(model: PageRecord.self)
@@ -95,6 +115,7 @@ final class SyncEngine {
     /// 回到前景時呼叫：一天做一次完整掃描（處理刪除、撤銷授權），其他時候只取最近改過的
     func syncIfNeeded() {
         guard isConnected else { return }
+        outbox.flush()
         if let last = lastSyncedAt, Date.now.timeIntervalSince(last) < 60 { return }
         let lastFull = defaults.object(forKey: Keys.lastFull) as? Date
         let needsFull = lastFull.map { Date.now.timeIntervalSince($0) > 86_400 } ?? true
@@ -111,6 +132,7 @@ final class SyncEngine {
 
     /// 下拉重新整理：等同步結束
     func refresh() async {
+        outbox.flush()
         if workspaceTask == nil { sync(full: false) }
         await workspaceTask?.value
     }
@@ -182,8 +204,10 @@ final class SyncEngine {
     private func upsert(_ item: NotionItem, into existing: inout [String: PageRecord]) -> (PageRecord, Bool) {
         if let record = existing[item.id] {
             let changed = record.lastEditedTime != item.lastEditedTime || record.title != item.title
+            // 還有修改沒送出：標題、屬性先用本機的，送完再以 Notion 為準
+            let hasLocalEdits = outbox.hasChanges(item.id)
             record.kindRaw = item.kind.rawValue
-            record.title = item.title
+            if !hasLocalEdits { record.title = item.title }
             record.iconEmoji = item.iconEmoji
             // 資料來源已經解析到資料庫的上層時，不要被 search 結果的資料庫 ID 蓋回去
             if !(item.kind == .dataSource && item.parentKind == .database && record.parentKind == .page) {
@@ -194,7 +218,7 @@ final class SyncEngine {
             record.url = item.url
             record.createdTime = item.createdTime
             record.lastEditedTime = item.lastEditedTime
-            if let properties = item.properties, properties.object?.isEmpty == false {
+            if !hasLocalEdits, let properties = item.properties, properties.object?.isEmpty == false {
                 // 2026-12-01 起搜尋只回標題屬性；已經有完整屬性時，只更新標題，不要把其他屬性洗掉
                 record.propertiesJSON = Self.mergeProperties(old: record.propertiesJSON, new: properties)
             }
@@ -253,7 +277,8 @@ final class SyncEngine {
 
     /// 打開頁面時呼叫。有快取就先顯示，背景檢查有沒有新版本
     func loadContent(_ pageID: String, force: Bool = false) {
-        guard isConnected, contentTasks[pageID] == nil else { return }
+        // 還沒送到 Notion 的新頁面沒有東西可抓
+        guard isConnected, contentTasks[pageID] == nil, !NotionID.isLocal(pageID) else { return }
         loadingPages.insert(pageID)
         contentTasks[pageID] = Task { [weak self] in
             await self?.fetchContent(pageID, force: force)
@@ -284,7 +309,13 @@ final class SyncEngine {
             var existing: [String: PageRecord] = [:]
             if let current = record(pageID) { existing[pageID] = current }
             let (page, _) = upsert(item, into: &existing)
-            if let properties = item.properties { page.propertiesJSON = properties.encoded() }
+            if let properties = item.properties, !outbox.hasChanges(pageID) { page.propertiesJSON = properties.encoded() }
+
+            // 本機有還沒送出的修改，或正在編輯：不用 Notion 的版本覆蓋，送完／編輯完再抓
+            if outbox.hasChanges(pageID) || editingPages.contains(pageID) {
+                try? context.save()
+                return
+            }
 
             // last_edited_time 只到分鐘：剛抓完又在同一分鐘內被改過的情況，2 分鐘內一律重抓
             if !force, let editedAt = page.contentEditedTime, editedAt == item.lastEditedTime,
@@ -295,8 +326,9 @@ final class SyncEngine {
             }
 
             let rows = try await fetchBlockTree(pageID, client: client)
-            try? context.delete(model: BlockRecord.self, where: #Predicate { $0.pageID == pageID })
-            for row in rows { context.insert(row) }
+            // 抓的途中開始編輯或有新修改：這次的結果不套用
+            if outbox.hasChanges(pageID) || editingPages.contains(pageID) { return }
+            replaceBlocks(of: pageID, with: rows)
 
             let tree = BlockTree.build(rows.map { BlockTree.Row(blockID: $0.blockID, parentBlockID: $0.parentBlockID, order: $0.order, raw: $0.raw) })
             let text = PlainText.render(tree)
@@ -312,8 +344,8 @@ final class SyncEngine {
         } catch let error as NotionError {
             switch error {
             case .notFound, .forbidden:
-                // 刪除或撤銷授權：本機快取、索引、AI 快取一起移除
-                await removePages([pageID])
+                // 刪除或撤銷授權：本機快取、索引、AI 快取一起移除（還有修改沒送出的先留著，讓使用者在待同步清單處理）
+                if !outbox.hasChanges(pageID) { await removePages([pageID]) }
             default:
                 break
             }
@@ -322,6 +354,26 @@ final class SyncEngine {
         } catch {
             pageErrors[pageID] = error.localizedDescription
         }
+    }
+
+    /// 就地更新區塊：同一個區塊沿用原本的紀錄（畫面不會整個重建），新的插入、不見的刪除
+    private func replaceBlocks(of pageID: String, with rows: [BlockRecord]) {
+        let current = (try? context.fetch(FetchDescriptor<BlockRecord>(predicate: #Predicate { $0.pageID == pageID }))) ?? []
+        var byKey = Dictionary(current.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        for row in rows {
+            if let existing = byKey.removeValue(forKey: row.key) {
+                existing.parentBlockID = row.parentBlockID
+                existing.order = row.order
+                existing.depth = row.depth
+                existing.type = row.type
+                existing.hasChildren = row.hasChildren
+                if existing.raw != row.raw { existing.raw = row.raw }
+                existing.lastEditedTime = row.lastEditedTime
+            } else {
+                context.insert(row)
+            }
+        }
+        for gone in byKey.values { context.delete(gone) }
     }
 
     /// 依層抓整頁的區塊（子頁面、子資料庫的內容屬於別的頁面，不往下抓）
@@ -391,7 +443,7 @@ final class SyncEngine {
             for json in page.results {
                 guard let item = NotionItem(json) else { continue }
                 let (record, didChange) = upsert(item, into: &existing)
-                if let properties = item.properties { record.propertiesJSON = properties.encoded() }
+                if let properties = item.properties, !outbox.hasChanges(item.id) { record.propertiesJSON = properties.encoded() }
                 if didChange { changed.append(item.id) }
                 fetched += 1
             }
@@ -409,6 +461,47 @@ final class SyncEngine {
         guard let client, let json = try? await client.database(databaseID),
               let first = json["data_sources"]?.array?.first?["id"]?.string else { return nil }
         return NotionID.normalize(first)
+    }
+
+    // MARK: - 編輯
+
+    /// 開始編輯：同步先不要覆蓋這頁
+    func beginEditing(_ pageID: String) {
+        editingPages.insert(pageID)
+    }
+
+    /// 編輯完：修改都送出後再跟 Notion 對一次
+    func endEditing(_ pageID: String) {
+        let id = outbox.resolve(pageID)
+        editingPages.remove(pageID)
+        editingPages.remove(id)
+        contentDidChange(id, delay: .zero)
+        outbox.flush()
+        if !outbox.hasChanges(id), !NotionID.isLocal(id) { loadContent(id) }
+    }
+
+    /// 本機內容改了：稍後重算純文字、雜湊（摘要因此知道過期）和搜尋索引。打字時不會每個字都重算
+    func contentDidChange(_ pageID: String, delay: Duration = .seconds(2)) {
+        textTasks[pageID]?.cancel()
+        textTasks[pageID] = Task { [weak self] in
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard !Task.isCancelled, let self else { return }
+            self.textTasks[pageID] = nil
+            await self.recomputeText(pageID)
+        }
+    }
+
+    private func recomputeText(_ pageID: String) async {
+        guard let page = record(pageID) else { return }
+        let blocks = (try? context.fetch(FetchDescriptor<BlockRecord>(predicate: #Predicate { $0.pageID == pageID }))) ?? []
+        let rows = blocks.map { BlockTree.Row(blockID: $0.blockID, parentBlockID: $0.parentBlockID, order: $0.order, raw: $0.raw) }
+        let text = await Task.detached(priority: .utility) { PlainText.render(BlockTree.build(rows)) }.value
+        guard page.plainText != text else { return }
+        page.plainText = text
+        page.contentHash = PlainText.hash(text)
+        if page.contentFetchedAt == nil { page.contentFetchedAt = .now }
+        try? context.save()
+        await reindex([page])
     }
 
     // MARK: - 預先下載、索引

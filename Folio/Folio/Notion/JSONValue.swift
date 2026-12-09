@@ -96,7 +96,15 @@ enum NotionDate {
 
 /// Notion ID 統一成小寫、有連字號的 UUID，比對時才不會因為格式不同而對不上
 enum NotionID {
+    /// 還沒送到 Notion 的新區塊／新頁面用的暫時 ID
+    static let localPrefix = "local-"
+
+    static func makeLocal() -> String { localPrefix + UUID().uuidString.lowercased() }
+
+    static func isLocal(_ id: String?) -> Bool { id?.hasPrefix(localPrefix) ?? false }
+
     static func normalize(_ raw: String) -> String {
+        if raw.hasPrefix(localPrefix) { return raw }
         let hex = raw.lowercased().filter { $0.isHexDigit }
         guard hex.count == 32 else { return raw.lowercased() }
         let chars = Array(hex)

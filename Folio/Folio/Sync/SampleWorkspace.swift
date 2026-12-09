@@ -34,6 +34,7 @@ enum SampleWorkspace {
         let debate = page("debate", "辯論課筆記", "🗣️", parent: notes, edited: ago(2))
         let bio = page("bio", "生物：胺基酸與蛋白質", "🧬", parent: notes, edited: ago(26))
         let todos = page("todos", "學校待辦", "✅", parent: school, edited: ago(5), kind: .dataSource)
+        todos.propertiesJSON = sampleSchema().encoded()
         let visits = page("visits", "大學參訪", "🎓", parent: nil, edited: ago(72))
         let projects = page("projects", "個人專案", "🛠️", parent: nil, edited: ago(120))
         let welcome = page("welcome", "歡迎使用 Folio", "👋", parent: nil, edited: ago(0.2))
@@ -141,6 +142,23 @@ enum SampleWorkspace {
             "科目": .object(selectValue),
         ]
         return .object(properties)
+    }
+
+    /// 「學校待辦」資料來源的欄位（編輯屬性、新增項目時用）
+    private static func sampleSchema() -> JSONValue {
+        func options(_ list: [(String, String)]) -> JSONValue {
+            .object(["options": .array(list.map { JSONValue.object(["name": .string($0.0), "color": .string($0.1)]) })])
+        }
+        func property(_ id: String, _ name: String, _ type: String, _ body: JSONValue) -> JSONValue {
+            .object(["id": .string(id), "name": .string(name), "type": .string(type), type: body])
+        }
+        let schema: [String: JSONValue] = [
+            "名稱": property("title", "名稱", "title", .object([:])),
+            "狀態": property("s", "狀態", "status", options([("未開始", "default"), ("進行中", "blue"), ("完成", "green")])),
+            "截止日": property("d", "截止日", "date", .object([:])),
+            "科目": property("c", "科目", "select", options([("英文", "purple"), ("化學", "purple"), ("生物", "purple"), ("社團", "purple")])),
+        ]
+        return .object(schema)
     }
 
     private static func statusColor(_ status: String) -> String {

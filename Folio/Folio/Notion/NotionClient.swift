@@ -11,6 +11,8 @@ enum NotionError: Error, LocalizedError, Equatable {
     case server(Int)
     case network(String)
     case decoding
+    /// 寫入送出後沒收到回應（逾時、斷線、5xx）：Notion 可能已經套用，也可能沒有。要先查證再決定重不重送
+    case uncertain
 
     var errorDescription: String? {
         switch self {
@@ -23,6 +25,7 @@ enum NotionError: Error, LocalizedError, Equatable {
         case .server(let code): "Notion 伺服器暫時有問題（\(code)），稍後再試。"
         case .network: "目前連不上 Notion，先顯示本機資料。"
         case .decoding: "Notion 回傳的資料格式看不懂。"
+        case .uncertain: "沒收到 Notion 的回應，會先確認修改有沒有送達再決定要不要重送。"
         }
     }
 
@@ -98,6 +101,10 @@ actor NotionClient {
         return try list(await request("GET", "blocks/\(blockID)/children", query: query))
     }
 
+    func block(_ blockID: String) async throws -> JSONValue {
+        try await request("GET", "blocks/\(blockID)")
+    }
+
     func page(_ pageID: String) async throws -> JSONValue {
         try await request("GET", "pages/\(pageID)")
     }
@@ -126,6 +133,40 @@ actor NotionClient {
             return URLQueryItem(name: "filter_properties", value: value)
         }
         return try list(await request("POST", "data_sources/\(dataSourceID)/query", encodedQuery: encodedQuery, body: .object(body)))
+    }
+
+    // MARK: - 寫入
+
+    /// 只更新區塊的內容（rich_text、checked）。沒有送的欄位（顏色、圖示、子區塊）Notion 不會動
+    func updateBlock(_ blockID: String, body: JSONValue) async throws -> JSONValue {
+        try await request("PATCH", "blocks/\(blockID)", body: body)
+    }
+
+    /// 在 parent 底下新增區塊。after 是同一層的前一個區塊；nil 代表放到最後
+    func appendChildren(_ parentID: String, children: [JSONValue], after: String?) async throws -> [JSONValue] {
+        var body: [String: JSONValue] = ["children": .array(children)]
+        if let after {
+            body["position"] = .object(["type": .string("after_block"), "after_block": .object(["id": .string(after)])])
+        }
+        let json = try await request("PATCH", "blocks/\(parentID)/children", body: .object(body))
+        return json["results"]?.array ?? []
+    }
+
+    /// 刪除＝移到垃圾桶（Notion 仍可復原）
+    func trashBlock(_ blockID: String) async throws -> JSONValue {
+        try await request("DELETE", "blocks/\(blockID)")
+    }
+
+    func restoreBlock(_ blockID: String) async throws -> JSONValue {
+        try await request("PATCH", "blocks/\(blockID)", body: .object(["in_trash": .bool(false)]))
+    }
+
+    func updatePage(_ pageID: String, properties: JSONValue) async throws -> JSONValue {
+        try await request("PATCH", "pages/\(pageID)", body: .object(["properties": properties]))
+    }
+
+    func createPage(_ body: JSONValue) async throws -> JSONValue {
+        try await request("POST", "pages", body: body)
     }
 
     // MARK: - 請求
@@ -193,6 +234,8 @@ actor NotionClient {
                     try await Task.sleep(for: .seconds(Double(attempt) * 1.5))
                     continue
                 }
+                // 寫入：確定沒送出去（沒網路、找不到主機）才算離線；送出後才斷的，結果不確定
+                if !idempotent, !Self.neverSent(error.code) { throw NotionError.uncertain }
                 throw NotionError.network(error.code.rawValue.description)
             }
             guard let http = response as? HTTPURLResponse else { throw NotionError.decoding }
@@ -201,8 +244,9 @@ actor NotionClient {
             case 200..<300:
                 guard let json = JSONValue.decode(data) else { throw NotionError.decoding }
                 return json
-            case 429, 529:
-                guard attempt < 5 else { throw NotionError.rateLimited }
+            case 429, 529, 409:
+                // 409 是 Notion 的交易衝突：請求沒有被套用，可以安全重試
+                guard attempt < 5 else { throw http.statusCode == 409 ? NotionError.server(409) : NotionError.rateLimited }
                 let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init) ?? Double(attempt * 2)
                 pushBack(seconds: min(retryAfter, 120))
                 appLog.info("Notion 限流，\(retryAfter, privacy: .public) 秒後重試")
@@ -212,6 +256,8 @@ actor NotionClient {
                     try await Task.sleep(for: .seconds(Double(attempt) * 2))
                     continue
                 }
+                // 寫入遇到 5xx 可能已經寫進去了，不盲目重送
+                if !idempotent { throw NotionError.uncertain }
                 throw NotionError.server(http.statusCode)
             default:
                 let error = JSONValue.decode(data)
@@ -224,6 +270,18 @@ actor NotionClient {
                 default: throw NotionError.validation(message.isEmpty ? "\(http.statusCode)" : message)
                 }
             }
+        }
+    }
+
+    /// 這些錯誤代表請求根本沒離開手機
+    private static func neverSent(_ code: URLError.Code) -> Bool {
+        switch code {
+        case .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
+             .internationalRoamingOff, .dataNotAllowed, .callIsActive, .secureConnectionFailed,
+             .appTransportSecurityRequiresSecureConnection:
+            true
+        default:
+            false
         }
     }
 }

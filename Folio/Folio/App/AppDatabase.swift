@@ -10,6 +10,7 @@ enum AppDatabase {
         PageRecord.self,
         BlockRecord.self,
         SummaryRecord.self,
+        PendingOperation.self,
     ])
 
     static let container: ModelContainer = make()
@@ -25,7 +26,7 @@ enum AppDatabase {
         if let container = try? ModelContainer(for: schema, configurations: config) {
             return container
         }
-        // 打不開：舊檔改名留著，開新的。快取都能從 Notion 重新同步，不會掉使用者資料
+        // 打不開：舊檔改名留著，開新的。快取都能從 Notion 重新同步；還沒送出的修改留在舊檔裡，不會被覆寫
         moveAside(storeURL)
         if let container = try? ModelContainer(for: schema, configurations: config) {
             return container
