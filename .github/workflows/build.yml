@@ -15,6 +15,8 @@ on:
       - ".github/workflows/sweep.yml"
       - "DrivePlayer/**"
       - ".github/workflows/driveplayer.yml"
+      - "Folio/**"
+      - ".github/workflows/folio.yml"
   workflow_dispatch:
 
 permissions:

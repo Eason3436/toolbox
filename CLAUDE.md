@@ -19,6 +19,7 @@
 | EnRecall 背單字（主畫面名稱 Lexi） | `main` | `EnRecall/` | `enrecall.yml` | [`enrecall-latest`/EnRecall.ipa](https://github.com/Eason3436/toolbox/releases/download/enrecall-latest/EnRecall.ipa) |
 | Sweep 相簿清理 | `main` | `Sweep/` | `sweep.yml` | [`sweep-latest`/Sweep.ipa](https://github.com/Eason3436/toolbox/releases/download/sweep-latest/Sweep.ipa) |
 | DrivePlayer 雲端播放器 | `main` | `DrivePlayer/` | `driveplayer.yml` | [`driveplayer-latest`/DrivePlayer.ipa](https://github.com/Eason3436/toolbox/releases/download/driveplayer-latest/DrivePlayer.ipa) |
+| Folio 原生 Notion 閱讀器（暫定名） | `main` | `Folio/` | `folio.yml` | [`folio-latest`/Folio.ipa](https://github.com/Eason3436/toolbox/releases/download/folio-latest/Folio.ipa) |
 | HealthMi（第三方） | `healthmi` | 無，CI 直接 clone 上游 | `healthmi.yml` | [`healthmi-latest`/HealthMi.ipa](https://github.com/Eason3436/toolbox/releases/download/healthmi-latest/HealthMi.ipa) |
 
 `ui-check` 是 Toolbox 早期的舊分支，可以忽略。`claude/project-thread-*` 是改名前的舊分支，內容都已在 `main`，不要再用。
@@ -128,6 +129,18 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - 0.4.0：首頁推薦輪播＋分類（類型／評分／年代／分級）、詳細頁用 TMDB 無字海報疊 logo、集數橫排、「不需要配對」（`MatchState.ignored`，放首頁「其他影片」）。更新日誌：`DrivePlayer/App/UI/Settings/ChangelogView.swift`（設定 → 關於 → 更新日誌），每次更新加一筆並同步改 `DrivePlayer/project.yml` 的 `MARKETING_VERSION`
 - 細節、跟規劃書不同的地方、驗收步驟見 `DrivePlayer/README.md`
 
+### Folio 原生 Notion 閱讀器（`Folio/`，名稱暫定）
+依使用者的《原生 Notion 客戶端 App 開發規劃書 V1.2（整合版）》做的原生 Notion 客戶端（2026-12-09 開始）。Notion 是資料來源，App 做原生閱讀、本機快取（Local-first）、裝置端 Apple Intelligence。規劃書分 Phase 1–4，目前完成 Phase 1（唯讀）。
+- 連接：使用者自己建的 Notion Internal Integration Token，存鑰匙圈（`Notion/NotionClient.swift` 的 `NotionCredentials`），不進 repo／IPA。API 版本 `2026-12-01`（資料庫拆成 data source；搜尋與資料來源查詢只回標題屬性，要其他屬性用 `filter_properties`）
+- 區塊原始 JSON 原樣存在 `BlockRecord.raw`，畫面用 `Content/NoteBlock.swift` 解析；不認得的區塊顯示「暫不支援」，**不准轉換、刪除、覆寫未知區塊**（規劃書硬性要求）。之後寫入一律局部修改，不用整頁 Markdown 覆寫
+- 同步 `Sync/SyncEngine.swift`：前景／下拉／打開頁面時同步，一天一次完整掃描處理刪除與撤銷授權；頁面內容以 `last_edited_time` 判斷版本
+- 摘要：`Intelligence/SummaryService.swift`（工作去重、分段、串流節流、快取記內容雜湊＋`promptVersion`）＋`Features/Summary/IntelligenceSummaryView.swift`（Safari 式內嵌入口，狀態 idle/loading/streaming/ready/stale/failed/unavailable）。**只用 Apple 裝置端模型，規劃書明確不接 Claude／OpenAI／Gemini**；改提示詞就把 `SummaryService.promptVersion` 加 1
+- 搜尋：`Search/FTSIndex.swift`（SQLite FTS5 trigram，`libsqlite3`）＋`Search/SpotlightIndex.swift`（Core Spotlight、CSUserQuery 語意搜尋），可重建的衍生資料
+- 不能硬編碼使用者的工作區、頁面名稱、ID；示範資料（`Sync/SampleWorkspace.swift`）是虛構內容，連接後自動刪除
+- iOS 27、Swift 5、SwiftData；`com.eason3436.folio`；只有 App 本體
+- 更新日誌：`Folio/Folio/Features/Settings/ChangelogView.swift`，每次更新加一筆並同步改 `Folio/project.yml` 的 `MARKETING_VERSION`
+- 進度表、設計決定、已知限制、驗收步驟見 `Folio/README.md`
+
 ### HealthMi（只有 workflow）
 第三方開源 App [ShawnDiego/HealthMi](https://github.com/ShawnDiego/HealthMi)（Apache-2.0，小米運動健康 → Apple 健康）。`healthmi.yml` clone 上游、xcodegen、ad-hoc 簽 HealthKit entitlement 後打包。手動觸發時可用 `ref` 指定上游版本。注意：SideStore 免費帳號會把 HealthKit entitlement 拿掉。
 
@@ -135,14 +148,14 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 
 - 專案檔都用 **XcodeGen**（各 App 資料夾裡的 `project.yml`），不要提交 `.xcodeproj`
 - **沙盒裡沒有 Swift／Xcode，CI 就是編譯器**。改完 push，看 Actions 結果；失敗就讀 build log 修
-- Runner：Recap、Screenshots、Ledger（含磁力特別版）、EnRecall、Sweep、DrivePlayer、HealthMi 用 `xcode-27`（iOS 27 SDK）；Toolbox、LiveContainer 用 `macos-26`（Toolbox 會自動挑最新的 Xcode）
+- Runner：Recap、Screenshots、Ledger（含磁力特別版）、EnRecall、Sweep、DrivePlayer、Folio、HealthMi 用 `xcode-27`（iOS 27 SDK）；Toolbox、LiveContainer 用 `macos-26`（Toolbox 會自動挑最新的 Xcode）
 - 觸發：
-  - `build.yml`（Toolbox）只忽略 `Screenshots/**`、`Ledger/**`、`LedgerMagnet/**`、`EnRecall/**`、`Sweep/**`、`DrivePlayer/**` 和它們的 workflow，其他改動在**每個分支的每次 push 都會跑**；只有 push 到 `main` 才更新 `latest` release
-  - `recap.yml`、`ledger.yml`、`ledger-magnet.yml`、`enrecall.yml`、`sweep.yml`、`driveplayer.yml`：push 改到各自資料夾時跑，也可手動
+  - `build.yml`（Toolbox）只忽略 `Screenshots/**`、`Ledger/**`、`LedgerMagnet/**`、`EnRecall/**`、`Sweep/**`、`DrivePlayer/**`、`Folio/**` 和它們的 workflow，其他改動在**每個分支的每次 push 都會跑**；只有 push 到 `main` 才更新 `latest` release
+  - `recap.yml`、`ledger.yml`、`ledger-magnet.yml`、`enrecall.yml`、`sweep.yml`、`driveplayer.yml`、`folio.yml`：push 改到各自資料夾時跑，也可手動
   - `screenshots.yml`：只能手動
   - `livecontainer.yml`、`healthmi.yml`：改到 workflow 本身（或 `LiveContainer/**`）時跑，也可手動並指定上游 ref
   - GitHub 的 push 事件偶爾沒觸發，用 workflow_dispatch 手動跑；macOS job 偶爾沒拿到 runner 被取消，重跑即可
-- Recap、Screenshots、Ledger、EnRecall、Sweep 的 workflow 會在模擬器跑單元測試
+- Recap、Screenshots、Ledger、EnRecall、Sweep、Folio 的 workflow 會在模擬器跑單元測試
 
 ## 給使用者 IPA 的規則
 
