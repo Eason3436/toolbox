@@ -21,10 +21,11 @@ struct PlacePage: View {
 
                 if let r = report {
                     content(r)
-                } else if model.loading.contains(place.id) || place.coordinate == nil && !model.locationDenied {
-                    ProgressView().tint(.white).padding(.top, 40)
-                } else {
+                } else if place.kind == .current && place.coordinate == nil && model.locationDenied {
                     unavailable
+                } else {
+                    // 還沒有報告＝還沒抓過（抓過一定有報告，失敗也會有，問題寫在報告裡）
+                    ProgressView().tint(.white).padding(.top, 40)
                 }
             }
             .padding(.horizontal, Spacing.page)
@@ -71,10 +72,8 @@ struct PlacePage: View {
 
     private var unavailable: some View {
         VStack(spacing: 8) {
-            Image(systemName: place.kind == .current ? "location.slash" : "icloud.slash").font(.title2)
-            Text(place.kind == .current && model.locationDenied
-                 ? "沒有定位權限。到「設定 › 隱私權 › 定位服務」允許 Atmos，或在地點清單加一個鄉鎮。"
-                 : "還沒有資料，下拉重新整理")
+            Image(systemName: "location.slash").font(.title2)
+            Text("沒有定位權限。到「設定 › 隱私權 › 定位服務」允許 Atmos，或在地點清單加一個鄉鎮。")
                 .font(AtmosFont.secondary)
                 .multilineTextAlignment(.center)
         }

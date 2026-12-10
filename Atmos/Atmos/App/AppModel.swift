@@ -39,8 +39,12 @@ final class AppModel {
 
     func report(for place: Place) -> WeatherReport? { reports[place.id] }
 
-    /// App 回到前景。
+    private var lastActivated: Date?
+
+    /// App 回到前景（scenePhase 變 active，或第一次出現時；兩個可能同時來，2 秒內只做一次）。
     func becameActive() {
+        if let lastActivated, Date().timeIntervalSince(lastActivated) < 2 { return }
+        lastActivated = Date()
         if let demo {
             for p in places.places { reports[p.id] = demo.report(for: p) }
             return

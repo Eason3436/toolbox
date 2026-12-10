@@ -1,3 +1,4 @@
+import AtmosCore
 import SwiftUI
 
 @main
@@ -7,6 +8,11 @@ struct AtmosApp: App {
     @State private var places = PlaceStore.shared
     @State private var keys = Keys.shared
 
+    init() {
+        // 台灣的天氣：時間一律用台灣時間顯示（出國或模擬器時區不同時，日出、逐時才不會錯位）
+        NSTimeZone.default = Taipei.timeZone
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -14,6 +20,7 @@ struct AtmosApp: App {
                 .environment(places)
                 .environment(keys)
                 .onOpenURL { model.handle(url: $0) }
+                .task { model.becameActive() }
         }
         .onChange(of: phase) { _, new in
             switch new {

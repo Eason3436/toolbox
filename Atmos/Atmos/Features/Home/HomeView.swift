@@ -32,6 +32,13 @@ struct HomeView: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea(edges: .bottom)
         }
+        .overlay(alignment: .bottom) {
+            // 內容捲到底部列後面時淡出，按鈕不會壓在字上
+            LinearGradient(colors: [palette.bottom.opacity(0), palette.bottom.opacity(0.85)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 120)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+        }
         .overlay(alignment: .bottom) { bottomBar }
         .environment(\.sceneTint, palette.cardTint)
         .preferredColorScheme(.dark)
@@ -42,16 +49,16 @@ struct HomeView: View {
             PlacesView()
         }
         .sheet(item: $detail) { route in
-            if let report {
-                DetailSheet(report: report, metric: route.metric, day: route.day)
-                    .environment(\.sceneTint, palette.cardTint)
-            }
+            DetailHost(route: route).environment(\.sceneTint, palette.cardTint)
         }
         .sheet(item: $warning) { w in
             WarningDetail(warning: w)
         }
         .onChange(of: places.selectedID) { model.selectionChanged() }
-        .task { openDemoScreen() }
+        .task(id: report != nil) {
+            // 截圖：等第一份報告出來再打開（詳細頁、警特報要有資料）
+            if report != nil { openDemoScreen() }
+        }
     }
 
     private var bottomBar: some View {
@@ -79,12 +86,30 @@ struct HomeView: View {
     }
 
     /// CI 截圖：`-AtmosScreen radar|radar-live|places|detail-<metric>|warning`（只有啟動參數會帶）
+    @State private var openedDemoScreen = false
+
     private func openDemoScreen() {
-        guard let s = DemoScenario.screenArgument else { return }
+        guard !openedDemoScreen, let s = DemoScenario.screenArgument else { return }
+        openedDemoScreen = true
         if s.hasPrefix("radar") { showRadar = true }
         else if s == "places" { showPlaces = true }
         else if s == "warning" { warning = model.report(for: places.selected)?.warnings.first }
         else if s.hasPrefix("detail-"), let m = Metric(rawValue: String(s.dropFirst(7))) { detail = DetailRoute(metric: m) }
+    }
+}
+
+/// 詳細頁讀「現在」的報告（打開後資料更新也跟著換；還沒有報告就等）。
+private struct DetailHost: View {
+    var route: DetailRoute
+    @Environment(AppModel.self) private var model
+    @Environment(PlaceStore.self) private var places
+
+    var body: some View {
+        if let report = model.report(for: places.selected) {
+            DetailSheet(report: report, metric: route.metric, day: route.day)
+        } else {
+            ProgressView().presentationBackground(.black)
+        }
     }
 }
 

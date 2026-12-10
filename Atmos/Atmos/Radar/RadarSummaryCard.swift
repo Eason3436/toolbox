@@ -37,9 +37,11 @@ struct RadarSummaryCard: View {
                         Image(decorative: o.0, scale: 1).resizable().interpolation(.none).opacity(0.85)
                     }
                     // 這裡（切片的中心就是這個地點的格點）
-                    Circle().fill(.white).frame(width: 9, height: 9)
-                        .overlay(Circle().stroke(Color.black.opacity(0.4), lineWidth: 1))
-                        .shadow(radius: 2)
+                    if o != nil {
+                        Circle().fill(.white).frame(width: 9, height: 9)
+                            .overlay(Circle().stroke(Color.black.opacity(0.4), lineWidth: 1))
+                            .shadow(radius: 2)
+                    }
                 }
                 .frame(width: geo.size.width, height: geo.size.width * aspect)
                 .position(x: geo.size.width / 2, y: geo.size.height / 2)

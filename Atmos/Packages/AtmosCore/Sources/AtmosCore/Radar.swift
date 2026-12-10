@@ -26,6 +26,14 @@ public enum RadarColorScale {
     /// 低於這個不畫（CWA 官方圖從 0 dBZ 開始畫）。
     public static let minimumDBZ = 0.0
 
+    /// App 地圖上從這裡開始畫：10 dBZ 以下大多是晴空回波、地形與雜訊，整片青色會蓋掉地圖（CWA 官方圖從 0 開始）。
+    public static let displayMinimumDBZ = 10.0
+
+    /// 地圖用：低於 `displayMinimumDBZ` 透明。
+    public static func displayColor(dBZ: Double) -> RGBA? {
+        dBZ >= displayMinimumDBZ ? color(dBZ: dBZ) : nil
+    }
+
     public static func color(dBZ: Double) -> RGBA? {
         guard dBZ >= minimumDBZ else { return nil }
         let v = dBZ.rounded()

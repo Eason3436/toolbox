@@ -72,11 +72,13 @@ actor WeatherRepository {
         resolveNow(&report, stations: stations, threeDay: threeDay, om: om.forecast, now: now, offline: offline)
 
         // 今天最高／最低：一週預報今天的時段＋3 天預報今天的時間點＋測站今天實測
+        // 下午以後 CWA 只剩今晚的時段，已經過去的時間用 Open-Meteo 今天（含過去小時）的高低溫補
         if let range = ForecastDigest.todayRange(threeDay: threeDay, week: weekly, now: now) {
-            let src = Provenance(provider: .cwa, kind: .forecast, product: "鄉鎮預報＋測站", time: threeDay?.issuedAt)
+            let omDay = om.forecast?.days.first(where: { cal.isDate($0.date, inSameDayAs: now) })
+            let src = Provenance(provider: .cwa, kind: .forecast, product: omDay == nil ? "鄉鎮預報＋測站" : "鄉鎮預報＋測站＋Open-Meteo", time: threeDay?.issuedAt)
             let obs = report.now.temperature?.source.kind == .observation ? report.now.temperature?.value : nil
-            report.todayHigh = Sourced([range.high, obs].compactMap { $0 }.max()!, src)
-            report.todayLow = Sourced([range.low, obs].compactMap { $0 }.min()!, src)
+            report.todayHigh = Sourced([range.high, obs, omDay?.high].compactMap { $0 }.max()!, src)
+            report.todayLow = Sourced([range.low, obs, omDay?.low].compactMap { $0 }.min()!, src)
         } else if let d = om.forecast?.days.first(where: { cal.isDate($0.date, inSameDayAs: now) }), let hi = d.high, let lo = d.low {
             let src = Provenance(provider: .openMeteo, kind: .forecast, product: om.forecast?.model.label)
             report.todayHigh = Sourced(hi, src)

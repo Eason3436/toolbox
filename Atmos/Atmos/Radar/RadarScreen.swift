@@ -198,16 +198,16 @@ struct RadarScreen: View {
         HStack(spacing: 8) {
             if radar.layer == .reflectivity {
                 Text("dBZ").font(.caption2.weight(.semibold))
-                LinearGradient(colors: stride(from: 0.0, through: 65, by: 5).compactMap { RadarColorScale.color(dBZ: $0).map(AtmosColor.rgba) },
+                Text("10").font(.caption2.monospacedDigit())
+                LinearGradient(colors: stride(from: RadarColorScale.displayMinimumDBZ, through: 65, by: 5).compactMap { RadarColorScale.color(dBZ: $0).map(AtmosColor.rgba) },
                                startPoint: .leading, endPoint: .trailing)
                     .frame(height: 6).clipShape(Capsule())
-                Text("0").font(.caption2.monospacedDigit())
                 Text("65").font(.caption2.monospacedDigit())
             } else {
                 Text("mm").font(.caption2.weight(.semibold))
+                Text("1").font(.caption2.monospacedDigit())
                 LinearGradient(colors: RainfallColorScale.thresholds.map { AtmosColor.rgba($0.1) }, startPoint: .leading, endPoint: .trailing)
                     .frame(height: 6).clipShape(Capsule())
-                Text("1").font(.caption2.monospacedDigit())
                 Text("300").font(.caption2.monospacedDigit())
             }
         }
@@ -216,7 +216,7 @@ struct RadarScreen: View {
         .padding(.vertical, 6)
         .glassEffect(.regular, in: Capsule())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(radar.layer == .reflectivity ? "色階：0 到 65 dBZ，藍、綠、黃、紅、紫" : "色階：1 到 300 毫米")
+        .accessibilityLabel(radar.layer == .reflectivity ? "色階：10 到 65 dBZ，藍、綠、黃、紅、紫" : "色階：1 到 300 毫米")
     }
 
     // MARK: - 點地圖

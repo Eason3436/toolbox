@@ -150,7 +150,7 @@ enum RadarImage {
     }
 
     static func reflectivity(_ g: SparseGrid) -> (CGImage, GeoBounds)? {
-        let r = RadarRaster.render(g) { RadarColorScale.color(dBZ: $0) }
+        let r = RadarRaster.render(g) { RadarColorScale.displayColor(dBZ: $0) }
         return cgImage(r).map { ($0, r.bounds) }
     }
 

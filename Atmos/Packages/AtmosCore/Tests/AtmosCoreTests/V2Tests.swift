@@ -155,6 +155,13 @@ final class WakePhysicsTests: XCTestCase {
 }
 
 final class RadarTests: XCTestCase {
+    func testDisplayColorHidesWeakEchoes() {
+        XCTAssertNil(RadarColorScale.displayColor(dBZ: 5))
+        XCTAssertNil(RadarColorScale.displayColor(dBZ: 9.4))
+        XCTAssertEqual(RadarColorScale.displayColor(dBZ: 20), RadarColorScale.color(dBZ: 20))
+        XCTAssertNotNil(RadarColorScale.color(dBZ: 5))
+    }
+
     func testColorScaleMatchesCWA() {
         XCTAssertNil(RadarColorScale.color(dBZ: -1))
         XCTAssertEqual(RadarColorScale.color(dBZ: 0), RGBA(0, 255, 255))
