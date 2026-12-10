@@ -22,6 +22,8 @@ public struct StationObservation: Sendable, Equatable, Identifiable {
     public var uvIndex: Double?
     public var dailyHigh: Double?
     public var dailyLow: Double?
+    /// 能見度（公里；局屬站才有，">30" 這種取下限）。
+    public var visibility: Double? = nil
 }
 
 /// 雨量站（O-A0002-001）：10 分鐘、1／3／6／12／24 小時累積雨量。
@@ -114,7 +116,8 @@ public enum StationParser {
                 precipitationToday: Num.value(JSONTree.path(w, "Now", "Precipitation")),
                 uvIndex: Num.value(w["UVIndex"]),
                 dailyHigh: Num.value(JSONTree.path(w, "DailyExtreme", "DailyHigh", "TemperatureInfo", "AirTemperature")),
-                dailyLow: Num.value(JSONTree.path(w, "DailyExtreme", "DailyLow", "TemperatureInfo", "AirTemperature")))
+                dailyLow: Num.value(JSONTree.path(w, "DailyExtreme", "DailyLow", "TemperatureInfo", "AirTemperature")),
+                visibility: (w["VisibilityDescription"] as? String).flatMap { Num.value($0.replacingOccurrences(of: ">", with: "").replacingOccurrences(of: "<", with: "")) })
         }
     }
 

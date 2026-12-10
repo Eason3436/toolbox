@@ -23,6 +23,8 @@ public enum RainIntensity: Int, Sendable, Codable, Comparable, CaseIterable {
 
 public enum RainState: String, Sendable, Codable {
     case dry, approaching, raining, easing, ended, unknown, stale
+    /// 正在下、而且接下來雨勢明顯變大（分級往上跳）。
+    case intensifying
 }
 
 public enum Confidence: Int, Sendable, Codable, Comparable {
@@ -206,7 +208,10 @@ public struct RainEngine: Sendable {
             memory.dryRuns = 0
             memory.noOnsetRuns = 0
             let falling = segments.count >= 3 && (segments[2].rate ?? 0) < (segments[0].rate ?? 0) * 0.6
-            state = (ending != nil || falling) ? .easing : .raining
+            let nowLevel = segments[0].intensity ?? .none
+            let peakSoon = segments.prefix(4).compactMap(\.intensity).max() ?? .none
+            let rising = !falling && ending == nil && resolution == 10 && peakSoon > nowLevel && peakSoon >= .moderate
+            state = (ending != nil || falling) ? .easing : (rising ? .intensifying : .raining)
         } else if onset != nil || qpfWet {
             memory.dryRuns = 0
             memory.noOnsetRuns = 0
@@ -215,7 +220,7 @@ public struct RainEngine: Sendable {
             memory.dryRuns += 1
             memory.noOnsetRuns += 1
             switch memory.state {
-            case .raining, .easing:
+            case .raining, .easing, .intensifying:
                 state = memory.dryRuns >= dryRunsToEnd ? .ended : .easing
             case .approaching:
                 state = memory.noOnsetRuns >= noOnsetRunsToClear ? .dry : .approaching
@@ -259,7 +264,7 @@ extension RainState {
     /// 這個狀態要不要有即時動態。ended 會留著顯示「雨停了」一段時間，由引擎決定何時回到 dry。
     public var wantsLiveActivity: Bool {
         switch self {
-        case .approaching, .raining, .easing, .ended: true
+        case .approaching, .raining, .easing, .intensifying, .ended: true
         case .dry, .unknown, .stale: false
         }
     }

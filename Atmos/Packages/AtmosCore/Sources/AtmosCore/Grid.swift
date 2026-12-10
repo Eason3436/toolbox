@@ -59,7 +59,7 @@ public struct GridCell: Sendable, Hashable, Codable {
     public init(x: Int, y: Int) { self.x = x; self.y = y }
 }
 
-public struct GridWindow: Sendable, Equatable, Codable {
+public struct GridWindow: Sendable, Hashable, Codable {
     public var x0: Int
     public var y0: Int
     public var width: Int

@@ -153,6 +153,10 @@ public struct RainSummary: Sendable, Equatable {
             let acc = f.cwaAccumulation1h.map { "未來 1 小時累積約 \($0.formatted(.number.precision(.fractionLength(0...1)))) mm" }
             return RainSummary(headline: "未來 1 小時可能下雨", detail: [acc, conf, "CWA 1 小時預報"].compactMap { $0 }.joined(separator: " · "),
                                compact: "可能", countdownTo: nil)
+        case .intensifying:
+            let level = f.segments.prefix(4).compactMap(\.intensity).max() ?? .moderate
+            return RainSummary(headline: "雨勢會變大", detail: ["接下來可能有\(level.label)", conf].joined(separator: " · "),
+                               compact: "變大", countdownTo: nil)
         case .raining, .easing:
             if let w = f.endWindow, w.latest <= now {
                 return RainSummary(headline: "預估雨已經停了", detail: conf, compact: "雨停", countdownTo: nil)

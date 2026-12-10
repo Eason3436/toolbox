@@ -25,22 +25,9 @@ struct AtmosApp: App {
     }
 }
 
+/// 2.0 起沒有分頁列：首頁本身就是整個 App（雷達、地點清單、設定都從首頁底部打開）。
 struct RootView: View {
-    @Environment(PlaceStore.self) private var places
-    @Environment(AppModel.self) private var model
-
     var body: some View {
-        TabView {
-            Tab("今日", systemImage: "cloud.sun") {
-                TodayView()
-            }
-            Tab("地點", systemImage: "list.bullet") {
-                PlacesView()
-            }
-            Tab("設定", systemImage: "gearshape") {
-                SettingsView()
-            }
-        }
-        .onChange(of: places.selectedID) { model.selectionChanged() }
+        HomeView()
     }
 }

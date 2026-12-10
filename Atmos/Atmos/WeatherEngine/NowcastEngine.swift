@@ -1,7 +1,8 @@
 import AtmosCore
 import Foundation
 
-/// 接下來一小時的雨：雷達回波（Range 只抓附近）→ 移動向量 → 外延 → RainEngine。
+/// Nowcast Engine：接下來一小時的雨。雷達回波（Range 只抓附近）→ 移動向量 → 外延 → RainEngine。
+/// 首頁的降雨卡、雷達摘要、即時動態、小工具、通知都用這裡的同一份結果（docs/NOWCAST_ENGINE.md）。
 actor RainService {
     static let shared = RainService()
 
@@ -17,12 +18,15 @@ actor RainService {
         var gaugeName: String?
         var gaugeDistance: Double?
         var problems: [String]
+        /// 這次用的雷達回波（使用者附近約 ±0.5°），首頁雷達摘要直接畫它，不用另外下載。
+        var radar: GridSlice?
     }
 
     func forecast(placeID: String, at c: Coordinate, now: Date = Date(), force: Bool = false) async -> Output {
         var problems: [String] = []
         var input = RainInputs(now: now)
         var motion: MotionVector?
+        var radarSlice: GridSlice?
 
         // 雷達
         if let cell = GridSpec.radar.cell(containing: c) {
@@ -30,6 +34,7 @@ actor RainService {
             do {
                 let current = try await currentRadar(cell: cell, window: window, force: force)
                 input.radarTime = current.dateTime
+                radarSlice = current
                 if let previous = try? await radarHistory(at: current.dateTime.addingTimeInterval(-30 * 60), window: window) {
                     motion = Nowcaster.motion(previous: previous, current: current, minutesApart: 30)
                 } else {
@@ -74,7 +79,7 @@ actor RainService {
         let before = memory
         let f = engine.evaluate(input, memory: &memory)
         Self.saveMemory(StoredMemory(before: before, after: memory, radarTime: input.radarTime ?? input.qpfTime), placeID)
-        return Output(forecast: f, motion: motion, gaugeName: gaugeName, gaugeDistance: gaugeDistance, problems: problems)
+        return Output(forecast: f, motion: motion, gaugeName: gaugeName, gaugeDistance: gaugeDistance, problems: problems, radar: radarSlice)
     }
 
     private func currentRadar(cell: GridCell, window: GridWindow, force: Bool) async throws -> GridSlice {

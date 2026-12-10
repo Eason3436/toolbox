@@ -31,18 +31,19 @@ enum WidgetPublisher {
 
     static func entries(_ r: WeatherReport, now: Date) -> [LCWidgetSnapshot.Entry] {
         let place = r.town?.town ?? "目前位置"
-        let temp = r.current?.temperature.map { "\(Int($0.rounded()))°" } ?? "—"
+        let temp = Fmt.temp(r.now.temperature?.value)
         let range: String? = {
-            guard let hi = r.todayHigh, let lo = r.todayLow else { return nil }
-            return "\(Int(hi.rounded()))° / \(Int(lo.rounded()))°"
+            guard let hi = r.todayHigh?.value, let lo = r.todayLow?.value else { return nil }
+            return "\(Fmt.temp(hi)) / \(Fmt.temp(lo))"
         }()
+        let observed = r.now.temperature?.source.time ?? r.generatedAt
         func entry(at date: Date, rainLine: String?) -> LCWidgetSnapshot.Entry {
             LCWidgetSnapshot.Entry(
                 date: date, value: temp,
-                caption: [place, r.weatherText].compactMap { $0 }.joined(separator: " "),
+                caption: [place, r.condition?.label].compactMap { $0 }.joined(separator: " "),
                 subtitle: rainLine ?? range,
                 details: [range, r.air.flatMap { a in a.snapshot.aqi.map { "AQI \($0) \(a.snapshot.category?.label ?? "")" } },
-                          "觀測 \((r.current?.observedAt ?? r.generatedAt).formatted(date: .omitted, time: .shortened))"].compactMap { $0 },
+                          "更新 \(observed.formatted(date: .omitted, time: .shortened))"].compactMap { $0 },
                 progress: nil)
         }
         var list = [entry(at: now, rainLine: r.rain.map { RainSummary.make($0.forecast, now: now).headline })]

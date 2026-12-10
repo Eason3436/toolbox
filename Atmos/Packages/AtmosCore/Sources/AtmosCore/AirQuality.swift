@@ -4,6 +4,19 @@ import Foundation
 /// 回傳是 JSON 陣列、值都是字串；時間 `2026/12/10 20:00:00` 是台灣時間。
 /// 缺值（"" 、"-"、"ND"、"x"）一律 nil，不以 0 代替。
 public struct AirQualitySnapshot: Sendable, Equatable, Identifiable {
+    public init(id: String, stationName: String, county: String, coordinate: Coordinate?, observedAt: Date?,
+                aqi: Int?, status: String?, mainPollutant: String?, pollutants: [Pollutant]) {
+        self.id = id
+        self.stationName = stationName
+        self.county = county
+        self.coordinate = coordinate
+        self.observedAt = observedAt
+        self.aqi = aqi
+        self.status = status
+        self.mainPollutant = mainPollutant
+        self.pollutants = pollutants
+    }
+
     public var id: String                // siteid
     public var stationName: String
     public var county: String
@@ -24,6 +37,11 @@ public struct AirQualitySnapshot: Sendable, Equatable, Identifiable {
 }
 
 public struct Pollutant: Sendable, Equatable {
+    public init(kind: PollutantKind, value: Double) {
+        self.kind = kind
+        self.value = value
+    }
+
     public var kind: PollutantKind
     public var value: Double
 }

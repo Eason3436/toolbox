@@ -4,7 +4,7 @@ import Foundation
 import Observation
 
 /// 畫面的狀態：每個地點一份報告，打開 App／回到前景／下拉時更新。
-/// 沒有推播伺服器，所以前景時每 5 分鐘自己更新一次（雷達 10 分鐘一張）。
+/// 沒有推播伺服器（路線 B），所以前景時每 5 分鐘自己更新一次（雷達 10 分鐘一張）。
 @MainActor
 @Observable
 final class AppModel {
@@ -21,6 +21,18 @@ final class AppModel {
         }
     }
 
+    var preference: SourcePreference = SourcePreference(rawValue: UserDefaults.standard.string(forKey: "source.preference") ?? "") ?? .smart {
+        didSet {
+            UserDefaults.standard.set(preference.rawValue, forKey: "source.preference")
+            Task { await refresh(force: false, reloadAll: true) }
+        }
+    }
+
+    /// CI 截圖、Preview 用的示範情境（只有用啟動參數 `-AtmosDemo <情境>` 才會出現）。
+    let demo: DemoScenario? = DemoScenario.fromLaunchArguments
+
+    let radar = RadarController()
+
     private let places = PlaceStore.shared
     private var lastLocated: Date?
     private var ticker: Task<Void, Never>?
@@ -29,10 +41,14 @@ final class AppModel {
 
     /// App 回到前景。
     func becameActive() {
+        if let demo {
+            for p in places.places { reports[p.id] = demo.report(for: p) }
+            return
+        }
         Task {
             // 先畫上次的資料，再上網
             for p in places.places where reports[p.id] == nil && p.coordinate != nil {
-                reports[p.id] = await WeatherService.shared.report(for: p, keys: Keys.shared.snapshot, offline: true)
+                reports[p.id] = await WeatherRepository.shared.report(for: p, keys: Keys.shared.snapshot, preference: preference, offline: true)
             }
             await refresh()
         }
@@ -51,31 +67,40 @@ final class AppModel {
         ticker = nil
     }
 
-    /// 更新選取的地點；目前位置另外也更新（即時動態跟著目前位置）。
-    func refresh(force: Bool = false) async {
+    /// 更新選取的地點、相鄰的地點（左右滑就看得到）、目前位置（即時動態跟著目前位置）。
+    func refresh(force: Bool = false, reloadAll: Bool = false) async {
+        guard demo == nil else { return }
         await locateIfNeeded(force: force)
-        // 沒有座標（還沒定位成功）的目前位置不算：不拿別的地方的資料充數
-        var targets = places.selected.coordinate == nil ? [] : [places.selected]
-        if let current = places.places.first(where: { $0.kind == .current }), current.id != places.selected.id,
-           current.coordinate != nil {
-            targets.append(current)
+        let list = places.places
+        let i = list.firstIndex { $0.id == places.selectedID } ?? 0
+        var targets: [Place] = reloadAll ? list : [list[i]]
+        if !reloadAll {
+            if i > 0 { targets.append(list[i - 1]) }
+            if i + 1 < list.count { targets.append(list[i + 1]) }
+            if let current = list.first(where: { $0.kind == .current }), !targets.contains(current) { targets.append(current) }
         }
+        // 沒有座標（還沒定位成功）的目前位置不算：不拿別的地方的資料充數
+        targets = targets.filter { $0.coordinate != nil }
         await withTaskGroup(of: Void.self) { group in
             for p in targets {
                 group.addTask { await self.load(p, force: force) }
             }
         }
         syncLiveActivity()
-        if let r = reports[Place.current.id] ?? reports[places.selected.id] { WidgetPublisher.publish(r) }
+        if let r = reports[Place.current.id] ?? reports[places.selectedID] {
+            WidgetPublisher.publish(r)
+            Notifier.shared.sync(r)
+        }
     }
 
-    /// 選了別的地點：沒有報告就馬上抓。
+    /// 換頁到別的地點：沒有報告就馬上抓。
     func selectionChanged() {
+        guard demo == nil else { return }
         let p = places.selected
         guard p.coordinate != nil else { return }
         Task {
             if reports[p.id] == nil {
-                reports[p.id] = await WeatherService.shared.report(for: p, keys: Keys.shared.snapshot, offline: true)
+                reports[p.id] = await WeatherRepository.shared.report(for: p, keys: Keys.shared.snapshot, preference: preference, offline: true)
             }
             await load(p, force: false)
         }
@@ -87,7 +112,7 @@ final class AppModel {
         defer { loading.remove(place.id) }
         // 地點可能剛被定位更新：拿最新的
         let p = places.places.first { $0.id == place.id } ?? place
-        reports[p.id] = await WeatherService.shared.report(for: p, keys: Keys.shared.snapshot, force: force)
+        reports[p.id] = await WeatherRepository.shared.report(for: p, keys: Keys.shared.snapshot, preference: preference, force: force)
     }
 
     private func locateIfNeeded(force: Bool) async {
@@ -111,12 +136,12 @@ final class AppModel {
 
     private func syncLiveActivity() {
         let current = places.places.first { $0.kind == .current }
-        let r = (current?.coordinate != nil ? current.flatMap { reports[$0.id] } : nil) ?? reports[places.selected.id]
+        let r = (current?.coordinate != nil ? current.flatMap { reports[$0.id] } : nil) ?? reports[places.selectedID]
         RainActivity.shared.sync(r?.rain?.forecast, placeName: r?.town?.town ?? "目前位置", enabled: liveActivityEnabled)
     }
 
     func handle(url: URL) {
-        // atmos://today：從即時動態、小工具點進來，回到今日頁
+        // atmos://today：從即時動態、小工具點進來，回到目前位置
         if url.host == "today" { places.selectedID = Place.current.id }
     }
 }

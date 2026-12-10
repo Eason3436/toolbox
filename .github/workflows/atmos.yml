@@ -3,6 +3,7 @@ name: Atmos
 # Atmos：台灣個人天氣 App（CWA 開放資料、雷達外延一小時降雨、LiveContainer 即時動態）。
 # core-tests：純 Swift 核心 AtmosCore 在 Linux 跑單元測試。
 # build：Xcode 27 編譯未簽名 IPA，發佈到 atmos-latest。
+# screenshots：模擬器跑示範情境（-AtmosDemo）與真實資料，截圖上傳成 artifact（設計檢查用）。
 on:
   workflow_dispatch:
   push:
@@ -33,6 +34,92 @@ jobs:
           swift --version
           swift test 2>&1 | tee test.log
           grep -E "Executed [0-9]+ tests" test.log | tail -1
+
+  screenshots:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: Atmos
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Boot simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          c = [x for k, v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone") and x["name"].endswith("Pro")]
+          c = c or [x for k, v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")]
+          print(c[-1]["udid"])')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl list devices | grep "$UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Build for simulator
+        run: |
+          STATUS=0
+          xcodebuild \
+            -project Atmos.xcodeproj \
+            -scheme Atmos \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination "id=$UDID" \
+            -derivedDataPath simbuild \
+            CODE_SIGNING_ALLOWED=NO \
+            build > sim-build.log 2>&1 || STATUS=$?
+          grep -E "error:" sim-build.log | sort -u | head -150 || true
+          tail -3 sim-build.log
+          exit $STATUS
+
+      - name: Screenshots
+        run: |
+          set -x
+          APP=simbuild/Build/Products/Debug-iphonesimulator/Atmos.app
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 || true
+          mkdir -p shots
+          shot() {
+            name=$1; wait=$2; shift 2
+            xcrun simctl terminate "$UDID" com.void.atmos || true
+            xcrun simctl launch "$UDID" com.void.atmos "$@"
+            sleep "$wait"
+            xcrun simctl io "$UDID" screenshot "shots/$name.png"
+          }
+          for s in sunny cloudy night approaching raining warning; do
+            shot "home-$s" 6 -AtmosDemo "$s"
+          done
+          shot home-approaching-mid 6 -AtmosDemo approaching -AtmosScreen scrolled-mid
+          shot home-sunny-mid 6 -AtmosDemo sunny -AtmosScreen scrolled-mid
+          shot home-sunny-bottom 6 -AtmosDemo sunny -AtmosScreen scrolled-bottom
+          shot detail-conditions 7 -AtmosDemo sunny -AtmosScreen detail-conditions
+          shot detail-precipitation 7 -AtmosDemo raining -AtmosScreen detail-precipitation
+          shot detail-wind 7 -AtmosDemo cloudy -AtmosScreen detail-wind
+          shot detail-airQuality 7 -AtmosDemo sunny -AtmosScreen detail-airQuality
+          shot detail-sun 7 -AtmosDemo night -AtmosScreen detail-sun
+          shot warning 7 -AtmosDemo warning -AtmosScreen warning
+          shot places 7 -AtmosDemo sunny -AtmosScreen places
+          # 真實資料：彰化市，中央氣象署公開 S3（不用金鑰）＋ Open-Meteo
+          xcrun simctl privacy "$UDID" grant location com.void.atmos || true
+          xcrun simctl location "$UDID" set 24.0809,120.5385 || true
+          shot live-home 30
+          shot live-home-mid 8 -AtmosScreen scrolled-mid
+          shot live-radar 30 -AtmosScreen radar-live
+          ls -la shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: atmos-screenshots
+          path: |
+            Atmos/shots
+            Atmos/sim-build.log
 
   build:
     runs-on: xcode-27
