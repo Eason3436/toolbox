@@ -15,6 +15,9 @@
 //    and puts the title and supporting details below
 //  - the lock screen uses 14 pt margins and the same hierarchy, stays short,
 //    and shows a clear finished state and an out-of-date hint
+//  - `bars` (e.g. rain for each 10 minutes of the next hour) are drawn on the
+//    lock screen and in the expanded island with a time axis, and as mini bars
+//    in the compact island
 //
 
 import ActivityKit
@@ -84,6 +87,10 @@ private struct Model {
     let accent: Color
     let progress: Double?
     let levels: [Double]
+    /// Upcoming values, earliest first (0...1).
+    let bars: [Double]
+    let barsStart: Date?
+    let barStep: TimeInterval?
     let isFinished: Bool
     let isStale: Bool
     let value: Value
@@ -113,6 +120,9 @@ private struct Model {
             progress = nil
         }
         levels = (state.levels ?? []).map { min(max($0, 0), 1) }
+        bars = (state.bars ?? []).map { $0.isFinite ? min(max($0, 0), 1) : 0 }
+        barsStart = state.barsStart
+        barStep = state.barStep.flatMap { $0 > 0 ? $0 : nil }
 
         let baseGlyph = state.systemImage ?? attributes.systemImage ?? "app.fill"
         glyph = isFinished ? "checkmark" : (state.pausedElapsed != nil ? "pause.fill" : baseGlyph)
@@ -133,6 +143,8 @@ private struct Model {
             value = .none
         }
     }
+
+    var hasBars: Bool { bars.count >= 2 && !isFinished }
 
     /// Timers longer than an hour need room for h:mm:ss.
     var needsHours: Bool {
@@ -177,6 +189,9 @@ private struct LockScreenView: View {
             if let progress = model.progress, !model.isFinished {
                 ProgressView(value: progress)
                     .tint(model.accent)
+            }
+            if model.hasBars {
+                UpcomingBars(model: model, height: 34)
             }
             FooterLine(model: model)
         }
@@ -229,6 +244,9 @@ private struct ExpandedDetails: View {
                 ProgressView(value: progress)
                     .tint(model.accent)
             }
+            if model.hasBars {
+                UpcomingBars(model: model, height: 26)
+            }
             FooterLine(model: model)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -239,7 +257,9 @@ private struct CompactGlyph: View {
     let model: Model
 
     var body: some View {
-        if model.levels.count >= 3 && !model.isFinished {
+        if model.hasBars {
+            MiniBars(values: model.bars, accent: model.accent)
+        } else if model.levels.count >= 3 && !model.isFinished {
             Waveform(levels: model.levels, accent: model.accent)
         } else {
             Image(systemName: model.glyph)
@@ -371,6 +391,64 @@ private struct Waveform: View {
             }
         }
         .frame(height: 18)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Upcoming values as bottom-aligned bars with start / end times underneath.
+/// Zero shows as a short stub so "nothing" still reads as a slot; bars that are
+/// already over (when the start and step are known) are dimmed.
+private struct UpcomingBars: View {
+    let model: Model
+    let height: CGFloat
+
+    var body: some View {
+        VStack(spacing: 3) {
+            HStack(alignment: .bottom, spacing: 3) {
+                ForEach(Array(model.bars.prefix(12).enumerated()), id: \.offset) { index, value in
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(model.accent.opacity(isOver(index) ? 0.3 : (value > 0 ? 1 : 0.35)))
+                        .frame(height: max(3, height * value))
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(height: height, alignment: .bottom)
+            if let start = model.barsStart, let step = model.barStep {
+                HStack {
+                    Text(start, style: .time)
+                    Spacer()
+                    Text(start.addingTimeInterval(step * Double(min(model.bars.count, 12))), style: .time)
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityHidden(true)
+    }
+
+    private func isOver(_ index: Int) -> Bool {
+        guard let start = model.barsStart, let step = model.barStep else { return false }
+        return start.addingTimeInterval(step * Double(index + 1)) <= Date()
+    }
+}
+
+/// Up to six upcoming values as tiny bottom-aligned bars (compact island).
+private struct MiniBars: View {
+    let values: [Double]
+    let accent: Color
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 2) {
+            ForEach(Array(values.prefix(6).enumerated()), id: \.offset) { _, value in
+                Capsule()
+                    .fill(accent.opacity(value > 0 ? 1 : 0.35))
+                    .frame(width: 3, height: max(3, 16 * value))
+            }
+        }
+        .frame(height: 18, alignment: .bottom)
+        .environment(\.layoutDirection, .leftToRight)
         .accessibilityHidden(true)
     }
 }

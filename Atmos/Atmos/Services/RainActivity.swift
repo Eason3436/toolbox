@@ -87,8 +87,15 @@ final class RainActivity {
     private func state(for f: RainForecast, placeName: String, now: Date) -> LCLiveActivityAttributes.ContentState {
         let s = RainSummary.make(f, now: now)
         let issued = f.issuedAt.formatted(date: .omitted, time: .shortened)
-        // 動態島的小長條：接下來每 10 分鐘的雨強（10 mm/h 以上滿格）
-        let levels = f.resolutionMinutes == 10 ? f.segments.prefix(6).map { min(1, ($0.rate ?? 0) / 10) } : nil
+        // 接下來每 10 分鐘的雨強畫成長條（LiveContainer 的 bars）。用對數刻度，小雨也看得到；20 mm/h 以上滿格。
+        // 只有 1 小時累積量時沒有逐 10 分鐘的資料，不畫。
+        let tenMinute = f.resolutionMinutes == 10 && !f.segments.isEmpty
+        let bars: [Double]? = tenMinute ? f.segments.prefix(6).map { seg in
+            guard let rate = seg.rate, RainIntensity(rate: rate) > .none else { return 0 }
+            return min(1, log1p(rate) / log1p(20))
+        } : nil
+        // 第一格被裁到「現在」：時間軸用它原本的 10 分鐘起點
+        let barsStart: Date? = tenMinute ? f.segments[0].end.addingTimeInterval(-600) : nil
         let finished = f.state == .ended
         return LCLiveActivityAttributes.ContentState(
             title: s.headline,
@@ -99,7 +106,9 @@ final class RainActivity {
             tintHex: finished ? "#8E8E93" : Self.rainBlue,
             isFinished: finished ? true : nil,
             detail: "資料 \(issued)",
-            levels: levels
+            bars: finished ? nil : bars,
+            barsStart: finished ? nil : barsStart,
+            barStep: finished || !tenMinute ? nil : 600
         )
     }
 }

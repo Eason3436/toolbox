@@ -21,8 +21,9 @@
 //  All fields except `title` are optional, so older and newer copies of this
 //  file stay compatible with each other.
 //
-//  Copies of this file live in Recap/Recap/Services and Toolbox/LiveContainer in
-//  the toolbox repo. Keep them identical (CI checks this).
+//  Copies of this file live in Recap/Recap/Services, Toolbox/LiveContainer and
+//  Atmos/Atmos/Services/LiveContainer in the toolbox repo. Keep them identical
+//  (CI checks this).
 //
 
 import ActivityKit
@@ -55,11 +56,21 @@ struct LCLiveActivityAttributes: ActivityAttributes {
         var detail: String?
         /// Recent audio levels (0...1) drawn as a small waveform in the compact island.
         var levels: [Double]?
+        /// Upcoming values (0...1), earliest first, drawn as bottom-aligned bars with a
+        /// time axis (lock screen, expanded island) and as mini bars in the compact island,
+        /// e.g. rain intensity for each 10 minutes of the next hour. Takes the place of `levels`.
+        var bars: [Double]?
+        /// When the first bar starts. With `barStep` the widget labels the time axis
+        /// and dims bars that are already over.
+        var barsStart: Date?
+        /// Seconds each bar covers.
+        var barStep: Double?
 
         init(title: String, subtitle: String? = nil, systemImage: String? = nil,
              progress: Double? = nil, timerStart: Date? = nil, timerEnd: Date? = nil,
              compactText: String? = nil, tintHex: String? = nil, pausedElapsed: Double? = nil,
-             isFinished: Bool? = nil, detail: String? = nil, levels: [Double]? = nil) {
+             isFinished: Bool? = nil, detail: String? = nil, levels: [Double]? = nil,
+             bars: [Double]? = nil, barsStart: Date? = nil, barStep: Double? = nil) {
             self.title = title
             self.subtitle = subtitle
             self.systemImage = systemImage
@@ -72,6 +83,9 @@ struct LCLiveActivityAttributes: ActivityAttributes {
             self.isFinished = isFinished
             self.detail = detail
             self.levels = levels
+            self.bars = bars
+            self.barsStart = barsStart
+            self.barStep = barStep
         }
     }
 

@@ -80,12 +80,13 @@ if LCLiveActivityAttributes.isInsideLiveContainer {
 | `isFinished` | 完成：打勾、顯示最後的值 |
 | `detail` | 小字補充，例如「第 2/5 個」 |
 | `levels` | 最近幾秒音量（0–1），動態島左邊畫波形 |
+| `bars` / `barsStart` / `barStep` | 接下來的數值（0–1，最早的在前），鎖定畫面和展開的動態島畫成底部對齊的長條＋開始／結束時間，動態島左邊畫小長條；已經過去的格子變淡。例如 Atmos 接下來一小時每 10 分鐘的雨 |
 | `compactText` | 沒有計時和進度時，動態島右邊的短字 |
 | `tintHex` | 顏色 |
 
 點即時動態會打開 LiveContainer 裡的這個 App；`forCurrentApp(openURL:)` 可以指定點了之後交給 App 的網址。超過 90 秒沒更新時可以用 `staleDate` 讓它顯示「可能不是最新狀態」。
 
-已經使用的 App：Recap（錄音）、Toolbox（背景處理檔案的進度）。它們各有一份 `LCLiveActivityAttributes.swift` 副本，CI 會檢查跟這裡的一模一樣。
+已經使用的 App：Recap（錄音）、Toolbox（背景處理檔案的進度）、Atmos（接下來一小時的雨）。它們各有一份 `LCLiveActivityAttributes.swift` 副本，CI 會檢查跟這裡的一模一樣。
 
 排版照 Apple 的即時動態設計規範：動態島左邊放辨識用的圖示或波形、右邊只放一個重點數值；展開時圖示和數值留在兩側，標題和細節放下面；鎖定畫面 14 pt 邊距、高度精簡，有完成狀態和過期提示。
 

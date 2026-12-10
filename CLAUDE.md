@@ -19,6 +19,7 @@
 | EnRecall 背單字（主畫面名稱 Lexi） | `main` | `EnRecall/` | `enrecall.yml` | [`enrecall-latest`/EnRecall.ipa](https://github.com/Eason3436/toolbox/releases/download/enrecall-latest/EnRecall.ipa) |
 | Sweep 相簿清理 | `main` | `Sweep/` | `sweep.yml` | [`sweep-latest`/Sweep.ipa](https://github.com/Eason3436/toolbox/releases/download/sweep-latest/Sweep.ipa) |
 | DrivePlayer 雲端播放器 | `main` | `DrivePlayer/` | `driveplayer.yml` | [`driveplayer-latest`/DrivePlayer.ipa](https://github.com/Eason3436/toolbox/releases/download/driveplayer-latest/DrivePlayer.ipa) |
+| Atmos 台灣天氣 | `main` | `Atmos/` | `atmos.yml` | [`atmos-latest`/Atmos.ipa](https://github.com/Eason3436/toolbox/releases/download/atmos-latest/Atmos.ipa) |
 | HealthMi（第三方） | `healthmi` | 無，CI 直接 clone 上游 | `healthmi.yml` | [`healthmi-latest`/HealthMi.ipa](https://github.com/Eason3436/toolbox/releases/download/healthmi-latest/HealthMi.ipa) |
 
 `ui-check` 是 Toolbox 早期的舊分支，可以忽略。`claude/project-thread-*` 是改名前的舊分支，內容都已在 `main`，不要再用。
@@ -36,7 +37,7 @@ Release 的 tag 每次建置都會被刪掉重建（同一個 tag 永遠放最�
 - PDF：轉 Markdown、合併、拆分、轉圖、加解密碼
 - 文件（MD/HTML/TXT/CSV/JSON/Office）：轉 PDF、DOCX、Markdown、繁簡轉換、修亂碼
 - **功能包**：JSON 檔把內建積木串成新功能，不用重新打包（格式見 `README.md`）
-- 捷徑／Siri（`Toolbox/Intents`）、長時間工作用 `BGContinuedProcessingTask`（系統 Live Activity）；在 LiveContainer 裡另外用 LC 通用即時動態顯示進度（`Toolbox/LiveContainer/`，`LCLiveActivityAttributes.swift` 從 `LiveContainer/overlay` 原封不動複製，Recap 的 `Services/` 也有一份，改了三份一起改，`livecontainer.yml` 會比對）
+- 捷徑／Siri（`Toolbox/Intents`）、長時間工作用 `BGContinuedProcessingTask`（系統 Live Activity）；在 LiveContainer 裡另外用 LC 通用即時動態顯示進度（`Toolbox/LiveContainer/`，`LCLiveActivityAttributes.swift` 從 `LiveContainer/overlay` 原封不動複製，Recap 的 `Services/`、Atmos 的 `Services/LiveContainer/` 也各有一份，改了全部一起改，`livecontainer.yml` 會比對）
 - 結構：`Engine/`（積木註冊、功能包）、`Operations/`（各類處理）、`Views/`、`Services/`
 - iOS 26 起；Bundle ID `com.eason3436.toolbox`；Swift 5
 
@@ -82,7 +83,7 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - `MARKETING_VERSION` 從 1.17.0 起算，更新日誌一樣在 `Views/Settings/ChangelogView.swift`
 
 ### LiveContainer 捷徑版（`LiveContainer/`）
-[LiveContainer](https://github.com/LiveContainer/LiveContainer)（AGPL-3.0）的修改版。使用者把自己的 App 裝在 LiveContainer 裡跑，但裝在裡面的 App 的捷徑動作系統看不到，所以在 LiveContainer 自己的 App Intents 延伸功能加了動作：開啟裡面的 App、傳資料到 App 收件匣、記帳：從通知記帳／快速記一筆。背景動作把 JSON 放到 `<guest home>/Library/LCShortcutInbox/`，Ledger 回到前景時讀取（`Ledger/Ledger/Services/LiveContainerInbox.swift`）。另加「App 更新」：比對 GitHub release asset 的 `updated_at`，一鍵更新上面這些 App。另加即時動態：裡面的 App 用通用格式 `LCLiveActivityAttributes` 開即時動態，由 `LiveContainer/LiveActivityWidget/`（CI 另外用 XcodeGen 編、複製進 PlugIns）畫在動態島。
+[LiveContainer](https://github.com/LiveContainer/LiveContainer)（AGPL-3.0）的修改版。使用者把自己的 App 裝在 LiveContainer 裡跑，但裝在裡面的 App 的捷徑動作系統看不到，所以在 LiveContainer 自己的 App Intents 延伸功能加了動作：開啟裡面的 App、傳資料到 App 收件匣、記帳：從通知記帳／快速記一筆。背景動作把 JSON 放到 `<guest home>/Library/LCShortcutInbox/`，Ledger 回到前景時讀取（`Ledger/Ledger/Services/LiveContainerInbox.swift`）。另加「App 更新」：比對 GitHub release asset 的 `updated_at`，一鍵更新上面這些 App。另加即時動態：裡面的 App 用通用格式 `LCLiveActivityAttributes` 開即時動態，由 `LiveContainer/LiveActivityWidget/`（CI 另外用 XcodeGen 編、複製進 PlugIns）畫在動態島。欄位只能加、而且都要是 optional（新舊副本互通），加了要同步 Recap、Toolbox、Atmos 的副本和 `LiveContainer/README.md` 的欄位表。
 - 新檔案放 `overlay/`（複製進上游），修改用 `patches/*.patch`（git apply）；上游 commit 釘在 `9108ae6`，可用 workflow_dispatch 輸入換
 - 上游缺的翻譯放 `strings/<語言>.json`，CI 用 `scripts/merge_strings.py` 合併進 `Localizable.xcstrings`（不要用 patch 改那個 3 萬行的檔案）
 - Bundle ID 跟官方一樣（`com.kdt.livecontainer`），會覆蓋原本的；安裝時要選「保留 App 延伸功能」
@@ -128,6 +129,16 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - 0.4.0：首頁推薦輪播＋分類（類型／評分／年代／分級）、詳細頁用 TMDB 無字海報疊 logo、集數橫排、「不需要配對」（`MatchState.ignored`，放首頁「其他影片」）。更新日誌：`DrivePlayer/App/UI/Settings/ChangelogView.swift`（設定 → 關於 → 更新日誌），每次更新加一筆並同步改 `DrivePlayer/project.yml` 的 `MARKETING_VERSION`
 - 細節、跟規劃書不同的地方、驗收步驟見 `DrivePlayer/README.md`
 
+### Atmos 台灣天氣（`Atmos/`）
+依使用者的「Atmos — 台灣個人天氣 App 開發規劃書 v1.0」（2026-12-10）做的個人天氣 App。階段 0（可行性）報告在 `Atmos/docs/PHASE0.md`，資料集 manifest 在 `Atmos/docs/datasets.json`。
+- 使用者的決定（2026-12-10）：**路線 B**（免費側載、不架後端、沒有 APNs；打開 App 時判斷、自動開即時動態倒數）；CWA 授權碼、環境部 API Key 使用者自己申請，在 App「設定 › 資料來源」輸入、存鑰匙圈，**不進 repo／IPA**；**裝在 LiveContainer 裡**；名稱 Atmos、**Bundle ID `com.void.atmos`**（使用者指定，不是 com.eason3436 前綴）
+- 資料：CWA 公開 S3（`cwaopendata.s3.ap-northeast-1.amazonaws.com`，不用金鑰、支援 Range），失敗時有授權碼就走 fileapi；格點（雷達 O-A0059-001、1 小時 QPF F-B0046-001）只用 HTTP Range 抓附近幾列（`If-Match` ETag 防止讀到一半換檔）；整檔資料（測站、鄉鎮預報、警特報、AQI）存 Application Support/Atmos/Feeds，條件式下載（304）、離線顯示舊資料（`Services/Feed.swift`）
+- 一小時降雨：雷達合成回波現在＋30 分鐘前（`history/Observation/<台灣時間>compref_mosaic.xml`）→ 移動向量 → 外延 60 分鐘 → Z-R 換雨強 → `RainEngine` 狀態機（遲滯記憶存 UserDefaults，同一張雷達圖重算不累加）。只有 QPF 時只顯示 1 小時累積量，不假裝逐分鐘。雨強分級是 App 自訂，畫面要標明
+- `Packages/AtmosCore`：純 Swift，Linux 可跑 `swift test`（沙盒有 /opt/swift），CI 在 ubuntu 也跑；格點 TWD67 換算、解析、外延、狀態機、368 鄉鎮（`Resources/towns.json`）、日出日落、`RainSummary`（畫面和即時動態共用的文字）都在這裡，要改邏輯先改這裡加測試
+- 即時動態用 LC 的 `LCLiveActivityAttributes`（`bars`／`barsStart`／`barStep` 畫接下來每 10 分鐘的雨，2026-12-10 為 Atmos 加的欄位，LiveContainer 的 widget 一起改）；小工具用 `LCWidgetSnapshot`（`Services/WidgetPublisher.swift`）
+- iOS 26 起、Swift 5 語言模式（AtmosCore 是 Swift 6 套件）；地點清單存 `Application Support/Atmos/places.json`，沒用 SwiftData
+- 更新日誌：`Atmos/Atmos/Features/Settings/ChangelogView.swift`，每次更新加一筆並同步改 `Atmos/project.yml` 的 `MARKETING_VERSION`
+
 ### HealthMi（只有 workflow）
 第三方開源 App [ShawnDiego/HealthMi](https://github.com/ShawnDiego/HealthMi)（Apache-2.0，小米運動健康 → Apple 健康）。`healthmi.yml` clone 上游、xcodegen、ad-hoc 簽 HealthKit entitlement 後打包。手動觸發時可用 `ref` 指定上游版本。注意：SideStore 免費帳號會把 HealthKit entitlement 拿掉。
 
@@ -135,10 +146,10 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 
 - 專案檔都用 **XcodeGen**（各 App 資料夾裡的 `project.yml`），不要提交 `.xcodeproj`
 - **沙盒裡沒有 Swift／Xcode，CI 就是編譯器**。改完 push，看 Actions 結果；失敗就讀 build log 修
-- Runner：Recap、Screenshots、Ledger（含磁力特別版）、EnRecall、Sweep、DrivePlayer、HealthMi 用 `xcode-27`（iOS 27 SDK）；Toolbox、LiveContainer 用 `macos-26`（Toolbox 會自動挑最新的 Xcode）
+- Runner：Recap、Screenshots、Ledger（含磁力特別版）、EnRecall、Sweep、DrivePlayer、Atmos、HealthMi 用 `xcode-27`（iOS 27 SDK）；Toolbox、LiveContainer 用 `macos-26`（Toolbox 會自動挑最新的 Xcode）
 - 觸發：
   - `build.yml`（Toolbox）只忽略 `Screenshots/**`、`Ledger/**`、`LedgerMagnet/**`、`EnRecall/**`、`Sweep/**`、`DrivePlayer/**` 和它們的 workflow，其他改動在**每個分支的每次 push 都會跑**；只有 push 到 `main` 才更新 `latest` release
-  - `recap.yml`、`ledger.yml`、`ledger-magnet.yml`、`enrecall.yml`、`sweep.yml`、`driveplayer.yml`：push 改到各自資料夾時跑，也可手動
+  - `recap.yml`、`ledger.yml`、`ledger-magnet.yml`、`enrecall.yml`、`sweep.yml`、`driveplayer.yml`、`atmos.yml`：push 改到各自資料夾時跑，也可手動
   - `screenshots.yml`：只能手動
   - `livecontainer.yml`、`healthmi.yml`：改到 workflow 本身（或 `LiveContainer/**`）時跑，也可手動並指定上游 ref
   - GitHub 的 push 事件偶爾沒觸發，用 workflow_dispatch 手動跑；macOS job 偶爾沒拿到 runner 被取消，重跑即可
