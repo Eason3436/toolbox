@@ -1,0 +1,60 @@
+name: Atmos
+options:
+  bundleIdPrefix: com.void
+  developmentLanguage: zh-Hant
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+packages:
+  AtmosCore:
+    path: Packages/AtmosCore
+targets:
+  Atmos:
+    type: application
+    platform: iOS
+    sources:
+      - path: Atmos
+        excludes:
+          - "AppIcon.icon"
+          - "AppIcon.icon/**"
+      - path: Atmos/AppIcon.icon
+        type: file
+        buildPhase: resources
+    dependencies:
+      - package: AtmosCore
+    info:
+      path: Atmos/Info.plist
+      properties:
+        CFBundleDisplayName: Atmos
+        CFBundleName: Atmos
+        CFBundleDevelopmentRegion: zh-Hant
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSSupportsLiveActivities: true
+        NSLocationWhenInUseUsageDescription: 用你現在的位置找所在的鄉鎮與最近的雷達格點、測站，算出接下來一小時會不會下雨。位置只在 iPhone 上使用。
+        CFBundleURLTypes:
+          - CFBundleURLName: com.void.atmos
+            CFBundleURLSchemes:
+              - atmos
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.void.atmos
+        ENABLE_PREVIEWS: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+
+schemes:
+  Atmos:
+    build:
+      targets:
+        Atmos: all

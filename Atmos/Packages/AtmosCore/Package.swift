@@ -11,7 +11,7 @@ let package = Package(
         .library(name: "AtmosCore", targets: ["AtmosCore"]),
     ],
     targets: [
-        .target(name: "AtmosCore"),
+        .target(name: "AtmosCore", resources: [.copy("Resources/towns.json")]),
         .testTarget(name: "AtmosCoreTests", dependencies: ["AtmosCore"], resources: [.copy("Fixtures")]),
     ]
 )
