@@ -25,6 +25,7 @@ struct LCLiveActivityTestView: View {
 
             Section {
                 Button("顯示測試即時動態") { start() }
+                Button("顯示長條測試（接下來一小時的雨）") { startBars() }
                 Button("更新進度") { advance() }
                     .disabled(running.isEmpty)
                 Button("顯示完成狀態") { finish() }
@@ -85,6 +86,41 @@ struct LCLiveActivityTestView: View {
         )
         do {
             _ = try Activity.request(attributes: attributes, content: ActivityContent(state: state, staleDate: nil), pushType: nil)
+            message = "已開始，回到主畫面看看動態島。"
+        } catch {
+            message = "無法開始：\(error.localizedDescription)"
+        }
+        refresh()
+    }
+
+    /// bars／barsStart／barStep：底部對齊的長條加時間軸（Atmos 的降雨用這個）。
+    private func startBars() {
+        guard #available(iOS 16.2, *) else {
+            message = "需要 iOS 16.2 以上"
+            return
+        }
+        let attributes = LCLiveActivityAttributes(
+            appName: "LiveContainer",
+            bundleName: "",
+            systemImage: "cloud.rain.fill",
+            tintHex: "#2F7DF6"
+        )
+        let start = Date.now
+        let state = LCLiveActivityAttributes.ContentState(
+            title: "約 20–30 分鐘後開始下雨",
+            subtitle: "測試 · 中雨 · 信心中",
+            systemImage: "cloud.drizzle.fill",
+            timerEnd: start.addingTimeInterval(20 * 60),
+            compactText: "20分",
+            detail: "長條測試",
+            bars: [0, 0, 0.45, 0.8, 0.6, 0.2],
+            barsStart: start,
+            barStep: 600
+        )
+        do {
+            _ = try Activity.request(attributes: attributes,
+                                     content: ActivityContent(state: state, staleDate: start.addingTimeInterval(3600)),
+                                     pushType: nil)
             message = "已開始，回到主畫面看看動態島。"
         } catch {
             message = "無法開始：\(error.localizedDescription)"

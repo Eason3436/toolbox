@@ -1,0 +1,5 @@
+# SwiftPM 編譯產物
+Packages/*/.build/
+Packages/*/.swiftpm/
+__pycache__/
+*.log
