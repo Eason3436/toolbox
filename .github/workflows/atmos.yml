@@ -92,6 +92,8 @@ jobs:
             sleep "$wait"
             xcrun simctl io "$UDID" screenshot "shots/$name.png"
           }
+          # 第一次啟動（冷啟動）比較慢，先開一次暖機
+          shot warmup 15 -AtmosDemo sunny
           for s in sunny cloudy night approaching raining warning; do
             shot "home-$s" 6 -AtmosDemo "$s"
           done
