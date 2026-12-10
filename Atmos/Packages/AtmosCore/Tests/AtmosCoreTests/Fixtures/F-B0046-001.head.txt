@@ -1,0 +1,27 @@
+{
+ "cwaopendata": {
+  "@xmlns": "urn:cwa:gov:tw:cwacommon:0.1",
+  "identifier": "1082abe4-4774-4d7b-ab0b-4d7f17e1d53e",
+  "sender": "od@cwa.gov.tw",
+  "sent": "2026-12-10T20:55:08+08:00",
+  "status": "Actual",
+  "msgType": "Issue",
+  "scope": "Public",
+  "dataid": "F-B0046-001",
+  "source": "CWA",
+  "dataset": {
+   "datasetInfo": {
+    "datasetDescription": "未來1小時雷達定量降雨預報",
+    "parameterSet": {
+     "StartPointLongitude": "118",
+     "StartPointLatitude": "20",
+     "GridResolution": "0.0125",
+     "DateTime": "2026-12-10T20:40:00+08:00",
+     "GridDimensionX": "441",
+     "GridDimensionY": "561",
+     "Precipitation": "mm"
+    }
+   },
+   "contents": {
+    "contentDescription": "此content之欄位內的格點資料以逗號分隔之浮點數值，每一個數值以科學記號格式記錄，代表不同經緯度上未來1小時雷達定量降水預報，單位為mm，資料無效值為-99，經向及緯向解析度均為0.0125度，每10分鐘更新1筆資料。左下角為第一點東經118、北緯20，先依次經向遞增，再緯向遞增，為TWD67經緯網格。本產品係利用雷達回波外延法，並依據回波與雨量關係式所預估之未來1小時格點化雨量，使用此預報產品時須瞭解外延法應用之極限，請謹慎使用。",
+    "content": "-9.900E+01,-9.900E+01,-9.900E+01,-9.900E+01,-9.900E+01,-9.900E+01,-9.900E+01,-9.900E+01,-9.900E+01,-9.900E+01,-9.900E+01,-9.900E+01,-9.900E+01,-9.900E+01,-9.900E+01,-9.900E+0

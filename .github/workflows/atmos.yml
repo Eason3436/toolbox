@@ -1,0 +1,31 @@
+name: Atmos
+
+# Atmos：台灣個人天氣 App。目前是階段 0（資料可行性）＋純 Swift 核心 AtmosCore，
+# 還沒有 iOS App target，所以只在 Linux 跑單元測試。
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "Atmos/**"
+      - ".github/workflows/atmos.yml"
+
+concurrency:
+  group: atmos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: Atmos/Packages/AtmosCore
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift test
+        shell: bash
+        run: |
+          set -o pipefail
+          swift --version
+          swift test 2>&1 | tee test.log
+          grep -E "Executed [0-9]+ tests" test.log | tail -1

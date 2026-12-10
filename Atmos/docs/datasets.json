@@ -1,0 +1,149 @@
+{
+  "_說明": "Atmos 資料集 manifest（規劃書 §3）。verified＝2026-12-10 實際下載樣本並寫進測試；fixture 是 Packages/AtmosCore/Tests/AtmosCoreTests/Fixtures 裡的檔名。時間一律 ISO 8601＋08:00，App 內轉台灣時間。",
+  "license": {
+    "CWA": "政府資料開放授權條款－第 1 版（需標示出處：中央氣象署）",
+    "MOENV": "政府資料開放授權條款－第 1 版（需標示出處：環境部）"
+  },
+  "access": {
+    "cwa_s3": {
+      "base": "https://cwaopendata.s3.ap-northeast-1.amazonaws.com/",
+      "auth": "不需要",
+      "note": "CWA 開放資料檔案的公開存放處，支援 HTTP Range（206）。官方文件沒有承諾這個網址不變：實作要能改走下面的 fileapi＋授權碼。"
+    },
+    "cwa_api": {
+      "base": "https://opendata.cwa.gov.tw/api/v1/rest/datastore/{id}?Authorization={key}",
+      "fileapi": "https://opendata.cwa.gov.tw/fileapi/v1/opendataapi/{id}?Authorization={key}&format=JSON",
+      "auth": "授權碼（免費註冊會員取得）；沒帶回 401",
+      "note": "datastore 可用 LocationName 等參數篩選，回應比整檔小；格點資料沒有篩選，只能整檔或 Range。"
+    },
+    "moenv_api": {
+      "base": "https://data.moenv.gov.tw/api/v2/{id}?api_key={key}&format=json",
+      "auth": "api_key（免費註冊）；沒帶回「api_key 不存在。」",
+      "note": "金鑰放後端 secrets 或 App 鑰匙圈，不進 repo／IPA。"
+    }
+  },
+  "datasets": [
+    {
+      "id": "F-B0046-001",
+      "name": "未來 1 小時雷達定量降雨預報（QPESUMS QPF）",
+      "url": "Forecast/F-B0046-001.json",
+      "update": "每 10 分鐘；資料時間約晚 10–15 分鐘上架",
+      "valid": "資料時間起 1 小時",
+      "crs": "TWD67 經緯網格，左下 118E 20N，0.0125°，441×561，先經向後緯向",
+      "unit": "mm（1 小時累積量，單一數值，沒有時間分段）",
+      "missing": "-99＝無效值；實測台灣陸地無雨處也是 -99（22.4 萬格 -99、94 格 0），分不開，當成 0",
+      "size": "2.72 MB／次；Range 半徑 40 格 ≈ 74 KB",
+      "format": "每格固定 11 bytes（% .3E＋逗號）",
+      "verified": true,
+      "fixture": "F-B0046-001.head.txt",
+      "use": "降級用：雷達不可用時顯示「未來一小時約 X mm」，不顯示開始時間"
+    },
+    {
+      "id": "O-A0059-001",
+      "name": "雷達合成回波（7 部雷達）",
+      "url": "Observation/O-A0059-001.json；歷史：history/Observation/{yyyyMMddHHmm}compref_mosaic.xml（約 15 天）",
+      "update": "每 10 分鐘；約晚 7 分鐘上架",
+      "valid": "觀測值",
+      "crs": "TWD67 經緯網格，左下 115E 18N，0.0125°，921×881",
+      "unit": "dBZ",
+      "missing": "-999＝範圍外或品管移除（缺值）；-99 文件寫無效值，實測是「無回波」（台灣陸地約 77% 格點），當成 0 dBZ",
+      "size": "8.93 MB／次；Range 半徑 40 格 ≈ 74 KB",
+      "format": "每格固定 11 bytes；XML 版與 JSON 版同格式",
+      "verified": true,
+      "fixture": "O-A0059-001.head.txt",
+      "use": "短時降雨主要來源：App 自己外延（Nowcaster）＋ Z-R 換算雨強（App 估計）"
+    },
+    {
+      "id": "O-B0045-001",
+      "name": "過去 1 小時雷達定量降雨估計（QPE）",
+      "url": "Observation/O-B0045-001.json",
+      "update": "每 10 分鐘",
+      "crs": "同 F-B0046-001",
+      "unit": "mm（過去 1 小時累積）",
+      "missing": "-1",
+      "size": "2.72 MB／次",
+      "format": "同上；注意第一格正數沒有前導空白（只有 10 bytes）",
+      "verified": true,
+      "fixture": "O-B0045-001.head.txt",
+      "use": "準確度驗證、雨停判斷輔助"
+    },
+    {
+      "id": "O-A0001-001",
+      "name": "自動氣象站觀測",
+      "url": "Observation/O-A0001-001.json",
+      "update": "每小時（ObsTime 整點）",
+      "crs": "同時給 TWD67 與 WGS84 座標",
+      "unit": "°C、%、m/s、hPa、mm",
+      "missing": "-99（含 GustInfo 等巢狀欄位）",
+      "size": "1.36 MB，876 站",
+      "verified": true,
+      "fixture": "O-A0001-001.json",
+      "use": "附近測站氣溫、濕度、風；沒有 UV"
+    },
+    {
+      "id": "O-A0003-001",
+      "name": "局屬氣象站觀測（現在天氣）",
+      "url": "Observation/O-A0003-001.json",
+      "update": "每 10 分鐘",
+      "unit": "同上，另有 UVIndex、能見度、天氣現象文字",
+      "missing": "-99",
+      "size": "0.67 MB",
+      "verified": true,
+      "fixture": "O-A0003-001.json"
+    },
+    {
+      "id": "O-A0002-001",
+      "name": "自動雨量站",
+      "url": "Observation/O-A0002-001.json",
+      "update": "每 10 分鐘",
+      "unit": "mm（Past10Min、Past1hr…Past3days、Now＝今日）",
+      "missing": "-99；可能出現 T（微量）",
+      "size": "1.77 MB，1339 站",
+      "verified": true,
+      "fixture": "O-A0002-001.json",
+      "use": "「現在有沒有在下」的地面實況；與雷達不一致時降低信心"
+    },
+    {
+      "id": "F-D0047-001…087（奇數＝3 天、+2＝1 週）",
+      "name": "鄉鎮天氣預報（各縣市一檔）",
+      "url": "Forecast/F-D0047-{nnn}.json；縣市對照見 TownshipDataset",
+      "update": "實測一次：IssueTime 17:00、18:15 上架；發布頻率待連續觀察",
+      "crs": "鄉鎮代表點 WGS84",
+      "unit": "°C、%、m/s、蒲福風級、8 方位",
+      "time": "3 天：氣溫／體感／濕度為時間點（前段逐 1 小時、後段逐 3 小時），降雨機率與天氣為 3 小時時段；1 週：12 小時時段，另有最高／最低溫、UV（只有白天）",
+      "missing": "空字串、\"-\"；風速可能是 \">= 11\"",
+      "size": "每縣市 3 天約 0.6–2.3 MB、1 週約 0.6–1.5 MB",
+      "verified": true,
+      "fixture": "F-D0047-061.json（臺北市 3 天，裁成 2 區）、F-D0047-063.json（1 週）",
+      "note": "F-D0047-089／091 只有 22 個縣市，不是鄉鎮"
+    },
+    {
+      "id": "W-C0033-001",
+      "name": "天氣特報－各縣市（含影響區域）",
+      "url": "Warning/W-C0033-001.json",
+      "update": "有發布或更新時",
+      "missing": "hazardConditions 為 null＝無特報；hazards 可能是物件或陣列",
+      "size": "約 9 KB",
+      "verified": true,
+      "fixture": "W-C0033-001.json（2026-12-10 大雨＋陸上強風特報）"
+    },
+    {
+      "id": "AQX_P_432",
+      "name": "空氣品質指標（AQI）",
+      "url": "環境部 api/v2/aqx_p_432",
+      "update": "每小時",
+      "unit": "PM μg/m³、CO ppm、O3／SO2／NO2 ppb",
+      "time": "publishtime 是 2026/12/10 20:00:00（台灣時間，無時區）",
+      "missing": "空字串、\"-\"、\"ND\"、\"x\" → nil；status 可能是設備維護等文字",
+      "size": "84 站",
+      "verified": true,
+      "fixture": "aqx_p_432.json（6 站）",
+      "note": "樣本是經 data.gov.tw 資料集頁的下載連結取得；App 要用自己的 api_key"
+    },
+    {
+      "id": "NCDR 短時雷達外延",
+      "verified": false,
+      "note": "未找到可程式化、明確允許使用的介面；首版不依賴。CWA 雷達＋自行外延已可提供 10 分鐘解析度。"
+    }
+  ]
+}
