@@ -138,6 +138,7 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - 即時動態用 LC 的 `LCLiveActivityAttributes`（`bars`／`barsStart`／`barStep` 畫接下來每 10 分鐘的雨，2026-12-10 為 Atmos 加的欄位，LiveContainer 的 widget 一起改）；小工具用 `LCWidgetSnapshot`（`Services/WidgetPublisher.swift`）
 - iOS 26 起、Swift 5 語言模式（AtmosCore 是 Swift 6 套件）；地點清單存 `Application Support/Atmos/places.json`，沒用 SwiftData
 - 更新日誌：`Atmos/Atmos/Features/Settings/ChangelogView.swift`，每次更新加一筆並同步改 `Atmos/project.yml` 的 `MARKETING_VERSION`
+- **2.0.0**（使用者 2026-12-10 給的《Atmos 2.0 — Master Development Specification》＋Apple 天氣／Bencho 截圖）：沒有分頁列，首頁就是整個 App（`Features/Home/HomeView.swift`：天空場景 `Scene/WeatherScene.swift`＋左右滑地點＋底部列 雷達｜頁碼｜地點清單，設定在地點清單左上）；卡片順序與動態規則、Design System（`DesignSystem/`，卡片不用模糊、玻璃只在控制層）、Wake 時間軸（Bencho MIT 移植，物理在 AtmosCore `WakePhysics`）、詳細頁（`Features/Detail/`）、雷達地圖（`Radar/`）。資料：`WeatherEngine/Repository.swift` 平行抓 CWA＋環境部＋Open-Meteo（CC BY 4.0），AtmosCore `Resolver` 合成 `WeatherReport`，每個值是 `Sourced`（帶出處）。App 啟動時把預設時區設成 Asia/Taipei。文件在 `Atmos/docs/`（ARCHITECTURE、DESIGN_SYSTEM、WEATHER_PROVIDERS、RADAR_ENGINE、NOWCAST_ENGINE、MOTION_SYSTEM、TEST_REPORT）、`Atmos/ThirdPartyNotices.md`、`Atmos/CHANGELOG.md`。CI 另有 `screenshots` job：模擬器用 `-AtmosDemo <情境>`／`-AtmosScreen <畫面>` 截圖，artifact `atmos-screenshots`，改畫面後看截圖再調
 
 ### HealthMi（只有 workflow）
 第三方開源 App [ShawnDiego/HealthMi](https://github.com/ShawnDiego/HealthMi)（Apache-2.0，小米運動健康 → Apple 健康）。`healthmi.yml` clone 上游、xcodegen、ad-hoc 簽 HealthKit entitlement 後打包。手動觸發時可用 `ref` 指定上游版本。注意：SideStore 免費帳號會把 HealthKit entitlement 拿掉。
