@@ -2,7 +2,7 @@ import SwiftData
 import SwiftUI
 
 /// 首頁：每日總覽，不是頁面清單。日期、問候、搜尋入口，下面每一塊都是同樣的卡片：
-/// 需要處理的修改、今日待辦、收藏、最近編輯、最近瀏覽。右上角可以直接寫一篇新筆記。
+/// 需要處理的修改、收藏、最近編輯、最近瀏覽。右上角可以直接寫一篇新筆記。
 struct HomeView: View {
     var openSearch: () -> Void
 
@@ -19,7 +19,6 @@ struct HomeView: View {
     @Query(filter: #Predicate<PageRecord> { $0.isFavorite }, sort: \PageRecord.favoriteOrder)
     private var favorites: [PageRecord]
 
-    @State private var tasks: [TodayTask] = []
     @State private var showsChanges = false
     @State private var pickingParent = false
 
@@ -36,11 +35,6 @@ struct HomeView: View {
 
     private var isSample: Bool { !sync.isConnected && pages.contains(where: \.isSample) }
 
-    /// 頁面有變（同步、編輯、勾選）就重算待辦
-    private var tasksToken: TasksToken {
-        TasksToken(edited: pages.first?.lastEditedTime, synced: sync.lastSyncedAt, count: pages.count, pending: outbox.pendingCount)
-    }
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
@@ -48,11 +42,6 @@ struct HomeView: View {
                 askField
                 if isSample { SampleBanner().padding(.horizontal, 4) }
                 if outbox.attentionCount > 0 { attentionCard }
-                if !tasks.isEmpty {
-                    TodayTasksCard(tasks: tasks) { task in
-                        TodayTasks.complete(task, context: context, outbox: outbox, sync: sync)
-                    }
-                }
                 if !favorites.isEmpty { favoritesCard }
                 if !recentEdits.isEmpty { pageCard("最近編輯", systemImage: "clock", pages: recentEdits) }
                 if !recentViews.isEmpty { pageCard("最近瀏覽", systemImage: "eye", pages: recentViews) }
@@ -61,17 +50,10 @@ struct HomeView: View {
             .padding(.horizontal, Metrics.pagePadding)
             .padding(.bottom, 32)
             .readableColumn()
-            .animation(Motion.snappy, value: tasks.map(\.id))
             .animation(Motion.snappy, value: outbox.attentionCount)
         }
         .groupedBackground()
         .refreshable { await sync.refresh() }
-        .task(id: tasksToken) {
-            // 剛勾完的先留著打勾的樣子，一下子再收掉
-            if !tasks.isEmpty { try? await Task.sleep(for: .milliseconds(700)) }
-            guard !Task.isCancelled else { return }
-            tasks = TodayTasks.load(context: context)
-        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { SyncStatusView() }
             ToolbarItem(placement: .topBarTrailing) {
@@ -241,13 +223,6 @@ struct HomeView: View {
         .padding(.vertical, 32)
         .card()
     }
-}
-
-private struct TasksToken: Hashable {
-    var edited: Date?
-    var synced: Date?
-    var count: Int
-    var pending: Int
 }
 
 struct SectionTitle: View {

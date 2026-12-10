@@ -6,7 +6,7 @@
 - CI：`.github/workflows/folio.yml`，發佈到 `folio-latest`
 - 資料庫 `Application Support/Folio.store`（不用 default.store）；全文索引 `Application Support/Folio-search.sqlite`；圖片快取 `Caches/FolioImages/`
 
-## 目前進度：Phase 1 完成、Phase 2 完成（0.2.0，待實機驗收）
+## 目前進度：Phase 1 完成、Phase 2 完成（0.2.1，待實機驗收）
 
 ### Phase 1（原生介面、唯讀、AI 基礎）
 
@@ -26,7 +26,7 @@
 | Core Spotlight 索引＋ FTS5 備援、語意搜尋（CSUserQuery） | 完成 | `Search/` |
 | 示範資料（未連接時試用介面） | 完成 | `Sync/SampleWorkspace.swift` |
 
-### Phase 2（編輯、離線寫入、待辦擷取、UI 一致）
+### Phase 2（編輯、離線寫入、UI 一致）
 
 | 規劃書項目 | 狀態 | 檔案 |
 |---|---|---|
@@ -37,9 +37,9 @@
 | 未知區塊保護（編輯時鎖住、原樣保留） | 完成 | `Features/Editor/EditorStore.swift` |
 | 資料庫：新增項目、編輯屬性、勾核取方塊 | 完成 | `Features/Workspace/PropertyEditor.swift`、`Content/PropertyCodec.swift` |
 | 摘要卡片（所有狀態） | 完成 | `Features/Summary/IntelligenceSummaryView.swift` |
-| 自然語言搜尋（時間、未完成待辦） | 完成 | `Search/QueryInterpreter.swift`、`Features/Search/SearchView.swift` |
-| 待辦擷取（原文驗證、期限解析、去重、確認後寫回） | 完成 | `Intelligence/TaskExtractor.swift`、`Intelligence/DueDateParser.swift`、`Features/Tasks/TaskReviewSheet.swift` |
-| 首頁卡片（需要確認的修改、今日待辦、收藏、最近）、快速新增筆記、同步狀態 | 完成 | `Features/Home/`、`Features/Shared/PageComponents.swift` |
+| 自然語言搜尋（時間範圍） | 完成 | `Search/QueryInterpreter.swift`、`Features/Search/SearchView.swift` |
+| 待辦擷取 | 0.2.0 做了，0.2.1 依使用者要求移除 | — |
+| 首頁卡片（需要確認的修改、收藏、最近）、快速新增筆記、同步狀態 | 完成 | `Features/Home/`、`Features/Shared/PageComponents.swift` |
 
 Phase 3：分類標籤、跨筆記問答、每日智慧摘要、App Intents、Face ID。摘要存回 Notion 還沒做（規劃書預設不寫回）。
 
@@ -53,9 +53,8 @@ Phase 3：分類標籤、跨筆記問答、每日智慧摘要、App Intents、Fa
 - **寫入（Phase 2）**：一律先改本機、排進 `PendingOperation`（存在 SwiftData，關掉 App 也不會丟），再依序送出。只送有改的欄位：區塊只送 `rich_text`／`checked`，屬性只送改過的那幾個。送出前先讀 Notion 目前的版本，跟修改前的指紋（類型＋文字＋勾選）不一樣就是衝突，停下來讓使用者決定。寫入遇到 5xx 或斷線不自動重送（可能已經寫進去），標成「不確定」，下次先檢查有沒有寫成功再決定。409 可以重試。新建的區塊／頁面先用 `local-` 開頭的暫時 ID，送出後換成真的 ID（區塊、頁面、後面排隊的操作一起換）
 - **rich text 編輯**：只換掉真的改過的那一段，前後的粗體、顏色、連結、提及都保留；新打的字沿用前一個字的格式但不沿用連結。被切開的提及變成文字（保留連結）。每段文字切成 1800 字以內（Notion 上限 2000）
 - **編輯器**：每個區塊一個 UITextView（SwiftUI 的 TextField 攔不到「在開頭按刪除」）。表格、同步區塊、圖片這類 App 不會編輯的區塊在編輯模式顯示成鎖住的原樣，前後可以插入新區塊，但不會被改到。刪除是送到 Notion 的垃圾桶，5 秒內可以在 App 復原
-- **待辦擷取**：模型只負責找出句子；原句一定要在筆記裡找得到（找不到就是模型編的，丟掉），期限用規則從原句算（以筆記建立日為基準），不用模型猜的日期。重複的、已經勾掉的不列。全部列出來給使用者改、勾選，確認後才寫
-- **自然語言搜尋**：用規則拆「時間＋未完成待辦＋關鍵字」，不用模型（每打一個字都要算）；語意搜尋仍用整句。畫面顯示「理解為…」，可以改回只用關鍵字
-- **今日待辦**：資料庫裡日期到今天（含逾期）、狀態不是「完成／Done」、唯一的核取方塊沒勾的項目，加上最近一週筆記裡沒勾的待辦方塊。完全從本機快取算
+- **待辦功能已移除**（使用者 2026-12-10 要求）：擷取待辦事項、首頁今日待辦、搜尋的未完成待辦條件、設定的待辦資料庫都拿掉了。筆記裡的 to_do 區塊是 Notion 內容，照常顯示、編輯、勾選
+- **自然語言搜尋**：用規則拆「時間＋關鍵字」，不用模型（每打一個字都要算）；語意搜尋仍用整句。畫面顯示「理解為…」，可以改回只用關鍵字
 - **隱私**：Token 只在鑰匙圈；紀錄不寫 Token、筆記內容、提示詞與生成結果。頁面可「排除在 AI 與搜尋之外」
 
 ## 已知限制
@@ -64,7 +63,6 @@ Phase 3：分類標籤、跨筆記問答、每日智慧摘要、App Intents、Fa
 - 屬性是「最後寫入的為準」（Notion 沒有屬性的版本號），只有區塊文字有衝突偵測
 - 標題、文字、待辦可以改；表格、資料庫內嵌、程式碼、方程式區塊不能在 App 裡改
 - 摘要不能存回 Notion
-- 今日待辦的「完成」只認名稱是「完成／已完成／Done／Complete…」的狀態選項
 - 背景同步（BackgroundTasks）還沒做，只在前景同步
 - 在 LiveContainer 裡執行時，Spotlight 索引屬於 LiveContainer，點系統搜尋結果會打開 LiveContainer 而不是這個 App；App 內搜尋不受影響
 - `last_edited_time` 精度只到分鐘、Notion 沒有逐區塊的變更通知，所以增量同步以頁面為單位
@@ -88,7 +86,6 @@ Phase 2（整合要加「更新內容」「插入內容」權限，用測試頁�
 11. 刪除一行 → 5 秒內按復原 → 回來；不按的話在 Notion 垃圾桶找得到
 12. 飛航模式下改幾段 → 頁首顯示「離線中，N 項修改會在連線後送出」→ 關飛航 → 自動送出
 13. 在 App 改一段（先別連線），同時在 Notion 改同一段 → 連線 → 出現「需要你確認」→ 三種選項都試一次
-14. 資料庫 ＋ 新增項目、改狀態／日期、勾核取方塊；首頁今日待辦出現到期的項目，勾掉會從清單收掉
-15. 頁面 ⋯ › 擷取待辦事項：每項都有原句，期限合理（「下週五」→ 正確日期，只寫「週三」標「推測」），確認後加到這頁或待辦資料庫
-16. 搜尋「上週的筆記」「最近未完成待辦」：顯示「理解為…」，結果符合時間；按「只用關鍵字」改回一般搜尋
-17. 首頁右上角新增筆記 → 第一次選位置 → 直接進入編輯 → 在 Notion 出現新頁面
+14. 資料庫 ＋ 新增項目、改狀態／日期、勾核取方塊
+15. 搜尋「上週的筆記」「最近三天的期末考」：顯示「理解為…」，結果符合時間；按「只用關鍵字」改回一般搜尋
+16. 首頁右上角新增筆記 → 第一次選位置 → 直接進入編輯 → 在 Notion 出現新頁面

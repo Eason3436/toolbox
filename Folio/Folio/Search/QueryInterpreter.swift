@@ -8,10 +8,8 @@ struct SearchIntent: Equatable, Sendable {
     var range: DateInterval?
     /// 畫面顯示「理解為：上週」
     var rangeLabel: String?
-    /// 只找還有未完成待辦的頁面
-    var openTasksOnly = false
 
-    var hasFilters: Bool { range != nil || openTasksOnly }
+    var hasFilters: Bool { range != nil }
 }
 
 enum QueryInterpreter {
@@ -33,8 +31,6 @@ enum QueryInterpreter {
         case lastDays(Int)
     }
 
-    private static let openTaskWords = ["未完成", "還沒做", "没做完", "還沒完成", "待辦", "要做的"]
-
     /// 拿掉後不影響意思的詞
     private static let fillers = [
         "幫我找", "找一下", "我寫過的", "我寫的", "寫過的", "寫的", "有關", "關於", "相關的", "相關", "的筆記", "筆記",
@@ -49,7 +45,7 @@ enum QueryInterpreter {
 
         // 最近 N 天、過去 N 天、前 N 天
         if let match = firstMatch(#"(最近|過去|过去|前)\s*([0-9一二兩两三四五六七八九十]+)\s*(天|日)"#, in: text),
-           let days = DueDateParser.number(match.groups[2]), days > 0 {
+           let days = number(match.groups[2]), days > 0 {
             intent.range = range(.lastDays(days), now: now, calendar: calendar)
             intent.rangeLabel = "最近 \(days) 天"
             text.removeSubrange(match.range)
@@ -64,11 +60,6 @@ enum QueryInterpreter {
                     }
                 }
             }
-        }
-
-        for word in openTaskWords where text.contains(word) {
-            intent.openTasksOnly = true
-            text = text.replacingOccurrences(of: word, with: " ")
         }
 
         for filler in fillers {
@@ -129,6 +120,21 @@ enum QueryInterpreter {
         case .recent: "最近兩週"
         case .lastDays(let n): "最近 \(n) 天"
         }
+    }
+
+    /// 阿拉伯數字或中文數字（到 99）
+    static func number(_ text: String) -> Int? {
+        if let value = Int(text) { return value }
+        let digits: [Character: Int] = ["一": 1, "二": 2, "兩": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9]
+        if text == "十" { return 10 }
+        let parts = text.split(separator: "十", omittingEmptySubsequences: false)
+        if parts.count == 2 {
+            let tens = parts[0].isEmpty ? 1 : (parts[0].first.flatMap { digits[$0] } ?? 0)
+            let ones = parts[1].isEmpty ? 0 : (parts[1].first.flatMap { digits[$0] } ?? 0)
+            return tens * 10 + ones
+        }
+        if text.count == 1, let first = text.first { return digits[first] }
+        return nil
     }
 
     private struct Match {

@@ -17,14 +17,7 @@ struct SettingsView: View {
     @State private var imageBytes = 0
     @State private var summaryCount = 0
     @AppStorage(SettingsKeys.newNoteParent) private var newNoteParent = ""
-    @AppStorage(SettingsKeys.todoDataSource) private var todoDataSource = ""
-    @AppStorage(SettingsKeys.todoDateProperty) private var todoDateProperty = ""
-    @State private var picking: PickTarget?
-
-    private enum PickTarget: String, Identifiable {
-        case noteParent, todoSource
-        var id: String { rawValue }
-    }
+    @State private var pickingNoteParent = false
 
     var body: some View {
         Form {
@@ -96,19 +89,10 @@ struct SettingsView: View {
                 if enabled { await sync.rebuildIndex() } else { await SpotlightIndex.removeAll() }
             }
         }
-        .sheet(item: $picking) { target in
-            switch target {
-            case .noteParent:
-                PagePickerSheet(title: "新增筆記位置", kind: .page, selectedID: newNoteParent.nilIfEmpty,
-                                message: "首頁右上角的新增筆記會放在這一頁底下。") { page, _ in
-                    newNoteParent = page.notionID
-                }
-            case .todoSource:
-                PagePickerSheet(title: "待辦資料庫", kind: .dataSource, selectedID: todoDataSource.nilIfEmpty,
-                                message: "擷取的待辦事項預設加到這個資料庫；首頁的今日待辦用它的日期欄位。") { page, _ in
-                    todoDataSource = page.notionID
-                    todoDateProperty = dateProperties(of: page).first ?? ""
-                }
+        .sheet(isPresented: $pickingNoteParent) {
+            PagePickerSheet(title: "新增筆記位置", kind: .page, selectedID: newNoteParent.nilIfEmpty,
+                            message: "首頁右上角的新增筆記會放在這一頁底下。") { page, _ in
+                newNoteParent = page.notionID
             }
         }
         .confirmationDialog("清除本機快取？", isPresented: $confirmClear, titleVisibility: .visible) {
@@ -150,33 +134,15 @@ struct SettingsView: View {
         return try? context.fetch(descriptor).first
     }
 
-    private func dateProperties(of source: PageRecord) -> [String] {
-        SchemaProperty.parse(source.properties).filter { $0.type == "date" }.map(\.name)
-    }
-
     private var writingSection: some View {
         Section {
-            Button { picking = .noteParent } label: {
+            Button { pickingNoteParent = true } label: {
                 LabeledContent("新增筆記位置", value: record(newNoteParent)?.displayTitle ?? "每次詢問")
             }
             .foregroundStyle(.primary)
-            Button { picking = .todoSource } label: {
-                LabeledContent("待辦資料庫", value: record(todoDataSource)?.displayTitle ?? "未設定")
-            }
-            .foregroundStyle(.primary)
-            if let source = record(todoDataSource) {
-                let dates = dateProperties(of: source)
-                if !dates.isEmpty {
-                    Picker("日期欄位", selection: $todoDateProperty) {
-                        ForEach(dates, id: \.self) { Text($0).tag($0) }
-                    }
-                }
-            }
-            if !newNoteParent.isEmpty || !todoDataSource.isEmpty {
-                Button("清除預設位置", role: .destructive) {
+            if !newNoteParent.isEmpty {
+                Button("改成每次詢問", role: .destructive) {
                     newNoteParent = ""
-                    todoDataSource = ""
-                    todoDateProperty = ""
                 }
             }
         } header: {
@@ -259,7 +225,7 @@ struct ConnectNotionView: View {
             }
 
             Section {
-                Text("金鑰只存在這台 iPhone 的鑰匙圈，不會上傳或寫進紀錄。只有你在 App 裡編輯、勾選或確認加入待辦時才會寫回 Notion；刪除的區塊會放進 Notion 的垃圾桶，可以復原。")
+                Text("金鑰只存在這台 iPhone 的鑰匙圈，不會上傳或寫進紀錄。只有你在 App 裡編輯或勾選時才會寫回 Notion；刪除的區塊會放進 Notion 的垃圾桶，可以復原。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

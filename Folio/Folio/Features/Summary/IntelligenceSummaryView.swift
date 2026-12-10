@@ -6,8 +6,6 @@ import UIKit
 /// 生成中卡片邊框有一圈慢慢流動的漸層，完成後停下。這個畫面只讀 SummaryService 的狀態，不在 View 裡跑模型。
 struct IntelligenceSummaryView: View {
     let page: PageRecord
-    /// 卡片下方「擷取待辦」
-    var onExtractTasks: (() -> Void)?
 
     @Environment(SummaryService.self) private var service
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -17,9 +15,8 @@ struct IntelligenceSummaryView: View {
     @State private var completions = 0
     @State private var copied = false
 
-    init(page: PageRecord, onExtractTasks: (() -> Void)? = nil) {
+    init(page: PageRecord) {
         self.page = page
-        self.onExtractTasks = onExtractTasks
         let id = page.notionID
         _cache = Query(filter: #Predicate<SummaryRecord> { $0.pageID == id })
     }
@@ -242,12 +239,6 @@ struct IntelligenceSummaryView: View {
                     Menu {
                         Picker("摘要形式", selection: styleBinding) {
                             ForEach(SummaryStyle.allCases) { Text($0.label).tag($0) }
-                        }
-                        if let onExtractTasks {
-                            Divider()
-                            Button(action: onExtractTasks) {
-                                Label("擷取待辦事項", systemImage: "checklist")
-                            }
                         }
                     } label: {
                         Image(systemName: "ellipsis").frame(width: 34, height: 30)

@@ -148,40 +148,6 @@ struct PropertyCodecTests {
     }
 }
 
-struct DueDateParserTests {
-    /// 2026-12-09 是星期三
-    private let reference = day(2026, 12, 9)
-
-    private func parse(_ text: String) -> DueGuess? {
-        DueDateParser.parse(text, reference: reference, calendar: taipei)
-    }
-
-    @Test func relativeDays() {
-        #expect(parse("明天交")?.date == day(2026, 12, 10))
-        #expect(parse("後天")?.date == day(2026, 12, 11))
-        #expect(parse("三天內完成")?.date == day(2026, 12, 12))
-    }
-
-    @Test func weekdays() {
-        #expect(parse("下週五前")?.date == day(2026, 12, 18))
-        #expect(parse("這週五")?.date == day(2026, 12, 11))
-        let bare = parse("週一")
-        #expect(bare?.date == day(2026, 12, 14))
-        #expect(bare?.isGuess == true)
-    }
-
-    @Test func explicitDates() {
-        #expect(parse("12/20")?.date == day(2026, 12, 20))
-        #expect(parse("1月5日")?.date == day(2027, 1, 5))
-        #expect(parse("2027-03-01")?.date == day(2027, 3, 1))
-    }
-
-    @Test func noDate() {
-        #expect(parse("記得帶課本") == nil)
-        #expect(parse("") == nil)
-    }
-}
-
 struct QueryInterpreterTests {
     private let now = day(2026, 12, 9).addingTimeInterval(10 * 3600)
 
@@ -199,10 +165,17 @@ struct QueryInterpreterTests {
         #expect(intent.range?.start == day(2026, 12, 6))
     }
 
-    @Test func openTasks() {
-        let intent = QueryInterpreter.interpret("未完成待辦", now: now, calendar: taipei)
-        #expect(intent.openTasksOnly)
+    @Test func chineseNumberOfDays() {
+        let intent = QueryInterpreter.interpret("最近三天的期末考", now: now, calendar: taipei)
+        #expect(intent.terms == "期末考")
+        #expect(intent.range?.start == day(2026, 12, 6))
+        #expect(QueryInterpreter.number("十二") == 12)
+    }
+
+    @Test func timeOnly() {
+        let intent = QueryInterpreter.interpret("上週寫的筆記", now: now, calendar: taipei)
         #expect(intent.terms.isEmpty)
+        #expect(intent.hasFilters)
     }
 
     @Test func plainQueryIsUntouched() {
@@ -214,58 +187,5 @@ struct QueryInterpreterTests {
     @Test func fillerOnlyFallsBackToQuery() {
         let intent = QueryInterpreter.interpret("筆記", now: now, calendar: taipei)
         #expect(intent.terms == "筆記")
-    }
-}
-
-struct TaskExtractorTests {
-    private var source: TaskExtractor.Source {
-        TaskExtractor.Source(
-            title: "辯論社",
-            text: "下週五前交立論稿\n[x] 買海報紙\n[ ] 聯絡學長",
-            blocks: [
-                (id: "b1", type: "paragraph", text: "下週五前交立論稿"),
-                (id: "b2", type: "to_do", text: "買海報紙"),
-                (id: "b3", type: "to_do", text: "聯絡學長"),
-            ],
-            reference: day(2026, 12, 9)
-        )
-    }
-
-    @Test func dropsInventedEvidence() {
-        let found = [(title: "交讀書心得", evidence: "週一交讀書心得", due: "")]
-        #expect(TaskExtractor.validate(found, source: source).isEmpty)
-    }
-
-    @Test func mapsEvidenceToBlock() {
-        let found = [(title: "交立論稿", evidence: "下週五前交立論稿", due: "下週五")]
-        let result = TaskExtractor.validate(found, source: source)
-        #expect(result.count == 1)
-        #expect(result.first?.blockID == "b1")
-        #expect(result.first?.isTodoBlock == false)
-    }
-
-    @Test func skipsCheckedTodos() {
-        let found = [(title: "買海報紙", evidence: "買海報紙", due: "")]
-        #expect(TaskExtractor.validate(found, source: source).isEmpty)
-    }
-
-    @Test func removesDuplicates() {
-        let found = [
-            (title: "聯絡學長", evidence: "聯絡學長", due: ""),
-            (title: "聯絡學長。", evidence: "聯絡學長", due: ""),
-        ]
-        #expect(TaskExtractor.validate(found, source: source).count == 1)
-    }
-
-    @Test func parsesFallbackLines() {
-        let lines = TaskExtractor.parseLines("1. 交立論稿｜下週五前交立論稿｜下週五\n沒有分隔的行\n聯絡學長｜聯絡學長")
-        #expect(lines.count == 2)
-        #expect(lines.first?.title == "交立論稿")
-        #expect(lines.last?.due == "")
-    }
-
-    @Test func duplicateNeedsSimilarLength() {
-        #expect(TaskExtractor.isDuplicate("交報告", "交報告！"))
-        #expect(!TaskExtractor.isDuplicate("報告", "期末報告的參考資料整理"))
     }
 }

@@ -13,7 +13,7 @@ struct SearchView: View {
     @State private var searching = false
     @State private var lastQuery = ""
     @State private var intent: SearchIntent?
-    /// 使用者按了「只用關鍵字」：這一句不做時間／待辦的解讀
+    /// 使用者按了「只用關鍵字」：這一句不做時間的解讀
     @State private var literal = false
 
     var body: some View {
@@ -22,7 +22,7 @@ struct SearchView: View {
                 Section {
                     SuggestionRow(text: "找有「期末考」的筆記", query: "期末考", set: $query)
                     SuggestionRow(text: "上週寫的筆記", query: "上週寫的筆記", set: $query)
-                    SuggestionRow(text: "最近還有未完成待辦的頁面", query: "最近未完成待辦", set: $query)
+                    SuggestionRow(text: "最近三天改過的期末考筆記", query: "最近三天的期末考", set: $query)
                 } header: {
                     Text("可以這樣找")
                 } footer: {
@@ -86,7 +86,7 @@ struct SearchView: View {
         return intent.terms
     }
 
-    /// 關鍵字交給全文索引；語意搜尋用整句（模型看得懂「上週」之外的意思）；時間、待辦條件在本機過濾
+    /// 關鍵字交給全文索引；語意搜尋用整句（模型看得懂「上週」之外的意思）；時間條件在本機過濾
     private func run(_ intent: SearchIntent, fullQuery: String) async -> [SearchHit] {
         if intent.terms.isEmpty {
             // 只有條件、沒有關鍵字：列出那段時間改過的頁面
@@ -113,7 +113,6 @@ struct SearchView: View {
         let matched = pages.filter { page in
             guard !page.isExcluded else { return false }
             if let range = intent.range, !range.contains(page.lastEditedTime) { return false }
-            if intent.openTasksOnly, !(page.plainText ?? "").contains("[ ] ") { return false }
             return true
         }
         return ids == nil ? Array(matched.prefix(60)) : matched
@@ -143,7 +142,7 @@ private struct SearchKey: Hashable {
     var literal: Bool
 }
 
-/// 「理解為：上週 · 未完成待辦」：讓使用者看得出 App 怎麼解讀這句話，不對可以改回單純關鍵字
+/// 「理解為：上週改過 · 「辯論」」：讓使用者看得出 App 怎麼解讀這句話，不對可以改回單純關鍵字
 private struct InterpretationRow: View {
     let intent: SearchIntent
     var useKeywords: () -> Void
@@ -166,7 +165,6 @@ private struct InterpretationRow: View {
     private var description: String {
         var parts: [String] = []
         if let label = intent.rangeLabel { parts.append("\(label)改過") }
-        if intent.openTasksOnly { parts.append("有未完成待辦") }
         if !intent.terms.isEmpty { parts.append("「\(intent.terms)」") }
         return parts.joined(separator: " · ")
     }

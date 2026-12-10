@@ -135,56 +135,6 @@ enum PageWriter {
         return localID
     }
 
-    /// 在頁面最後加上待辦方塊（期限用 Notion 的日期提及，在 Notion 裡也是真的日期）
-    static func appendTodos(_ items: [(title: String, due: Date?)], to page: PageRecord,
-                            context: ModelContext, outbox: Outbox, sync: SyncEngine) {
-        let pageID = page.notionID
-        let blocks = (try? context.fetch(FetchDescriptor<BlockRecord>(predicate: #Predicate { $0.pageID == pageID }))) ?? []
-        let last = blocks.filter { $0.parentBlockID == nil }.max { $0.order < $1.order }
-        var anchor = last?.blockID
-        var order = (last?.order ?? -1) + 1
-        for item in items {
-            let rich = todoText(item.title, due: item.due)
-            let localID = NotionID.makeLocal()
-            let raw = BlockWrite.newLocalRaw(id: localID, type: "to_do", rich: rich)
-            let record = BlockRecord(blockID: localID, pageID: pageID, parentBlockID: nil, order: order, depth: 0,
-                                     type: "to_do", hasChildren: false, raw: raw.encoded(), lastEditedTime: .now)
-            context.insert(record)
-            if !page.isSample { outbox.enqueueAppend(record: record, raw: raw, parentID: pageID, anchorID: anchor) }
-            anchor = localID
-            order += 1
-        }
-        try? context.save()
-        sync.contentDidChange(pageID, delay: .zero)
-    }
-
-    /// 待辦文字＋日期提及
-    static func todoText(_ title: String, due: Date?) -> RichText {
-        var spans = [RichSpan(text: title)]
-        if let due {
-            let start = PropertyCodec.dateString(due, hasTime: false)
-            spans.append(RichSpan(text: " "))
-            var mention = RichSpan(text: due.formatted(.dateTime.month().day()))
-            mention.kind = .mention
-            mention.raw = .object([
-                "type": .string("mention"),
-                "mention": .object(["type": .string("date"), "date": .object(["start": .string(start)])]),
-            ])
-            spans.append(mention)
-        }
-        return RichText(spans: spans)
-    }
-
-    /// 頁面提及（待辦資料庫的項目裡寫「來源」）
-    static func sourceParagraph(_ page: PageRecord) -> JSONValue? {
-        guard !page.isSample, !NotionID.isLocal(page.notionID) else { return nil }
-        var mention = RichSpan(text: page.displayTitle)
-        mention.kind = .mention
-        mention.raw = .object(["type": .string("mention"), "mention": .object(["type": .string("page"), "page": .object(["id": .string(page.notionID)])])])
-        let rich = RichText(spans: [RichSpan(text: "來源："), mention])
-        return BlockWrite.newBlock(type: "paragraph", rich: rich)
-    }
-
     private static func markEmptyContent(_ record: PageRecord) {
         record.plainText = ""
         record.contentHash = PlainText.hash("")

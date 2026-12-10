@@ -45,7 +45,6 @@ struct PageReaderView: View {
     @State private var editor: EditorStore?
     @State private var titleText = ""
     @State private var editingProperties = false
-    @State private var extractingTasks = false
     @State private var showsChanges = false
     @FocusState private var titleFocused: Bool
 
@@ -76,7 +75,7 @@ struct PageReaderView: View {
                 if let page {
                     header(page)
                     if !editing {
-                        IntelligenceSummaryView(page: page) { extractingTasks = true }
+                        IntelligenceSummaryView(page: page)
                             .padding(.top, 16)
                             .transition(.opacity)
                     }
@@ -128,9 +127,6 @@ struct PageReaderView: View {
         }
         .sheet(isPresented: $editingProperties) {
             if let page { PropertyEditorSheet(page: page) }
-        }
-        .sheet(isPresented: $extractingTasks) {
-            if let page { TaskReviewSheet(page: page) }
         }
         .sheet(isPresented: $showsChanges) {
             NavigationStack { PendingChangesView(pageID: outbox.resolve(pageID)) }
@@ -295,12 +291,6 @@ struct PageReaderView: View {
             } label: {
                 Label("拷貝全文", systemImage: "doc.on.doc")
             }
-            Button {
-                extractingTasks = true
-            } label: {
-                Label("擷取待辦事項", systemImage: "checklist")
-            }
-            .disabled(page.isExcluded || !IntelligenceService.availability.isAvailable)
             if page.isDatabaseRow {
                 Button {
                     editingProperties = true

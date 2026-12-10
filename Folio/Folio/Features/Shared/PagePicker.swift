@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// 選一個頁面或資料來源（新增筆記放哪裡、待辦寫進哪個資料庫）
+/// 選一個頁面或資料來源（新增筆記放哪裡）
 struct PagePickerSheet: View {
     let title: String
     /// 只列這種項目：.page（一般頁面，不含資料庫的列）或 .dataSource

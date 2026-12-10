@@ -130,13 +130,13 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - 細節、跟規劃書不同的地方、驗收步驟見 `DrivePlayer/README.md`
 
 ### Folio 原生 Notion 閱讀器（`Folio/`，名稱暫定）
-依使用者的《原生 Notion 客戶端 App 開發規劃書 V1.2（整合版）》做的原生 Notion 客戶端（2026-12-09 開始）。Notion 是資料來源，App 做原生閱讀、本機快取（Local-first）、裝置端 Apple Intelligence。規劃書分 Phase 1–4，目前完成 Phase 1（唯讀）與 Phase 2（編輯、離線寫入、待辦擷取，0.2.0）。
+依使用者的《原生 Notion 客戶端 App 開發規劃書 V1.2（整合版）》做的原生 Notion 客戶端（2026-12-09 開始）。Notion 是資料來源，App 做原生閱讀、本機快取（Local-first）、裝置端 Apple Intelligence。規劃書分 Phase 1–4，目前完成 Phase 1（唯讀）與 Phase 2（編輯、離線寫入，0.2.x）。
 - 連接：使用者自己建的 Notion Internal Integration Token，存鑰匙圈（`Notion/NotionClient.swift` 的 `NotionCredentials`），不進 repo／IPA。API 版本 `2026-12-01`（資料庫拆成 data source；搜尋與資料來源查詢只回標題屬性，要其他屬性用 `filter_properties`）
 - 區塊原始 JSON 原樣存在 `BlockRecord.raw`，畫面用 `Content/NoteBlock.swift` 解析；不認得的區塊顯示「暫不支援」，**不准轉換、刪除、覆寫未知區塊**（規劃書硬性要求）。之後寫入一律局部修改，不用整頁 Markdown 覆寫
 - 同步 `Sync/SyncEngine.swift`：前景／下拉／打開頁面時同步，一天一次完整掃描處理刪除與撤銷授權；頁面內容以 `last_edited_time` 判斷版本
 - 摘要：`Intelligence/SummaryService.swift`（工作去重、分段、串流節流、快取記內容雜湊＋`promptVersion`）＋`Features/Summary/IntelligenceSummaryView.swift`（Safari 式內嵌入口，狀態 idle/loading/streaming/ready/stale/failed/unavailable）。**只用 Apple 裝置端模型，規劃書明確不接 Claude／OpenAI／Gemini**；改提示詞就把 `SummaryService.promptVersion` 加 1
 - **寫入（Phase 2）**：先改本機再排進 Outbox（`Sync/Outbox.swift`＋SwiftData `PendingOperation`），依序送出；區塊只送 `rich_text`／`checked`，送出前比對指紋（`BlockWrite.fingerprint`）偵測衝突，讓使用者選（`Features/Sync/PendingChangesView.swift`）。寫入遇到 5xx／斷線**不自動重送**（`NotionError.uncertain`，下次先查有沒有寫成功）。新建項目用 `local-` 暫時 ID，送出後 `replaceID` 全部換掉。rich text 只改變動的那段（`Content/RichTextEditing.swift`），編輯器是每區塊一個 UITextView（`Features/Editor/`），未知區塊在編輯時鎖住。屬性編輯 `Features/Workspace/PropertyEditor.swift`（`PageWriter`）
-- 待辦擷取 `Intelligence/TaskExtractor.swift`：原句一定要在筆記找得到，期限用 `DueDateParser`（規則）從原句算，確認後才寫。自然語言搜尋 `Search/QueryInterpreter.swift`（規則）。UI 一律用卡片（`DesignSystem/Card.swift` 的 `.card()`；摘要也是卡片，這是使用者要求，蓋過規劃書的「不要大卡片」）；首頁今日待辦 `Features/Home/TodayTasks.swift`
+- **待辦功能使用者 2026-12-10 要求刪掉**（擷取待辦事項、首頁今日待辦、搜尋的未完成待辦、待辦資料庫設定），不要加回去；筆記裡的 to_do 區塊照常顯示、編輯、勾選。自然語言搜尋 `Search/QueryInterpreter.swift`（規則，只解讀時間）。UI 一律用卡片（`DesignSystem/Card.swift` 的 `.card()`；摘要也是卡片，這是使用者要求，蓋過規劃書的「不要大卡片」）
 - 搜尋：`Search/FTSIndex.swift`（SQLite FTS5 trigram，`libsqlite3`）＋`Search/SpotlightIndex.swift`（Core Spotlight、CSUserQuery 語意搜尋），可重建的衍生資料
 - 不能硬編碼使用者的工作區、頁面名稱、ID；示範資料（`Sync/SampleWorkspace.swift`）是虛構內容，連接後自動刪除
 - iOS 27、Swift 5、SwiftData；`com.eason3436.folio`；只有 App 本體

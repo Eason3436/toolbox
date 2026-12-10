@@ -8,7 +8,7 @@ enum Metrics {
     static let rowSpacing: CGFloat = 12
     static let corner: CGFloat = 14
     static let smallCorner: CGFloat = 8
-    /// 卡片（摘要、首頁區塊、待辦）的圓角與內距，跟系統分組清單一致
+    /// 卡片（摘要、首頁區塊）的圓角與內距，跟系統分組清單一致
     static let cardCorner: CGFloat = 22
     static let cardPadding: CGFloat = 16
     /// 卡片之間的距離
@@ -58,9 +58,6 @@ enum SettingsKeys {
     static let displayName = "displayName"
     /// 「新增筆記」預設放在哪一頁
     static let newNoteParent = "newNote.parentID"
-    /// 擷取的待辦要寫進哪個資料來源、用哪個日期欄位
-    static let todoDataSource = "todo.dataSourceID"
-    static let todoDateProperty = "todo.dateProperty"
 }
 
 extension View {
