@@ -43,7 +43,7 @@ enum WidgetPublisher {
                 caption: [place, r.condition?.label].compactMap { $0 }.joined(separator: " "),
                 subtitle: rainLine ?? range,
                 details: [range, r.air.flatMap { a in a.snapshot.aqi.map { "AQI \($0) \(a.snapshot.category?.label ?? "")" } },
-                          "更新 \(observed.formatted(date: .omitted, time: .shortened))"].compactMap { $0 },
+                          "更新 \(Fmt.time(observed))"].compactMap { $0 },
                 progress: nil)
         }
         var list = [entry(at: now, rainLine: r.rain.map { RainSummary.make($0.forecast, now: now).headline })]

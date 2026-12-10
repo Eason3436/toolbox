@@ -16,7 +16,7 @@ struct WarningCard: View {
                 Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(AtmosColor.tertiaryText)
             }
             if let until = w.validUntil {
-                Text("有效至 \(until.formatted(.dateTime.month().day().hour().minute()))")
+                Text("有效至 \(until.formatted(Date.FormatStyle.dayTime))")
                     .font(AtmosFont.secondary)
                     .foregroundStyle(AtmosColor.secondaryText)
             }
@@ -86,7 +86,7 @@ struct WarningDetail: View {
     private func row(_ title: String, _ d: Date) -> some View {
         GridRow {
             Text(title).foregroundStyle(.secondary)
-            Text(d.formatted(.dateTime.month().day().hour().minute()))
+            Text(d.formatted(Date.FormatStyle.dayTime))
         }
     }
 }

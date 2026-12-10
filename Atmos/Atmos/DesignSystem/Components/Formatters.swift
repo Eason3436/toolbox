@@ -22,23 +22,23 @@ enum Fmt {
         return "\(number(v)) mm"
     }
 
-    static func time(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
+    static func time(_ d: Date) -> String { d.formatted(Date.FormatStyle(date: .omitted, time: .shortened).taipei) }
 
     /// 「下午3時」
-    static func hour(_ d: Date) -> String { d.formatted(.dateTime.hour()) }
+    static func hour(_ d: Date) -> String { d.formatted(Date.FormatStyle.dateTime.hour().taipei) }
 
     /// 「週五」
-    static func weekday(_ d: Date) -> String { d.formatted(.dateTime.weekday(.abbreviated)) }
+    static func weekday(_ d: Date) -> String { d.formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).taipei) }
 
     /// 「12月11日 週五」
-    static func day(_ d: Date) -> String { d.formatted(.dateTime.month().day().weekday(.abbreviated)) }
+    static func day(_ d: Date) -> String { d.formatted(Date.FormatStyle.dateTime.month().day().weekday(.abbreviated).taipei) }
 
     static func ago(_ d: Date, now: Date = Date()) -> String {
         let m = Int(now.timeIntervalSince(d) / 60)
         if m < 1 { return "剛剛" }
         if m < 60 { return "\(m) 分鐘前" }
         if m < 60 * 24 { return "\(m / 60) 小時前" }
-        return d.formatted(date: .abbreviated, time: .shortened)
+        return d.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).taipei)
     }
 
     static func distance(_ meters: Double) -> String {
@@ -72,6 +72,18 @@ enum Fmt {
         c.locale = Locale(identifier: "zh_TW")
         return c
     }()
+}
+
+extension Date.FormatStyle {
+    /// 一律用台灣時間：資料、日出日落、逐時都是台灣的，手機或模擬器在別的時區也不錯位。
+    var taipei: Date.FormatStyle {
+        var s = self
+        s.timeZone = Taipei.timeZone
+        return s
+    }
+
+    /// 「12月11日 下午3:00」
+    static var dayTime: Date.FormatStyle { Date.FormatStyle.dateTime.month().day().hour().minute().taipei }
 }
 
 enum Units {

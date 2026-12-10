@@ -142,7 +142,7 @@ struct DetailSheet: View {
 
     private func hourReadout(_ p: HourPoint) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(p.time.formatted(.dateTime.month().day().hour()))
+            Text(p.time.formatted(Date.FormatStyle.dateTime.month().day().hour().taipei))
                 .font(AtmosFont.secondary).foregroundStyle(AtmosColor.secondaryText)
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(metric.value(p).map(metric.format) ?? "—")
@@ -283,7 +283,7 @@ struct DayStrip: View {
                     Haptics.selection()
                 } label: {
                     VStack(spacing: 4) {
-                        Text(d.formatted(.dateTime.weekday(.narrow)))
+                        Text(d.formatted(Date.FormatStyle.dateTime.weekday(.narrow).taipei))
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(AtmosColor.secondaryText)
                         Text("\(Fmt.taipeiCalendar.component(.day, from: d))")
@@ -340,7 +340,7 @@ struct MetricChart: View {
         .chartXAxis {
             AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
                 AxisGridLine().foregroundStyle(AtmosColor.hairline)
-                AxisValueLabel(format: .dateTime.hour()).foregroundStyle(AtmosColor.tertiaryText)
+                AxisValueLabel(format: Date.FormatStyle.dateTime.hour().taipei).foregroundStyle(AtmosColor.tertiaryText)
             }
         }
         .chartYAxis {

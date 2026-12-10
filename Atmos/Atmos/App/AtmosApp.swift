@@ -21,6 +21,7 @@ struct AtmosApp: App {
                 .environment(keys)
                 .onOpenURL { model.handle(url: $0) }
                 .task { model.becameActive() }
+                .environment(\.timeZone, Taipei.timeZone)
         }
         .onChange(of: phase) { _, new in
             switch new {

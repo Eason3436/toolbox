@@ -86,7 +86,7 @@ final class RainActivity {
 
     private func state(for f: RainForecast, placeName: String, now: Date) -> LCLiveActivityAttributes.ContentState {
         let s = RainSummary.make(f, now: now)
-        let issued = f.issuedAt.formatted(date: .omitted, time: .shortened)
+        let issued = Fmt.time(f.issuedAt)
         // 接下來每 10 分鐘的雨強畫成長條（LiveContainer 的 bars）。用對數刻度，小雨也看得到；20 mm/h 以上滿格。
         // 只有 1 小時累積量時沒有逐 10 分鐘的資料，不畫。
         let tenMinute = f.resolutionMinutes == 10 && !f.segments.isEmpty
