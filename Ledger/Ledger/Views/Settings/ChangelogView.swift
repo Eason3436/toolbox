@@ -14,6 +14,13 @@ enum Changelog {
     static var current: String { releases.first?.version ?? "" }
 
     static let releases: [Release] = [
+        Release(version: "1.18.0", date: "2026-12-11", title: "同步到 Supabase", items: [
+            "設定 → 同步到 Supabase：把交易放到自己的 Supabase，Claude 用 Supabase 連接器就能讀取、分析",
+            "只上傳分析需要的：金額、類型、分類、日期（可選只到週或月）；不會上傳幾點幾分、位置、分店地址、通知原文、卡號和餘額",
+            "商家、帳戶與付款方式、備註、發票品項、時段可以各自開關，下方預覽最近一筆實際會送出的內容",
+            "打開 App 和離開 App 時自動同步，改了、刪了的交易雲端也跟著改",
+            "可以清空雲端重新上傳，或中斷連線並刪除雲端資料",
+        ]),
         Release(version: "1.17.0", date: "2026-12-02", title: "發票辨識更準", items: [
             "掃發票時照發票的版面讀品名、數量、小計，不會再把小計看成數量",
             "折扣（例如促銷折扣 -4）照負數記；品項加起來會跟合計對一下",

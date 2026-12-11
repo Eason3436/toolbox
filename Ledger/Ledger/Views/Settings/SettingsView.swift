@@ -174,6 +174,21 @@ struct SettingsView: View {
                 .settingsRow()
 
                 Section {
+                    NavigationLink { CloudSyncSettingsView() } label: {
+                        LabeledContent {
+                            Text(LedgerCloud.isConnected ? "已連線" : "未連線")
+                        } label: {
+                            SettingsRowLabel("同步到 Supabase", "server.rack")
+                        }
+                    }
+                } header: {
+                    SettingsHeader("分析用雲端")
+                } footer: {
+                    Text("把交易去掉精確時間、位置等資料後放到自己的 Supabase，讓 Claude 讀取分析。")
+                }
+                .settingsRow()
+
+                Section {
                     Button {
                         exportURL = try? Backup.export()
                     } label: {

@@ -126,6 +126,8 @@ struct RootView: View {
                 // 舊的「只有品牌名／地址」分店，查出真正的店名
                 Task { await BranchMatcher.refineAll(context: context) }
                 CloudSync.run()
+                // 自己的 Supabase（給 AI 分析用，只傳去識別的欄位）
+                Task { await LedgerCloud.run() }
                 // 裝在 LiveContainer 時，捷徑動作會把記帳請求放進收件匣
                 Task {
                     let msgs = await LiveContainerInbox.process()
@@ -133,6 +135,7 @@ struct RootView: View {
                 }
             case .background:
                 if lockEnabled { locked = true }
+                LedgerCloud.runInBackground()
             default:
                 break
             }
