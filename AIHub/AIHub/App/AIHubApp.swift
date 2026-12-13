@@ -18,6 +18,8 @@ private struct EnvironmentHost: View {
         AppRootView()
             .environment(environment.session)
             .environment(environment.hub)
+            .environment(environment.memories)
+            .environment(environment.taskCenter)
             .environment(environment.router)
             .environment(environment.connectivity)
             .environment(environment.backend)

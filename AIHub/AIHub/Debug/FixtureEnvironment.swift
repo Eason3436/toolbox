@@ -23,7 +23,7 @@ enum FixtureEnvironment {
         case empty
         /// 還沒輸入後端設定（第一次打開 App）。
         case unconfigured
-        /// Agent 管理：第一次送出時「別的地方」剛好也改了設定 → 409。
+        /// Agent 管理、記憶編輯：第一次送出時「別的地方」剛好也改了 → 409。
         case conflict
     }
 
@@ -70,6 +70,8 @@ enum FixtureEnvironment {
             backend: backend,
             sessionManager: manager,
             api: api,
+            memoryAPI: api,
+            taskAPI: api,
             probeTransport: FixtureProbeTransport(),
             isUsingFixtures: true
         )
@@ -202,10 +204,13 @@ struct FixtureHubAPI: HubAPI {
     let scenario: FixtureEnvironment.Scenario
     let calls = FixtureCallCounter()
     let agentBackend: FixtureAgentBackend
+    /// 記憶、圖譜、共用任務（FixtureMemories.swift）。
+    let collab: FixtureCollabBackend
 
     init(scenario: FixtureEnvironment.Scenario) {
         self.scenario = scenario
         agentBackend = FixtureAgentBackend(conflictOnFirstWrite: scenario == .conflict)
+        collab = FixtureCollabBackend(conflictOnFirstWrite: scenario == .conflict)
     }
 
     func agents() async throws(HubAPIError) -> AgentsResponse {

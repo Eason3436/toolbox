@@ -67,13 +67,16 @@ struct MainTabView: View {
                 }
             }
             Tab("記憶", systemImage: "brain", value: AppTab.memories) {
-                NavigationStack {
+                NavigationStack(path: $router.memoriesPath) {
                     MemoriesView()
+                        .memoryDestinations()
                 }
             }
             Tab("任務", systemImage: "checklist", value: AppTab.tasks) {
-                NavigationStack {
-                    TasksView()
+                NavigationStack(path: $router.tasksPath) {
+                    TaskCenterView()
+                        .taskDestinations()
+                        .workspaceDestinations()
                 }
             }
             Tab("設定", systemImage: "gearshape", value: AppTab.settings) {
@@ -110,6 +113,27 @@ struct MainTabView: View {
 }
 
 extension View {
+    /// 記憶詳情、歷史版本（記憶分頁與圖譜的詳情 Sheet 共用）。
+    func memoryDestinations() -> some View {
+        self
+            .navigationDestination(for: MemoryRoute.self) { route in
+                MemoryDetailView(route: route)
+            }
+            .navigationDestination(for: MemoryVersionsRoute.self) { route in
+                MemoryVersionsView(route: route)
+            }
+            .navigationDestination(for: MemoryVersionRoute.self) { route in
+                MemoryVersionView(route: route)
+            }
+    }
+
+    /// 共用任務詳情。
+    func taskDestinations() -> some View {
+        navigationDestination(for: TaskRoute.self) { route in
+            CollaborationTaskDetailView(route: route)
+        }
+    }
+
     /// 工作區詳情與版本比較的導覽目的地（總覽、工作區兩個分頁共用）。
     func workspaceDestinations() -> some View {
         self

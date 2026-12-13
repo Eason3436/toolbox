@@ -40,7 +40,7 @@ final class DecoderTests: XCTestCase {
         XCTAssertEqual(overview.tasks.count, 3)
         XCTAssertEqual(overview.tasks[0].status.kind, .inProgress)
         XCTAssertEqual(overview.tasks[1].status.kind, .unknown)
-        XCTAssertEqual(overview.tasks[1].status.label, "needs_review", "未知狀態保留原字串")
+        XCTAssertEqual(overview.tasks[1].status.label, "triage_later", "未知狀態保留原字串")
         XCTAssertNil(overview.tasks[1].assignedAgent)
         XCTAssertEqual(overview.tasks[2].id, "17")
 
@@ -165,7 +165,7 @@ final class DecoderTests: XCTestCase {
 
     func testTaskStatusSortingIsStable() throws {
         let overview = try Fixture.decode(OverviewResponse.self, "overview_full")
-        XCTAssertEqual(overview.sortedTaskCounts.map(\.status.rawValue), ["in_progress", "pending", "completed", "needs_review"])
+        XCTAssertEqual(overview.sortedTaskCounts.map(\.status.rawValue), ["in_progress", "pending", "needs_review", "completed"], "needs_review 是等待確認")
     }
 }
 

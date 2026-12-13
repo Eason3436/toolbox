@@ -1,6 +1,6 @@
 # AI Hub（iOS）
 
-AI Hub 後端的原生 iOS 管理介面。依使用者的「AI Hub for iOS 原生應用程式開發規格書 v1.0」（2026-12-13）開發。Phase 1A 完成；0.2.0 起接上已部署的原生 API `ai-hub-ios`（總覽、工作區、任務、設定都是真實資料）；0.3.0 接上 V2 的 Agent 管理（`agents`／`agent_update`）。
+AI Hub 後端的原生 iOS 管理介面。依使用者的「AI Hub for iOS 原生應用程式開發規格書 v1.0」（2026-12-13）開發。Phase 1A 完成；0.2.0 起接上已部署的原生 API `ai-hub-ios`（總覽、工作區、任務、設定都是真實資料）；0.3.0 接上 V2 的 Agent 管理（`agents`／`agent_update`）；0.4.0 接上 V3 記憶管理、V4 Memory Graph、V5 共用任務中心。
 
 - iOS 26 起、Swift 6 語言模式（strict concurrency complete）、SwiftUI＋Liquid Glass
 - Bundle ID `com.eason3436.aihub`，主畫面名稱 `AI Hub`
@@ -17,7 +17,9 @@ AI Hub 後端的原生 iOS 管理介面。依使用者的「AI Hub for iOS 原�
 | 登入（email＋密碼，Supabase Auth REST） | 程式完成；**還沒有用真實帳號在 iPhone 上驗證過** |
 | 原生管理 API `ai-hub-ios` | **已部署**（使用者 2026-12-13 告知；V1、後端權限測試已過）。`POST /functions/v1/ai-hub-ios`，`Authorization: Bearer <使用者 access token>`＋`apikey`，body `{"action":"overview","args":{}}`／`{"action":"workspace","args":{"workspace_id":…}}`。沙盒實測：不帶 token 回 401 `{"error":"unauthorized"}`，不存在的函式名稱回 404 |
 | Agent 管理（V2） | **已部署**（使用者 2026-12-13 告知）。`{"action":"agents","args":{}}` 回傳 agents、profiles、audit、max_renew_days；`{"action":"agent_update","args":{agent_id, enabled, profile, expected_config_version, renew_days?}}` 寫入，409＝版本衝突。App 0.3.0：設定 → Agent 管理 |
-| 記憶正文 | 後端尚未開放；記憶頁只顯示總數 |
+| 記憶管理（V3） | **已部署**（使用者 2026-12-13 告知；Notion 記憶庫已匯入，105 筆）。`memories`／`memory`／`memory_create`／`memory_update`／`memory_archive`／`memory_restore`。App 0.4.0：記憶分頁的 Library、詳情、編輯、版本、封存 |
+| Memory Graph（V4） | **已部署**（使用者 2026-12-13 告知）。`memory_graph`（最多 500 筆）、`memory_link`／`memory_unlink`。App 0.4.0：記憶分頁預設的 Graph |
+| 共用任務中心（V5） | **已部署**（使用者 2026-12-13 告知）。`collaboration_tasks`／`task_detail`／`task_requeue`。App 0.4.0：任務分頁的「共用任務」 |
 | 已部署的 V1 `ai-hub-control-center` | 只允許本機網頁 Origin，原生 App 會 403。App 不呼叫、不偽造 Origin；設定成這個名字會被拒絕 |
 
 ## 連線行為（0.2.0）
@@ -47,6 +49,43 @@ AI Hub 後端的原生 iOS 管理介面。依使用者的「AI Hub for iOS 原�
 - 異動紀錄：`audit` 欄位文件沒寫死，寬鬆解碼（`changes`／`before`＋`after`／扁平欄位都認得），依日期分組、可以篩 Agent；操作者是自己的帳號顯示「你」，email 遮住大部分；像 token／金鑰的欄位和值一律遮住
 - 不用管理員金鑰、不用 Agent token：寫入用的就是使用者自己的登入 token
 
+## 記憶管理（0.4.0，V3）
+
+記憶分頁上方切換 **Graph／Library／Timeline**，預設 Graph。
+
+- Library：`memories` 分頁載入（每頁 30，照 `next_offset`，`next_offset` 沒往前或空頁就停，避免無限讀取）、全文搜尋（停 0.35 秒才送）、篩選來源分類（`sources`）／分享範圍／已封存，下拉重新整理。換了搜尋或篩選就清掉舊結果，讀取失敗時不會拿別的條件的結果冒充
+- 權限標示：共用（藍）、個人（青）、私人（紫），每一列和詳情都有說明
+- 詳情：`memory` 的標題、分享範圍、分類、標籤、Markdown 正文（App 自己的解析器：標題、清單、待辦、引用、程式碼、表格、粗體／斜體／行內碼；只開 http／https 連結）、原始 Notion 來源（有網址才有「在 Notion 開啟」）
+- 新增：`memory_create`，`request_key` 在編輯畫面打開時產生、整個畫面共用：結果不確定時再按一次會送同一個 key，讓伺服器認得是同一筆
+- 編輯：`memory_update` 帶 `expected_revision`＋完整正文。伺服器沒回正文或版本號時不開放編輯（不然會蓋掉原本的內容）。分享範圍只能選個人／私人；原本是共用的可以留在共用，但 App 不會把任何記憶擴大成共用（`MemoryVisibility.allowedTargets`，HubKit 有測試）
+- **409**：不覆蓋。重新讀取最新版，列出別人改了哪些欄位，讓使用者選「改用最新版本」或「保留我的修改，以最新版為基準」（再按一次儲存才送）
+- 寫入結果不確定（逾時、5xx、回應看不懂）：不自動重送，重新讀取；如果最新版就是剛才送出的內容就當作已儲存
+- 歷史版本：`versions` 列表（時間、作者、動作都是伺服器的紀錄，沒有的不補），點進去用 `revision` 讀那一版，可以和目前版本逐行比較；還原（`memory_restore`）先確認，說明會建立新版本、分享範圍維持目前設定
+- 封存／解除封存（`memory_archive`）先確認；**沒有永久刪除**
+- Timeline：依列表的 `updated_at` 分天，每筆可展開 `versions`；沒有時間的放在「伺服器沒有提供時間」。不推算建立時間
+
+## Memory Graph（0.4.0，V4）
+
+- `memory_graph` 預設 `include_private: false`（私人記憶預設隱藏，篩選裡可以打開）；搜尋、分類、分享範圍會送給伺服器。`truncated` 是 true 時提示最多 500 筆、請縮小範圍
+- 畫法：SwiftUI `Canvas`＋自己寫的力導向佈局（`HubKit/Utilities/ForceLayout.swift`，類似 d3-force：多體斥力、彈簧、置中、碰撞；同樣資料每次排出一樣的位置）。不用 WebView
+- **分類中心是前端依 `scope` 產生的**：分類連線畫虛線、比較淡；伺服器的 `links` 才是記憶關聯，畫實線，有方向的（references／continues／supersedes）加箭頭，related 是雙向。同分類不會被當成有關聯（聚焦時只亮起真正有關聯的節點＋所屬分類）
+- 依分類配色；節點樣式：共用＝實心＋外圈、個人＝實心、私人＝空心
+- 手勢：雙指縮放（以手指位置為中心）、拖空白處平移、拖節點（放開後模擬繼續）、點節點聚焦相鄰節點並用 Sheet 開記憶詳情（可以再開編輯、歷史版本、來源）。右下角：重新置中、節點清單（VoiceOver 也可以用）、圖例
+- 減少動態效果：佈局在背景直接算到穩定，不播放模擬；拖節點直接移動
+- 觸覺回饋：選取節點、寫入成功／失敗
+- 關聯：記憶詳情的「關聯」區塊列出這筆的所有關聯（讀含私人記憶的圖譜，寫入後才重讀），可以新增（選關係、有方向的可以對調、搜尋另一筆記憶、重複的擋下）和移除（先確認）。`memory_link`／`memory_unlink` 以伺服器回傳為準，成功後重讀
+
+## 共用任務中心（0.4.0，V5）
+
+任務分頁上方切換 **共用任務／最近任務**（最近任務＝原本 overview 的任務列表，保留）。
+
+- `collaboration_tasks` 分頁載入、搜尋、狀態篩選（送給伺服器）；分類、負責 Agent、期限在已載入的任務裡篩（畫面註明）
+- 上方六格：今日任務（含逾期）、即將截止（7 天內）、待認領、進行中、等待確認、已完成，點了只看那一區
+- 每列：狀態、期限、分類、發現者、目前負責者、完成進度、交接狀態、繳交狀態
+- 詳情：`task_detail` 的 task、checkpoint、timeline、handoffs。摘要、原始要求、截止日期、已完成工作／待完成事項、各 AI 的決定（附理由）、進度時間軸、交接歷史、相關工作區（點了開工作區詳情）、資源連結。checkpoint 欄位都可能沒有，沒有就不顯示或說明「還沒有」，不推算進度
+- **成果完成 ≠ 作業已繳交**：分兩行顯示（例如成果完成但還沒繳交）
+- 重新開放：只有等待中的任務（`TaskStatus.Kind.waiting`，且伺服器沒有說不行）才有按鍵；先確認，`task_requeue` 帶 `expected_revision`；409 重新讀取最新版，不覆蓋
+
 ## 結構
 
 ```
@@ -60,18 +99,26 @@ AIHub/
                              AgentManagement（agents 回應、權限模式、異動紀錄、遮蔽）、AgentUpdate（寫入參數、草稿）
     Networking/              HubConfiguration、HubAPIClient、HubAPIError、HTTPTransport、JSONValue
     Auth/                    AuthSession、GoTrueAuthClient、SessionManager（actor，合併刷新）
-    Utilities/               HubDate（ISO 8601 含／不含小數秒）、RevisionDiff（逐段／逐句比較）
+                             Memory／MemoryRequests（記憶、版本、寫入參數）、MemoryGraph／MemoryGraphScene（圖譜、關聯、要畫的場景）、
+                             CollaborationTask（共用任務、checkpoint、時間軸、交接、分區）、JSONReader（寬鬆解碼）
+    Networking/HubAPIClient+Memories.swift   MemoryAPI、TaskCenterAPI
+    Utilities/               HubDate（ISO 8601 含／不含小數秒）、RevisionDiff（逐段／逐句比較）、Markdown（解析、分天）、ForceLayout（力導向佈局）
   AIHub/
     App/                     AIHubApp、AppEnvironment（依賴注入）、AppRootView（TabView）、AppRouter
     Core/                    SessionStore、KeychainSessionStorage、HubStore、Loadable、
-                             ConnectivityMonitor、PrivacyShield
-    DesignSystem/            HubTheme（間距、圓角、狀態色、Agent 圖示、台北時間）、HubComponents、HubSkeleton（讀取骨架）
-    Features/                Login、Overview、Workspaces（列表、詳情、版本比較）、Memories、Tasks、Settings、
+                             ConnectivityMonitor、PrivacyShield、MemoryStore／TaskCenterStore、HubWriteOutcome（寫入結果、WriteGate）
+    DesignSystem/            HubTheme（間距、圓角、狀態色、Agent 圖示、台北時間）、HubComponents、HubSkeleton（讀取骨架）、
+                             HubNotice（寫入結果提示）、MarkdownView
+    Features/                Login、Overview、Workspaces（列表、詳情、版本比較）、Settings、
+                             Memories（Library、Timeline、詳情、編輯、版本、關聯）、MemoryGraph（Canvas、佈局模型）、
+                             Tasks（共用任務中心、任務詳情、原本的最近任務）、
                              Agents（設定裡的 Agent 管理、單一 Agent 管理畫面、異動紀錄）
-    Debug/FixtureEnvironment.swift   只在 DEBUG：UI 測試的虛構資料
-  AIHubTests/                App 層狀態測試（HubStore、Agent 儲存／409／不確定、WorkspaceDetailModel、SessionStore、Keychain）
+    Debug/FixtureEnvironment.swift、FixtureMemories.swift   只在 DEBUG：UI 測試的虛構資料（記憶、關聯、共用任務照伺服器規則回應）
+  AIHubTests/                App 層狀態測試（HubStore、Agent 儲存／409／不確定、WorkspaceDetailModel、SessionStore、Keychain、
+                             MemoryStore／任務中心的寫入結果、列表分頁、圖譜聚焦與縮放）
   AIHubUITests/              五個分頁、詳情、比較、深色、大字、登入、後端設定、讀取骨架、錯誤後重試、登入逾期、403、
-                             Agent 管理（儲存、409、不能管理、異動紀錄）；截圖
+                             Agent 管理（儲存、409、不能管理、異動紀錄）、記憶（Graph、Timeline、編輯、還原、409、新增、封存）、
+                             共用任務（詳情、重新開放）；截圖
 ```
 
 ## 設定
@@ -116,10 +163,14 @@ App 裡輸入的優先。兩種都沒有時，登入頁只會請你輸入後端�
 - `agents` 的真實回應：`profiles`、`audit` 的欄位文件沒寫死，App 照常見形狀寬鬆解碼；認不得的欄位原樣列在紀錄下方。格式不符時會顯示「資料格式不符」＋欄位路徑
 - `renew_days` 是從今天起算還是從原本的到期時間往後延：App 不猜，只顯示「延長 N 天」，送出後顯示伺服器重新讀取的到期時間
 - `agent_update` 成功的回應內容：App 不使用（只確認不是錯誤物件），一律重新讀取
+- V3–V5 的真實回應：這個環境沒有使用者的帳號，`memories`／`memory`／`memory_graph`／`collaboration_tasks`／`task_detail` 只照使用者給的欄位寫寬鬆解碼（常見的別名、`{"data": …}` 包裝、數字或字串的版本號都認得），沒有跟伺服器實際回應比對過。格式不符會顯示「資料格式不符」＋欄位路徑
+- `memory_link` 對同一組記憶已有關聯、`memory_unlink` 找不到關聯時伺服器回什麼：App 都當成錯誤顯示伺服器訊息，成功與否以重新讀取為準
+- `task_requeue` 對不是等待中的任務回 409 還是 400：App 不會對非等待中的任務送出
+- 105 筆記憶時圖譜的效能（模擬器只用 12 筆虛構資料；佈局在背景先算，畫面上限 500 筆）
 - 實機（只有 CI 模擬器測試）；VoiceOver、Reduce Transparency 只靠程式檢查和截圖
 
 ## 測試
 
 - `cd Packages/HubKit && swift test`（Linux／macOS 都可以；沙盒有 /opt/swift）
 - CI `aihub.yml`：core-tests（Linux）、build（Release IPA → `aihub-latest`）、tests（模擬器單元測試＋UI 測試，截圖在 artifact `aihub-screenshots`）
-- UI 測試的啟動參數（只在 DEBUG 有效）：`-AIHubUITestFixtures`、`-AIHubFixtureDark`、`-AIHubFixtureSignedOut`、`-AIHubFixtureScenario slow|flaky|expired|forbidden|empty|unconfigured|conflict`（conflict：第一次儲存 Agent 時模擬別的地方剛好改了設定，回 409）
+- UI 測試的啟動參數（只在 DEBUG 有效）：`-AIHubUITestFixtures`、`-AIHubFixtureDark`、`-AIHubFixtureSignedOut`、`-AIHubFixtureScenario slow|flaky|expired|forbidden|empty|unconfigured|conflict`（conflict：第一次儲存 Agent 或記憶時模擬別的地方剛好改了，回 409）

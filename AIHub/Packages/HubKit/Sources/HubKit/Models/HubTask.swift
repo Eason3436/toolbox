@@ -53,7 +53,7 @@ public struct TaskStatus: Sendable, Hashable, Comparable {
     }
 
     public enum Kind: Sendable, Hashable {
-        case pending, claimed, inProgress, blocked, handedOff, completed, failed, cancelled, unknown
+        case pending, claimed, inProgress, waiting, blocked, handedOff, completed, failed, cancelled, unknown
     }
 
     public var kind: Kind {
@@ -61,7 +61,10 @@ public struct TaskStatus: Sendable, Hashable, Comparable {
         case "pending", "open", "todo", "queued", "new": return .pending
         case "claimed", "assigned": return .claimed
         case "in_progress", "running", "active", "working": return .inProgress
-        case "blocked", "waiting", "on_hold": return .blocked
+        case "waiting", "awaiting_confirmation", "waiting_confirmation", "needs_confirmation", "awaiting_review",
+             "needs_review", "pending_review", "in_review", "review", "awaiting_user", "waiting_for_user":
+            return .waiting
+        case "blocked", "on_hold": return .blocked
         case "handed_off", "handoff", "handed_over": return .handedOff
         case "completed", "done", "finished", "resolved": return .completed
         case "failed", "error": return .failed
@@ -76,6 +79,7 @@ public struct TaskStatus: Sendable, Hashable, Comparable {
         case .pending: return "待處理"
         case .claimed: return "已認領"
         case .inProgress: return "進行中"
+        case .waiting: return "等待確認"
         case .blocked: return "受阻"
         case .handedOff: return "已交接"
         case .completed: return "已完成"
@@ -90,6 +94,7 @@ public struct TaskStatus: Sendable, Hashable, Comparable {
         case .pending: return "circle.dashed"
         case .claimed: return "person.crop.circle.badge.checkmark"
         case .inProgress: return "circle.lefthalf.filled"
+        case .waiting: return "hourglass"
         case .blocked: return "exclamationmark.octagon"
         case .handedOff: return "arrow.triangle.swap"
         case .completed: return "checkmark.circle.fill"
@@ -106,12 +111,13 @@ public struct TaskStatus: Sendable, Hashable, Comparable {
         case .inProgress: return 0
         case .claimed: return 1
         case .pending: return 2
-        case .blocked: return 3
-        case .handedOff: return 4
-        case .failed: return 5
-        case .completed: return 6
-        case .cancelled: return 7
-        case .unknown: return 8
+        case .waiting: return 3
+        case .blocked: return 4
+        case .handedOff: return 5
+        case .failed: return 6
+        case .completed: return 7
+        case .cancelled: return 8
+        case .unknown: return 9
         }
     }
 

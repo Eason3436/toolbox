@@ -36,6 +36,14 @@ final class AIHubUITests: XCTestCase {
         button.tap()
     }
 
+    /// 頂部分段控制（記憶：Graph／Library／Timeline；任務：共用任務／最近任務）。
+    @MainActor
+    private func segment(_ app: XCUIApplication, _ index: Int) {
+        let control = app.segmentedControls.firstMatch
+        XCTAssertTrue(control.waitForExistence(timeout: 10), "找不到分段控制")
+        control.buttons.element(boundBy: index).tap()
+    }
+
     @MainActor
     private func waitForText(_ app: XCUIApplication, containing text: String, timeout: TimeInterval = 10) -> XCUIElement {
         let element = app.descendants(matching: .any)
@@ -57,12 +65,19 @@ final class AIHubUITests: XCTestCase {
         snapshot("02-workspaces")
 
         tab(app, "記憶")
-        _ = waitForText(app, containing: "128")
+        XCTAssertTrue(app.descendants(matching: .any)["memoryGraphStats"].waitForExistence(timeout: 10), "記憶分頁預設是 Graph")
+        sleep(2)
         snapshot("03-memories")
 
         tab(app, "任務")
-        _ = waitForText(app, containing: "整理參考資料")
+        _ = waitForText(app, containing: "虛構任務")
         snapshot("04-tasks")
+
+        // 原本的任務列表還在（最近任務）
+        segment(app, 1)
+        _ = waitForText(app, containing: "整理參考資料")
+        snapshot("04b-recent-tasks")
+        segment(app, 0)
 
         tab(app, "設定")
         _ = waitForText(app, containing: "fi•")
@@ -123,7 +138,7 @@ final class AIHubUITests: XCTestCase {
         snapshot("10-overview-large-text")
 
         tab(app, "任務")
-        _ = waitForText(app, containing: "整理參考資料")
+        _ = waitForText(app, containing: "虛構任務")
         snapshot("11-tasks-large-text")
     }
 
@@ -343,5 +358,212 @@ final class AIHubUITests: XCTestCase {
         again.tap()
         _ = waitForText(app, containing: "請重新登入")
         XCTAssertEqual(app.textFields["emailField"].value as? String, "fixture.user@example.com")
+    }
+
+    // MARK: - 記憶管理
+
+    /// 有識別碼就用識別碼，選單裡的按鍵有時只認得文字。
+    @MainActor
+    private func button(_ app: XCUIApplication, _ identifier: String, label: String) -> XCUIElement {
+        let byID = app.buttons[identifier]
+        if byID.waitForExistence(timeout: 3) { return byID }
+        let byLabel = app.buttons[label].firstMatch
+        XCTAssertTrue(byLabel.waitForExistence(timeout: 5), "找不到按鍵：\(label)")
+        return byLabel
+    }
+
+    /// 捲到看得到這段文字的列再點。
+    @MainActor
+    private func tapRow(_ app: XCUIApplication, containing text: String) {
+        let row = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", text))
+            .firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "畫面上沒有出現：\(text)")
+        for _ in 0..<6 where !row.isHittable {
+            app.swipeUp()
+        }
+        row.tap()
+    }
+
+    @MainActor
+    private func openLibraryMemory(_ app: XCUIApplication, _ title: String) {
+        tab(app, "記憶")
+        segment(app, 1)
+        XCTAssertTrue(app.descendants(matching: .any)["memoryRow"].firstMatch.waitForExistence(timeout: 10))
+        tapRow(app, containing: title)
+        XCTAssertTrue(app.descendants(matching: .any)["memoryDetailTitle"].waitForExistence(timeout: 10))
+    }
+
+    /// Graph（預設、私人隱藏）→ 節點清單 → 記憶詳情 Sheet；Timeline 依更新時間。
+    @MainActor
+    func testMemoryGraphAndTimeline() {
+        let app = launch()
+        tab(app, "記憶")
+        XCTAssertTrue(app.descendants(matching: .any)["memoryGraphStats"].waitForExistence(timeout: 10))
+        _ = waitForText(app, containing: "私人已隱藏")
+        sleep(2)
+        snapshot("27-memory-graph")
+
+        app.buttons["graphNodeListButton"].tap()
+        let row = app.descendants(matching: .any)["graphNodeRow"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "私人日記")).firstMatch.exists, "私人記憶預設隱藏")
+        snapshot("28-graph-node-list")
+        row.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["memoryDetailTitle"].waitForExistence(timeout: 10), "點節點要開記憶詳情")
+        sleep(1)
+        snapshot("29-graph-memory-sheet")
+        app.buttons["closeMemorySheet"].tap()
+
+        segment(app, 2)
+        XCTAssertTrue(app.descendants(matching: .any)["memoryTimeline"].waitForExistence(timeout: 10))
+        _ = waitForText(app, containing: "週末讀書節奏")
+        sleep(1)
+        snapshot("30-memory-timeline")
+    }
+
+    /// Library → 詳情（Markdown 正文）→ 編輯並儲存 → 歷史版本 → 還原舊版（先確認）。
+    @MainActor
+    func testMemoryEditAndRestore() {
+        let app = launch()
+        tab(app, "記憶")
+        segment(app, 1)
+        XCTAssertTrue(app.descendants(matching: .any)["memoryRow"].firstMatch.waitForExistence(timeout: 10))
+        sleep(1)
+        snapshot("31-memory-library")
+
+        tapRow(app, containing: "週末讀書節奏")
+        XCTAssertTrue(app.descendants(matching: .any)["memoryDetailTitle"].waitForExistence(timeout: 10))
+        _ = waitForText(app, containing: "複習")
+        sleep(1)
+        snapshot("32-memory-detail")
+
+        app.buttons["memoryActionsMenu"].tap()
+        button(app, "editMemoryButton", label: "編輯").tap()
+        let title = app.descendants(matching: .any)["memoryTitleField"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap()
+        title.typeText(" edited")
+        snapshot("33-memory-editor")
+        app.buttons["saveMemoryButton"].tap()
+        _ = waitForText(app, containing: "已儲存")
+        _ = waitForText(app, containing: "edited")
+        sleep(1)
+        snapshot("34-memory-saved")
+
+        app.buttons["memoryActionsMenu"].tap()
+        button(app, "showVersionsButton", label: "歷史版本").tap()
+        let versions = app.descendants(matching: .any).matching(identifier: "memoryVersionRow")
+        XCTAssertTrue(versions.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertGreaterThanOrEqual(versions.count, 4, "原本 3 版＋剛才存的 1 版")
+        snapshot("35-memory-versions")
+        versions.element(boundBy: versions.count - 1).tap()
+
+        let restore = app.buttons["restoreVersionButton"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 10))
+        sleep(1)
+        snapshot("36-memory-version")
+        restore.tap()
+        button(app, "confirmRestoreButton", label: "還原").tap()
+        _ = waitForText(app, containing: "已還原成第 1 版的內容")
+        sleep(1)
+        snapshot("37-memory-restored")
+    }
+
+    /// 409：不覆蓋，讀回最新版，讓使用者選要用最新版還是保留自己的修改。
+    @MainActor
+    func testMemoryConflictDoesNotOverwrite() {
+        let app = launch(["-AIHubFixtureScenario", "conflict"])
+        openLibraryMemory(app, "週末讀書節奏")
+        app.buttons["memoryActionsMenu"].tap()
+        button(app, "editMemoryButton", label: "編輯").tap()
+        let title = app.descendants(matching: .any)["memoryTitleField"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap()
+        title.typeText(" conflict")
+        app.buttons["saveMemoryButton"].tap()
+
+        _ = waitForText(app, containing: "記憶已在其他地方更新")
+        XCTAssertTrue(app.buttons["adoptLatestButton"].waitForExistence(timeout: 10), "要讓使用者選擇，不直接覆蓋")
+        XCTAssertTrue(app.buttons["keepMineButton"].exists)
+        sleep(1)
+        snapshot("38-memory-conflict")
+    }
+
+    /// 新增記憶：只能選個人或私人。
+    @MainActor
+    func testCreateMemory() {
+        let app = launch()
+        tab(app, "記憶")
+        app.buttons["newMemoryButton"].tap()
+        let title = app.descendants(matching: .any)["memoryTitleField"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap()
+        title.typeText("UITest memory")
+        let body = app.descendants(matching: .any)["memoryContentEditor"].firstMatch
+        XCTAssertTrue(body.waitForExistence(timeout: 5))
+        body.tap()
+        body.typeText("first line")
+        XCTAssertFalse(app.buttons["共用"].exists, "不能新增共用記憶")
+        snapshot("39-memory-create")
+        app.buttons["saveMemoryButton"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["memoryDetailTitle"].waitForExistence(timeout: 10), "新增後打開新的記憶")
+        _ = waitForText(app, containing: "UITest memory")
+    }
+
+    /// 封存前要確認，不提供永久刪除。
+    @MainActor
+    func testArchiveNeedsConfirmation() {
+        let app = launch()
+        openLibraryMemory(app, "作文先寫大綱")
+        app.buttons["memoryActionsMenu"].tap()
+        XCTAssertFalse(app.buttons["刪除"].exists, "不能有永久刪除")
+        button(app, "archiveMemoryButton", label: "封存").tap()
+        let confirm = button(app, "confirmArchiveButton", label: "封存")
+        snapshot("40-memory-archive-confirm")
+        confirm.tap()
+        _ = waitForText(app, containing: "已封存")
+    }
+
+    // MARK: - 共用任務中心
+
+    @MainActor
+    func testSharedTaskDetail() {
+        let app = launch()
+        tab(app, "任務")
+        XCTAssertTrue(app.descendants(matching: .any)["sharedTaskRow"].firstMatch.waitForExistence(timeout: 10))
+        sleep(1)
+        snapshot("41-task-center")
+
+        tapRow(app, containing: "整理第二週讀書筆記")
+        XCTAssertTrue(app.descendants(matching: .any)["taskDetailTitle"].waitForExistence(timeout: 10))
+        sleep(1)
+        snapshot("42-task-detail")
+        _ = element(app, "taskOutcomeCard")
+        snapshot("43-task-detail-outcome")
+        _ = element(app, "taskTimelineCard")
+        snapshot("44-task-detail-timeline")
+        XCTAssertFalse(app.buttons["requeueTaskButton"].exists, "進行中的任務不能重新開放")
+    }
+
+    /// 等待確認的任務：確認後重新開放，伺服器回傳後狀態變成待認領。
+    @MainActor
+    func testRequeueWaitingTask() {
+        let app = launch()
+        tab(app, "任務")
+        XCTAssertTrue(app.descendants(matching: .any)["sharedTaskRow"].firstMatch.waitForExistence(timeout: 10))
+        tapRow(app, containing: "英文作文第一段")
+        let requeue = app.buttons["requeueTaskButton"]
+        XCTAssertTrue(requeue.waitForExistence(timeout: 10))
+        sleep(1)
+        snapshot("45-task-waiting")
+        requeue.tap()
+        button(app, "confirmRequeueButton", label: "重新開放").tap()
+        _ = waitForText(app, containing: "已重新開放")
+        waitUntilGone(requeue, "重新開放後不再是等待中")
+        _ = waitForText(app, containing: "待處理")
+        sleep(1)
+        snapshot("46-task-requeued")
     }
 }

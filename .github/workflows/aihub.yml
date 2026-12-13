@@ -1,7 +1,7 @@
 name: AIHub
 
-# AI Hub：AI Hub 後端的原生 iOS 管理介面（接已部署的 ai-hub-ios：唯讀總覽／工作區＋V2 Agent 管理）。
-# core-tests：純 Swift 的 HubKit（模型、日期、API Client、登入、版本比較）在 Linux 跑單元測試。
+# AI Hub：AI Hub 後端的原生 iOS 管理介面（接已部署的 ai-hub-ios：總覽／工作區、V2 Agent 管理、V3 記憶管理、V4 Memory Graph、V5 共用任務中心）。
+# core-tests：純 Swift 的 HubKit（模型、日期、API Client、登入、版本比較、Markdown、力導向佈局）在 Linux 跑單元測試。
 # build：Xcode 27 編譯 Release 未簽名 IPA，檢查 Release 沒有虛構資料，發佈到 aihub-latest。
 # tests：模擬器跑 App 單元測試與 UI 測試（只用 DEBUG 的虛構資料，不連網），截圖上傳成 artifact。
 on:
@@ -120,7 +120,7 @@ jobs:
           gh release create aihub-latest AIHub.ipa \
             --target "$GITHUB_SHA" \
             --title "AI Hub（${GITHUB_SHA::7}）" \
-            --notes "AI Hub 原生 iOS 管理介面（iOS 26 起）。第一次打開在登入頁「輸入後端設定」貼上 Supabase 專案網址和 publishable key，再用自己的帳號登入；總覽、工作區、任務讀取已部署的 ai-hub-ios；設定 → Agent 管理可切換權限模式、啟用／暫停、延長期限、看異動紀錄（寫入前會確認，版本衝突會重新載入不覆蓋）。記憶正文尚未開放。" \
+            --notes "AI Hub 原生 iOS 管理介面（iOS 26 起）。第一次打開在登入頁「輸入後端設定」貼上 Supabase 專案網址和 publishable key，再用自己的帳號登入；總覽、工作區讀取已部署的 ai-hub-ios；記憶分頁有 Graph（關聯圖）／Library／Timeline，可新增、編輯、看歷史版本並還原、封存、建立關聯；任務分頁有跨 AI 共用任務中心（詳情、時間軸、交接、重新開放等待中的任務）；設定 → Agent 管理。寫入前會確認，版本衝突會重新載入不覆蓋。" \
             --prerelease
 
   tests:

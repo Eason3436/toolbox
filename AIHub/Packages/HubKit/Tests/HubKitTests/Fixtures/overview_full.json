@@ -38,7 +38,7 @@
   ],
   "tasks": [
     { "id": "t-1", "title": "虛構任務：整理參考資料", "status": "in_progress", "assigned_agent": "dot", "revision": 3, "updated_at": "2026-12-12T09:00:00Z" },
-    { "id": "t-2", "title": "虛構任務：檢查草稿", "status": "needs_review", "assigned_agent": null, "revision": 1, "updated_at": "2026-12-11T09:00:00Z" },
+    { "id": "t-2", "title": "虛構任務：檢查草稿", "status": "triage_later", "assigned_agent": null, "revision": 1, "updated_at": "2026-12-11T09:00:00Z" },
     { "id": 17, "title": "虛構任務：數字 id", "status": "completed", "assigned_agent": "claude", "revision": 2, "updated_at": "2026-12-10T09:00:00.5Z" }
   ],
   "agents": [

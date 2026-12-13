@@ -1,97 +1,156 @@
 import SwiftUI
 import HubKit
 
-/// 記憶：目前 API 只有 Hub 記憶總數（overview 的 memory_count）。記憶正文還沒開放，不用假內容填充。
+/// 記憶管理中心：頂部切換 Graph／Library／Timeline（預設 Graph），共用搜尋、新增與篩選。
+/// 所有內容都從 ai-hub-ios 讀；寫入以伺服器回應為準，成功或結果不確定都重新讀取。
 struct MemoriesView: View {
-    @Environment(HubStore.self) private var hub
+    @Environment(MemoryStore.self) private var store
+    @Environment(AppRouter.self) private var router
+    @State private var mode: MemoryBrowseMode = .graph
+    @State private var searchText = ""
+    @State private var library = MemoryLibraryModel()
+    @State private var graph = MemoryGraphModel()
+    @State private var showingCreate = false
+    @State private var notice: HubNotice?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: HubSpacing.l) {
-                switch hub.overview.phase {
-                case .loading:
-                    VStack(alignment: .leading, spacing: HubSpacing.s) {
-                        HubSkeletonBlock(width: 132, height: 16)
-                        HubSkeletonBlock(width: 96, height: 48, radius: 12)
-                        HubSkeletonBlock(height: 12)
-                        HubSkeletonBlock(width: 180, height: 12)
+        content
+            .background(Color.hubBackground)
+            .navigationTitle("記憶")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, prompt: mode == .graph ? "搜尋圖譜" : "搜尋標題、正文與標籤")
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Picker("瀏覽方式", selection: $mode) {
+                        ForEach(MemoryBrowseMode.allCases) { mode in
+                            Text(mode.title)
+                                .tag(mode)
+                                .accessibilityLabel(mode.accessibilityName)
+                        }
                     }
-                    .hubCard()
-                    .hubShimmer()
-                    .hubSkeletonAccessibility("正在讀取記憶總數")
-                case .failed(let error):
-                    HubErrorState(error: error) { await hub.refreshOverview() }
-                        .containerRelativeFrame(.vertical) { length, _ in length * 0.7 }
-                case .loaded(let overview):
-                    OverviewStatusBanners()
-                    countCard(overview.memoryCount)
-                    notAvailableCard
-                    HubFreshnessFooter(capturedAt: overview.capturedAt, fetchedAt: hub.overview.fetchedAt)
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                    .accessibilityIdentifier("memoryModePicker")
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    filterMenu
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showingCreate = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("新增記憶")
+                    .accessibilityIdentifier("newMemoryButton")
                 }
             }
-            .padding(.horizontal, HubSpacing.m)
-            .padding(.bottom, HubSpacing.l)
-        }
-        .background(Color.hubBackground)
-        .navigationTitle("記憶")
-        .refreshable { await hub.refreshOverview() }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                HubRefreshButton()
+            .sheet(isPresented: $showingCreate) {
+                MemoryEditorView(mode: .create) { result, title in
+                    notice = HubNotice(tone: .success, title: "已新增記憶", message: "伺服器已建立這筆記憶，列表與圖譜已重新讀取。")
+                    if let id = result.id {
+                        router.memoriesPath.append(MemoryRoute(id: id, title: title))
+                    }
+                }
             }
+            .hubNotice($notice)
+            .sensoryFeedback(.selection, trigger: mode)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch mode {
+        case .graph:
+            MemoryGraphView(model: graph, searchText: searchText)
+        case .library:
+            MemoryLibraryView(model: library, searchText: searchText)
+        case .timeline:
+            MemoryTimelineView(model: library, searchText: searchText)
         }
     }
 
-    private func countCard(_ count: Int?) -> some View {
-        VStack(alignment: .leading, spacing: HubSpacing.xs) {
-            Label("Hub 記憶總數", systemImage: "brain")
-                .font(.headline)
-                .foregroundStyle(.pink)
-            Text(count.map { $0.formatted() } ?? "—")
-                .font(.system(size: 48, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .contentTransition(.numericText(value: Double(count ?? 0)))
-                .hubAnimation(value: count)
-            Text(count == nil
-                 ? "伺服器這次沒有提供記憶總數。"
-                 : "這是整個 Hub 的記憶數量，不是只屬於你的私人記憶。")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+    // MARK: - 篩選
+
+    @ViewBuilder
+    private var filterMenu: some View {
+        Menu {
+            switch mode {
+            case .graph:
+                graphFilters
+            case .library, .timeline:
+                libraryFilters
+            }
+        } label: {
+            Image(systemName: isFiltered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
         }
-        .hubCard()
-        .accessibilityElement(children: .combine)
+        .accessibilityLabel(isFiltered ? "篩選（已套用）" : "篩選")
+        .accessibilityIdentifier("memoryFilterMenu")
     }
 
-    private var notAvailableCard: some View {
-        VStack(alignment: .leading, spacing: HubSpacing.s) {
-            Label("記憶內容尚未開放", systemImage: "lock.doc")
-                .font(.headline)
-            Text("目前的管理 API 提供總覽、工作區詳情與 Agent 管理，還不能查詢記憶正文。等安全的查詢端點通過授權與資料隔離測試後，這裡才會顯示記憶內容、來源與歷史。在那之前，App 不會用範例內容填充這個頁面。")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+    private var isFiltered: Bool {
+        switch mode {
+        case .graph: return graph.query.scope != nil || graph.query.visibility != nil || graph.query.includePrivate
+        case .library, .timeline: return library.filters.isActive
+        }
+    }
+
+    @ViewBuilder
+    private var libraryFilters: some View {
+        Picker(selection: $library.filters.archived) {
+            Label("使用中", systemImage: "tray.full").tag(false)
+            Label("已封存", systemImage: "archivebox").tag(true)
+        } label: {
+            Label("狀態", systemImage: "archivebox")
+        }
+        .pickerStyle(.menu)
+        HubFilterPicker(
+            title: "分享範圍",
+            systemImage: "person.2",
+            allLabel: "全部範圍",
+            options: [MemoryVisibility.shared, .personal, .private].map { (value: $0, label: $0.label) },
+            selection: $library.filters.visibility
+        )
+        HubFilterPicker(
+            title: "來源分類",
+            systemImage: "folder",
+            allLabel: "全部分類",
+            options: library.sources.map { group in
+                (value: group.scope, label: group.count.map { "\(group.displayTitle)（\($0)）" } ?? group.displayTitle)
+            },
+            selection: $library.filters.scope
+        )
+        if library.filters.isActive {
             Divider()
-            Text("之後的階段")
-                .font(.subheadline.weight(.semibold))
-            VStack(alignment: .leading, spacing: 6) {
-                PlannedRow(text: "在授權範圍內搜尋記憶")
-                PlannedRow(text: "查看來源與歷史版本")
-                PlannedRow(text: "編輯或停用記憶")
+            Button("清除篩選", systemImage: "xmark.circle") {
+                library.filters = .init()
             }
         }
-        .hubCard()
     }
-}
 
-/// 規劃中的功能（純文字，不是按鈕）。
-struct PlannedRow: View {
-    let text: String
-
-    var body: some View {
-        Label(text, systemImage: "clock")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .accessibilityLabel("規劃中：\(text)")
+    @ViewBuilder
+    private var graphFilters: some View {
+        Toggle(isOn: $graph.query.includePrivate) {
+            Label("顯示私人記憶", systemImage: "lock")
+        }
+        HubFilterPicker(
+            title: "分享範圍",
+            systemImage: "person.2",
+            allLabel: "全部範圍",
+            options: [MemoryVisibility.shared, .personal, .private].map { (value: $0, label: $0.label) },
+            selection: $graph.query.visibility
+        )
+        HubFilterPicker(
+            title: "來源分類",
+            systemImage: "folder",
+            allLabel: "全部分類",
+            options: graph.scopeOptions,
+            selection: $graph.query.scope
+        )
+        if isFiltered {
+            Divider()
+            Button("清除篩選", systemImage: "xmark.circle") {
+                graph.query = MemoryGraphQuery()
+            }
+        }
     }
 }

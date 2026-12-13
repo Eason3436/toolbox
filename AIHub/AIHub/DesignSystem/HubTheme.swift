@@ -33,7 +33,8 @@ extension TaskStatus {
         case .pending: return .secondary
         case .claimed: return .blue
         case .inProgress: return .accentColor
-        case .blocked: return .orange
+        case .waiting: return .orange
+        case .blocked: return .brown
         case .handedOff: return .purple
         case .completed: return .green
         case .failed: return .red
@@ -80,6 +81,27 @@ extension AgentIdentity {
         case .user: return "person.crop.circle"
         case .unknown: return "questionmark.circle"
         }
+    }
+}
+
+extension MemoryVisibility {
+    var tint: Color {
+        switch self {
+        case .shared: return .blue
+        case .personal: return .teal
+        case .private: return .purple
+        case .other: return .secondary
+        }
+    }
+}
+
+/// 記憶圖譜的分類配色（依分類在圖上的排序取色，深淺色都清楚）。
+enum MemoryPalette {
+    static let colors: [Color] = [.blue, .orange, .green, .pink, .purple, .teal, .indigo, .brown, .mint, .cyan, .red, .yellow]
+
+    static func color(_ index: Int?) -> Color {
+        guard let index, index >= 0 else { return .gray }
+        return colors[index % colors.count]
     }
 }
 

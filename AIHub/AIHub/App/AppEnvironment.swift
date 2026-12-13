@@ -9,6 +9,10 @@ final class AppEnvironment {
     let configuration: HubConfiguration
     let session: SessionStore
     let hub: HubStore
+    /// 記憶管理與記憶圖譜（V3／V4）。
+    let memories: MemoryStore
+    /// 共用任務中心（V5）。
+    let taskCenter: TaskCenterStore
     let router: AppRouter
     let connectivity: ConnectivityMonitor
     /// 儲存後端設定前，用來確認網址和 key（只讀 Auth 的公開設定）。
@@ -16,7 +20,15 @@ final class AppEnvironment {
     /// 只有 DEBUG 的 UI 測試／預覽會是 true；畫面會加上「虛構資料」標示。
     let isUsingFixtures: Bool
 
-    init(backend: BackendSettings, sessionManager: SessionManager, api: any HubAPI, probeTransport: any HTTPTransport, isUsingFixtures: Bool) {
+    init(
+        backend: BackendSettings,
+        sessionManager: SessionManager,
+        api: any HubAPI,
+        memoryAPI: any MemoryAPI,
+        taskAPI: any TaskCenterAPI,
+        probeTransport: any HTTPTransport,
+        isUsingFixtures: Bool
+    ) {
         self.backend = backend
         let configuration = backend.configuration
         self.configuration = configuration
@@ -24,19 +36,28 @@ final class AppEnvironment {
         probe = BackendProbe(transport: probeTransport)
         session = SessionStore(manager: sessionManager, canSignIn: configuration.isAuthConfigured)
         hub = HubStore(api: api)
+        memories = MemoryStore(api: memoryAPI)
+        taskCenter = TaskCenterStore(api: taskAPI)
         router = AppRouter()
         connectivity = ConnectivityMonitor()
 
         let hub = self.hub
+        let memories = self.memories
+        let taskCenter = self.taskCenter
         let router = self.router
         let session = self.session
         session.onSignedOut = {
             hub.reset()
+            memories.reset()
+            taskCenter.reset()
             router.reset()
         }
-        hub.onSessionExpired = {
+        let expire: @MainActor () -> Void = {
             Task { await session.sessionDidExpire() }
         }
+        hub.onSessionExpired = expire
+        memories.onSessionExpired = expire
+        taskCenter.onSessionExpired = expire
     }
 
     /// 正式設定：App 裡輸入的或 Info.plist 的後端值、Keychain、URLSession（ephemeral，不寫磁碟快取）。
@@ -46,7 +67,15 @@ final class AppEnvironment {
         let auth = GoTrueAuthClient(configuration: configuration, transport: transport)
         let manager = SessionManager(auth: auth, storage: KeychainSessionStorage())
         let api = HubAPIClient(configuration: configuration, transport: transport, tokens: manager)
-        return AppEnvironment(backend: backend, sessionManager: manager, api: api, probeTransport: transport, isUsingFixtures: false)
+        return AppEnvironment(
+            backend: backend,
+            sessionManager: manager,
+            api: api,
+            memoryAPI: api,
+            taskAPI: api,
+            probeTransport: transport,
+            isUsingFixtures: false
+        )
     }
 
     static func make() -> AppEnvironment {
