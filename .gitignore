@@ -19,3 +19,4 @@ DrivePlayer/Config/Info.plist
 DrivePlayer/Config/Secrets.xcconfig
 DrivePlayer/Packages/Core/.build/
 DrivePlayer/Packages/Core/.swiftpm/
+.aihub-pending.md

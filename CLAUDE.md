@@ -175,38 +175,75 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - 觸覺回饋用系統的 `sensoryFeedback`／`UIFeedbackGenerator`（success、warning、error、selection、impact），要跟視覺事件同步，不要過度使用
 - Bundle ID 前綴 `com.eason3436.`
 
-## Notion 共同記憶（AI記憶庫）
+## AI Hub 共同記憶（2026-12-14 起取代 Notion AI記憶庫）
 
-這個 repo 裡有我所有的 iOS App：工具箱（Toolbox）、EnRecall iOS 版、Driveplay、照片清理 App、Recap。
-我會在不同 AI（Claude App、Claude Code、Muse、ChatGPT）之間切換，大家透過 Notion 的「AI記憶庫」共享進度。
+這個 repo 裡是使用者本人的 iOS App（GitHub 帳號是哥哥的，但這個 repo 的 Claude Code 工作算使用者本人的；AI Hub 記憶 `rules.claude_scope` 也這樣記）。使用者會在 Claude、Claude Code、ChatGPT、Dot、Muse、Cue、Duet 之間切換，大家透過 **AI Hub（MCP 伺服器 `AI_Hub_V2`）** 共用記憶與任務。AI Hub 是唯一權威來源。
 
-相關頁面：
-- AI記憶庫（目錄與規則）：https://app.notion.com/p/42705847cad0807388f3e9cd6b9fdb25
-- iOS App 開發：https://app.notion.com/p/42705847cad0811782c3ecea368c5018
-- AI 傳話區：https://app.notion.com/p/42705847cad0819cb5f9e30bba151df4
+**Notion「AI記憶庫」已停用**：不要再讀它當記憶、不要再寫進度或交接進去（包括「iOS App 開發」頁的「目前進度」和「AI 傳話區」），也不要刪它（留作歷史備份）。AI Hub 的記憶比 Notion 新時以 AI Hub 為準，不要拿 Notion 舊資料蓋掉。Notion 的上課筆記、學校資料等其他用途不受影響。
 
 ### 開始工作前
-1. 判斷這次要改的是哪個 App。
-2. 讀「iOS App 開發」頁中該 App 的段落，尤其是「目前進度」，確認有沒有在別的 AI 做過的規劃或決定，不要問我已經寫在上面的事。
-3. 看「AI 傳話區」有沒有「收件」是 Claude Code、「狀態」是「待處理」的請求；有的話先改成「進行中」再處理，做完把結果寫進「結果」並改成「完成」，做不到就寫原因並改成「失敗」。
+1. `heartbeat` 確認 AI Hub 連得上（工具還在連線就用 ToolSearch 搜 `AI_Hub` 等它）。
+2. `search_memory` 讀共用規則（`rules.*`）、偏好（`profile.*`），再搜這次要改的 App（`project.toolbox`、`project.recap`、`project.lexi`、`project.ledger`、`project.atmos`、`project.driveplay`、`project.photo_cleaner`…）。記憶是摘要，版本、合併狀態要以 repo 為準。
+3. `list_tasks` 看有沒有同一件事的任務、有沒有別的 AI 正在做（`assigned_agent`＋`lease_until` 還沒過期）。有就讀它的 checkpoint 接著做，不要重做；沒有就 `create_task` 建一個。
+4. 做之前 `claim_task` 拿租約（20 分鐘，`lease_token`＋`revision` 每次更新都要帶最新的；revision 衝突就重讀再做）。
 
-### 工作中
-- 每完成一個功能、修好一個 bug、或做出設計決定時，更新該 App 的「目前進度」。
-- 該 App 還沒有「目前進度」區塊的話，在它的段落最後新增，格式如下：
-  ### 目前進度
-  - 狀態：開發中／規劃中／暫停
-  - 正在做：
-  - 下一步：
-  - 最後更新：YYYY-MM-DD HH:mm（Claude Code）
-- 需要上網設定、Supabase、建立 API 等工作，到「AI 傳話區」新增一筆請求：寄件填 Claude Code、收件填 Muse、相關專案填 iOS App 開發，內容寫清楚到不用再問。
+### dedupe_key（同一件事永遠同一個 key）
+- App 開發：`ai-hub:collab:ios:<app>:<主題>`，例如 `ai-hub:collab:ios:recap:transcript-correction`。`<app>` 用 toolbox／screenshots／recap／ledger／ledger-magnet／livecontainer／lexi／sweep／driveplayer／atmos／healthmi
+- 跨 App 或設定類：`ai-hub:collab:claude-code:<主題>`
+- 不要用日期、AI 名稱或隨機值當 key
+
+### 工作中（自動同步）
+以下事件發生就更新 AI Hub（`update_task` 的 checkpoint；記憶寫得進去時也更新 `project.<app>` 記憶）：
+- 使用者新增／修改偏好、要求、長期規則
+- 功能完成、版本更新、bug 修好、技術決策、規劃
+- commit／push、CI 結果、發佈 release
+- 發現 bug、技術限制、待解決問題
+- 工作完成、暫停、失敗、需要別的 AI 接手（`handoff_task`）
+
+`update_task` 的 status 只收 `running`、`waiting`（等使用者處理；之後要使用者重新排回）、`completed`，其他值回 Invalid status。checkpoint 是**整份取代**，每次都要帶上之前的內容。格式：
+```
+{
+  "category": "ios-app",
+  "summary": "目前狀態一兩句",
+  "updated_at_taipei": "YYYY-MM-DD HH:mm",
+  "agent": "Claude Code",
+  "app": "Recap", "version": "1.7.1",
+  "branch": "…", "commit": "…",
+  "completed_steps": [...], "test_results": [...],
+  "decisions": [...], "open_issues": [...],
+  "resources": [{"title": "…", "url": "…"}],
+  "next_steps": [...]
+}
+```
+- 寫入前先 `search_memory`／`list_tasks`，同主題更新既有的，不重複建立
+- 需要上網設定、Supabase、建 API 等別的 AI 才能做的事（以前寫在 AI 傳話區給 Muse 的那些）：建任務、寫清楚到不用再問，再 `handoff_task`
+- 發佈的檔案、PR、release 用 `register_artifact` 登記在任務上
+
+### 記憶命名（寫得進去時）
+- 標題：簡短繁中，保留必要英文專案名，約 15 字內；不放分類、日期、AI 名稱、識別碼
+- `memory_key` 穩定唯一，沿用既有的（`project.<app>`、`rules.<主題>`、`profile.<主題>`），不因改標題而換
+- 關聯類型：`related`（主題相關）、`references`（引用來源）、`continues`（進度延續）、`supersedes`（新決策取代舊的）；只建有意義的
+
+### 目前 AI Hub 對 Claude 開放的範圍（2026-12-14 實測）
+- 可用：`search_memory`、`list_tasks`、`create_task`、`claim_task`、`update_task`、`handoff_task`、`register_artifact`、`list_artifacts`、`heartbeat`、`search_documents`、`search_recap`／`get_recap`
+- **伺服器拒絕（capability not allowed）**：`save_memory`（shared／personal／private 都一樣）、`list_memory_versions`。AI Hub 的 `rules.claude_scope` 寫明 Claude 記憶寫入在專案來源驗證前維持禁止
+- **沒有工具**：記憶關聯（related／references／continues／supersedes）、記憶標題／分類欄位、Workspace 建立與一般版本保存（`find_workspace`／`resume_workspace`／`save_checkpoint` 只開放一個虛構測試 workspace）
+- 所以目前 Claude Code 的進度一律寫在 AI Hub **任務 checkpoint**；需要改長期記憶時，在任務的 `next_steps` 寫「請有寫入權限的 AI 更新 `<memory_key>`：…」並 handoff，或在回覆裡告訴使用者。權限開放後改回直接寫記憶
+- 不要為了能寫而繞過權限（RLS、OAuth、寫入核准），也不要另建平行的記憶系統
+
+### 同步失敗
+- AI Hub 連不上或沒權限時**不要退回寫 Notion**
+- 沒同步成功的非機密內容先寫進 `.aihub-pending.md`（repo 根目錄，已 gitignore；雲端容器重開會消失，所以回覆裡也要列出來）。連回來後先 `list_tasks`／`search_memory` 確認最新 revision，避免重複寫入，同步完把那筆刪掉
+- 沒有拿到成功的工具回應前，不能說「已同步」
+
+### 身分與安全
+- Claude 帳號是使用者和哥哥共用：只有確定是使用者本人的工作才同步。這個 repo 的工作算本人的；一般聊天、不確定是誰的工作先問。哥哥的資料、專案、私人對話不寫進 AI Hub
+- 不寫 API 金鑰、密碼、OAuth token、驗證碼、金額、健康資料等機密進 AI Hub，也不 commit 進 repo（repo 是公開的，個人姓名等資料也不要放）
+- 維持 shared／personal／private 的區分
 
 ### 結束工作前
-- 一定要更新一次「目前進度」。
+- 一定要更新一次任務 checkpoint（含台北時間、Claude Code、版本、完成事項、測試結果、未解決問題、下一步、branch／commit）；做完 `update_task` 設 `completed`，要別人接手就 `handoff_task`
 
-### 規則
-- 只改正在做的那個 App 的段落，不要動其他 App 或其他頁面。
-- 同一個 App 就改原本的內容，不要重複新增段落。
-- 不要把 API 金鑰、密碼、驗證碼寫進 Notion 或 commit 進 repo。
-- 寫進 Notion 的每一筆內容都要標明是 Claude 寫的：段落或項目後面加「（Claude Code，YYYY-MM-DD）」，傳話區的「寄件」填 Claude Code、「結果」開頭寫「Claude Code：」。
-- 這個 GitHub 帳號是哥哥的，只動這個 repo，不要碰其他 repo。
-- 刪除或無法復原的操作要先問我。
+### 其他規則
+- 這個 GitHub 帳號是哥哥的，只動這個 repo，不要碰其他 repo
+- 刪除或無法復原的操作要先問使用者
