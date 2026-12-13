@@ -74,7 +74,7 @@ final class HubStore {
 
     func fetchDetail(id: UUID, revision: Int?) async throws(HubAPIError) -> WorkspaceDetail {
         let started = generation
-        do {
+        do throws(HubAPIError) {
             let detail = try await api.workspace(id: id, revision: revision)
             guard started == generation else { throw HubAPIError.cancelled }
             detailCache[DetailKey(id: id, revision: revision)] = detail
