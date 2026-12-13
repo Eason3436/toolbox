@@ -2,10 +2,8 @@ import Foundation
 
 /// 管理 API 的錯誤（規格書 §5.3）。訊息只放對使用者有意義的文字，不放 token、header 或私人正文。
 public enum HubAPIError: Error, Sendable, Equatable {
-    /// 這個版本沒有設定後端網址或 publishable key。
+    /// 沒有設定後端網址或 publishable key。
     case notConfigured
-    /// 原生管理 API 尚未部署（現有 V1 只接受本機網頁 Origin）。
-    case nativeEndpointNotDeployed
     /// 設定指到只給本機網頁用的 V1。
     case webOnlyEndpoint
     case notSignedIn
@@ -36,8 +34,14 @@ public enum HubAPIError: Error, Sendable, Equatable {
         switch self {
         case .rateLimited, .server, .offline, .timedOut, .network, .unexpectedStatus: return true
         case .forbidden, .badRequest, .endpointNotFound, .decoding, .responseTooLarge: return true
-        case .notConfigured, .nativeEndpointNotDeployed, .webOnlyEndpoint, .notSignedIn, .sessionExpired, .cancelled: return false
+        case .notConfigured, .webOnlyEndpoint, .notSignedIn, .sessionExpired, .cancelled: return false
         }
+    }
+
+    /// 403：可能是登入在伺服器上被撤銷或帳號沒有管理權限。畫面另外提供「重新登入」（使用者自己按，不自動重試）。
+    public var offersSignInAgain: Bool {
+        if case .forbidden = self { return true }
+        return false
     }
 
     /// 需要回到登入頁。
@@ -55,18 +59,16 @@ extension HubAPIError {
         public var message: String
         public var systemImage: String
         public var serverMessage: String?
+        /// 給回報問題用的技術細節（只有欄位路徑或狀態碼，不含資料內容）。
+        public var technicalDetail: String?
     }
 
     public var presentation: Presentation {
         switch self {
         case .notConfigured:
-            return .init(title: "這個版本沒有設定後端",
-                         message: "Build 設定裡缺少 Supabase 專案網址或 publishable key，所以不會連線。",
+            return .init(title: "還沒設定後端",
+                         message: "缺少 Supabase 專案網址或 publishable key，所以不會連線。請登出後在登入頁輸入後端設定。",
                          systemImage: "wrench.and.screwdriver")
-        case .nativeEndpointNotDeployed:
-            return .init(title: "原生管理 API 尚未部署",
-                         message: "現有的管理 API 只接受本機網頁，iPhone 直接連會被拒絕（403）。等原生入口 ai-hub-ios 部署並通過安全測試後，這裡才會顯示真實資料。",
-                         systemImage: "server.rack")
         case .webOnlyEndpoint:
             return .init(title: "API 設定不適用於 App",
                          message: "設定指向只給本機網頁使用的管理 API。App 不會偽造網頁來源去呼叫它。",
@@ -77,13 +79,14 @@ extension HubAPIError {
             return .init(title: "登入已失效", message: "請重新登入。", systemImage: "person.crop.circle.badge.exclamationmark")
         case .forbidden(let message):
             return .init(title: "沒有權限",
-                         message: "伺服器拒絕這個請求：可能未獲授權，或登入已失效。這不代表沒有資料。",
+                         message: "伺服器拒絕這個請求：這個帳號可能沒有管理權限，或登入已在伺服器上被撤銷。這不代表沒有資料。",
                          systemImage: "lock.trianglebadge.exclamationmark",
-                         serverMessage: message)
+                         serverMessage: message,
+                         technicalDetail: "HTTP 403")
         case .badRequest(let message):
-            return .init(title: "請求無效", message: "伺服器無法處理這個請求。", systemImage: "exclamationmark.triangle", serverMessage: message)
+            return .init(title: "請求無效", message: "伺服器無法處理這個請求。", systemImage: "exclamationmark.triangle", serverMessage: message, technicalDetail: "HTTP 400")
         case .endpointNotFound:
-            return .init(title: "找不到 API", message: "伺服器沒有這個端點，可能是 API 版本或部署問題。", systemImage: "questionmark.folder")
+            return .init(title: "找不到管理 API", message: "伺服器上沒有這個 Edge Function，可能是名稱或部署有問題。", systemImage: "questionmark.folder", technicalDetail: "HTTP 404")
         case .rateLimited:
             return .init(title: "請求太頻繁", message: "稍後再試。", systemImage: "hourglass")
         case .server(let status):
@@ -96,8 +99,8 @@ extension HubAPIError {
             return .init(title: "連線逾時", message: "已自動重試，仍沒有回應。", systemImage: "clock.badge.exclamationmark")
         case .network(let code):
             return .init(title: "連線失敗", message: "網路錯誤（\(code)）。", systemImage: "network.slash")
-        case .decoding:
-            return .init(title: "資料格式不符", message: "伺服器回應的格式和 App 預期的不同，可能是 API 版本不一致。", systemImage: "doc.badge.gearshape")
+        case .decoding(let detail):
+            return .init(title: "資料格式不符", message: "伺服器回應的格式和 App 預期的不同，可能是 API 版本不一致。App 不會用空白或範例資料代替。", systemImage: "doc.badge.gearshape", technicalDetail: detail)
         case .responseTooLarge:
             return .init(title: "回應太大", message: "伺服器回應超過 App 的上限。", systemImage: "externaldrive.badge.exclamationmark")
         case .cancelled:

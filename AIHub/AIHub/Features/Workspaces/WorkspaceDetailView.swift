@@ -40,7 +40,8 @@ struct WorkspaceDetailView: View {
     private func content(proxy: ScrollViewProxy) -> some View {
         switch model.state.phase {
         case .loading:
-            HubLoadingPlaceholder(text: model.selectedRevision.map { "正在讀取第 \($0) 版…" } ?? "正在讀取工作區…")
+            WorkspaceDetailSkeleton()
+                .hubSkeletonAccessibility(model.selectedRevision.map { "正在讀取第 \($0) 版" } ?? "正在讀取工作區")
         case .failed(let error):
             HubErrorState(error: error) { await model.load(using: hub, force: true) }
                 .padding(.top, HubSpacing.l * 2)
@@ -103,6 +104,19 @@ struct WorkspaceDetailView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                Task { await model.load(using: hub, force: true) }
+            } label: {
+                if model.state.isLoading {
+                    ProgressView()
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                }
+            }
+            .disabled(model.state.isLoading)
+            .accessibilityLabel(model.state.isLoading ? "正在更新" : "更新")
+        }
         ToolbarItem(placement: .topBarTrailing) {
             if let detail = model.state.value, detail.versions.count > 1 {
                 Menu {

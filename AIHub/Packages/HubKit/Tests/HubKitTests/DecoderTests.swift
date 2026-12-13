@@ -203,10 +203,18 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertEqual(config.apiStatus, .notConfigured)
     }
 
-    func testNativeEndpointNotDeployed() {
-        let config = HubConfiguration(host: "example-project.supabase.co", publishableKey: "sb_publishable_x", nativeFunctionName: "")
-        XCTAssertTrue(config.isAuthConfigured)
-        XCTAssertEqual(config.apiStatus, .nativeEndpointNotDeployed)
+    /// 沒指定（或 xcconfig 留空）時用已部署的 ai-hub-ios。
+    func testNativeFunctionDefaultsToDeployedName() {
+        let expected = URL(string: "https://example-project.supabase.co/functions/v1/ai-hub-ios")!
+        for raw in [nil, "", "  ", "$(AIHUB_NATIVE_FUNCTION)"] as [String?] {
+            let config = HubConfiguration(host: "example-project.supabase.co", publishableKey: "sb_publishable_x", nativeFunctionName: raw)
+            XCTAssertEqual(config.nativeFunctionName, "ai-hub-ios")
+            XCTAssertEqual(config.apiStatus, .ready(expected))
+        }
+        let staging = HubConfiguration(host: "example-project.supabase.co", publishableKey: "sb_publishable_x", nativeFunctionName: "ai-hub-ios-staging")
+        XCTAssertEqual(staging.apiStatus, .ready(URL(string: "https://example-project.supabase.co/functions/v1/ai-hub-ios-staging")!))
+        let weird = HubConfiguration(host: "example-project.supabase.co", publishableKey: "sb_publishable_x", nativeFunctionName: "../auth/v1")
+        XCTAssertEqual(weird.apiStatus, .notConfigured)
     }
 
     func testWebOnlyFunctionIsRejected() {

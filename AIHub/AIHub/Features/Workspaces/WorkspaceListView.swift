@@ -20,6 +20,9 @@ struct WorkspaceListView: View {
 
     var body: some View {
         List {
+            if case .loading = hub.overview.phase {
+                HubSkeletonListSection(label: "正在讀取工作區")
+            }
             if case .loaded(let overview) = hub.overview.phase {
                 Section {
                     OverviewStatusBanners()
@@ -44,7 +47,7 @@ struct WorkspaceListView: View {
         .overlay {
             switch hub.overview.phase {
             case .loading:
-                HubLoadingPlaceholder(text: "正在讀取工作區…")
+                EmptyView()
             case .failed(let error):
                 HubErrorState(error: error) { await hub.refreshOverview() }
             case .loaded(let overview):
@@ -59,6 +62,9 @@ struct WorkspaceListView: View {
         .searchable(text: $query, prompt: "搜尋工作區標題")
         .refreshable { await hub.refreshOverview() }
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                HubRefreshButton()
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Picker("排序", selection: $sort) {

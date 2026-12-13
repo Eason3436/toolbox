@@ -48,6 +48,7 @@ private struct LaunchView: View {
 struct MainTabView: View {
     @Environment(HubStore.self) private var hub
     @Environment(AppRouter.self) private var router
+    @Environment(ConnectivityMonitor.self) private var connectivity
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -90,6 +91,12 @@ struct MainTabView: View {
             // 回到前景時視需要更新；不做高頻輪詢。
             if phase == .active {
                 Task { await hub.refreshOverviewIfStale() }
+            }
+        }
+        .onChange(of: connectivity.isOnline) { _, online in
+            // 斷線時失敗的讀取，網路回來就自動再試一次。
+            if online, hub.overview.error != nil {
+                Task { await hub.refreshOverview() }
             }
         }
     }

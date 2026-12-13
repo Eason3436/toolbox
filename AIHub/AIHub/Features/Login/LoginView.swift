@@ -29,7 +29,10 @@ struct LoginView: View {
                 if !session.canSignIn {
                     notConfiguredNotice
                 } else if reason == .expired {
-                    HubStaleBanner(title: "登入已失效", detail: "為了保護資料，請重新登入。", systemImage: "person.crop.circle.badge.exclamationmark")
+                    HubStaleBanner(title: "登入已逾期", detail: "為了保護資料，已清除這台 iPhone 上的登入狀態與暫存資料。請重新登入。", systemImage: "person.crop.circle.badge.exclamationmark")
+                        .accessibilityIdentifier("expiredBanner")
+                } else if reason == .reauthenticate {
+                    HubStaleBanner(title: "請重新登入", detail: "伺服器拒絕了目前的登入。重新登入後會再讀取一次資料。", systemImage: "person.crop.circle.badge.questionmark")
                 }
 
                 form
@@ -87,6 +90,11 @@ struct LoginView: View {
         }
         .onChange(of: email) { session.clearError() }
         .onChange(of: password) { session.clearError() }
+        .onAppear {
+            if email.isEmpty, let remembered = session.rememberedEmail {
+                email = remembered
+            }
+        }
     }
 
     private var header: some View {

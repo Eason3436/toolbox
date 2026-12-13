@@ -1,7 +1,7 @@
 """CI 用：把 Actions Secrets 寫成 Config/Secrets.xcconfig（gitignore）。
 
 值不印到 log。拒絕 secret／service_role key，也拒絕把原生 API 指到只允許本機網頁的 V1。
-環境變數：HOST（只要主機名稱）、KEY（publishable key）、FUNC（原生 API 名稱，部署並測試前不設）。
+環境變數：HOST（只要主機名稱）、KEY（publishable key）、FUNC（原生 API 名稱；不設＝App 預設的 ai-hub-ios）。
 """
 import base64
 import json
@@ -56,4 +56,4 @@ if func:
 
 with open("Config/Secrets.xcconfig", "w", encoding="utf-8") as handle:
     handle.write("\n".join(lines) + "\n")
-print("已寫入後端設定（值不顯示）；原生 API：" + ("已設定" if func else "未設定（尚未部署）"))
+print("已寫入後端設定（值不顯示）；原生 API：" + ("另外指定" if func else "預設 ai-hub-ios"))

@@ -126,10 +126,11 @@ struct HubEmptyState: View {
     }
 }
 
-/// 錯誤狀態：原因＋（可以的話）重試。403 不會顯示成空資料。
+/// 錯誤狀態：原因＋（可以的話）重試。403 不會顯示成空資料，另外提供「重新登入」。
 struct HubErrorState: View {
     let error: HubAPIError
     var retry: (() async -> Void)?
+    @Environment(SessionStore.self) private var session
     @State private var isRetrying = false
 
     var body: some View {
@@ -142,7 +143,13 @@ struct HubErrorState: View {
                 if let serverMessage = presentation.serverMessage {
                     Text("伺服器訊息：\(serverMessage)")
                         .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                if let detail = presentation.technicalDetail {
+                    Text(detail)
+                        .font(.caption.monospaced())
                         .foregroundStyle(.tertiary)
+                        .textSelection(.enabled)
                 }
             }
         } actions: {
@@ -156,12 +163,21 @@ struct HubErrorState: View {
                 } label: {
                     if isRetrying {
                         ProgressView()
+                            .accessibilityLabel("正在重試")
                     } else {
-                        Text("重試")
+                        Label("重試", systemImage: "arrow.clockwise")
                     }
                 }
                 .buttonStyle(.bordered)
                 .disabled(isRetrying)
+                .accessibilityIdentifier("retryButton")
+            }
+            if error.offersSignInAgain, session.account != nil {
+                Button("重新登入") {
+                    Task { await session.signInAgain() }
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("signInAgainButton")
             }
         }
     }
@@ -173,6 +189,7 @@ struct HubStaleBanner: View {
     let detail: String?
     let systemImage: String
     var retry: (() async -> Void)?
+    @State private var isRetrying = false
 
     var body: some View {
         HStack(alignment: .top, spacing: HubSpacing.s) {
@@ -188,14 +205,79 @@ struct HubStaleBanner: View {
             }
             Spacer(minLength: 0)
             if let retry {
-                Button("重試") { Task { await retry() } }
-                    .font(.subheadline.weight(.medium))
-                    .buttonStyle(.borderless)
+                Button {
+                    Task {
+                        isRetrying = true
+                        await retry()
+                        isRetrying = false
+                    }
+                } label: {
+                    if isRetrying {
+                        ProgressView()
+                            .controlSize(.small)
+                            .accessibilityLabel("正在重試")
+                    } else {
+                        Text("重試")
+                    }
+                }
+                .font(.subheadline.weight(.medium))
+                .buttonStyle(.borderless)
+                .disabled(isRetrying)
             }
         }
         .padding(HubSpacing.s)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: HubRadius.inner, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// 工具列的更新鍵：每按一次都向伺服器重新讀取（不看快取），完成時依結果給觸覺回饋。
+struct HubRefreshButton: View {
+    @Environment(HubStore.self) private var hub
+    @State private var feedback = Feedback()
+
+    private struct Feedback: Equatable {
+        var count = 0
+        var succeeded = true
+    }
+
+    var body: some View {
+        Button {
+            Task {
+                await hub.refreshOverview()
+                feedback = Feedback(count: feedback.count + 1, succeeded: hub.overview.error == nil)
+            }
+        } label: {
+            if hub.overview.isLoading {
+                ProgressView()
+            } else {
+                Image(systemName: "arrow.clockwise")
+            }
+        }
+        .disabled(hub.overview.isLoading)
+        .accessibilityLabel(hub.overview.isLoading ? "正在更新" : "更新")
+        .accessibilityIdentifier("refreshButton")
+        .sensoryFeedback(trigger: feedback) { _, new in
+            guard new.count > 0 else { return nil }
+            return new.succeeded ? .success : .error
+        }
+    }
+}
+
+/// 小型讀取提示（比較版本這類計算中的畫面）。
+struct HubLoadingPlaceholder: View {
+    let text: String
+
+    var body: some View {
+        VStack(spacing: HubSpacing.s) {
+            ProgressView()
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, HubSpacing.l * 3)
         .accessibilityElement(children: .combine)
     }
 }

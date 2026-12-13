@@ -1,7 +1,7 @@
 import SwiftUI
 import HubKit
 
-/// 記憶：MVP 只有 Hub 記憶總數。內容端點還沒開放，不用假內容填充。
+/// 記憶：目前 API 只有 Hub 記憶總數（overview 的 memory_count）。記憶正文還沒開放，不用假內容填充。
 struct MemoriesView: View {
     @Environment(HubStore.self) private var hub
 
@@ -10,7 +10,15 @@ struct MemoriesView: View {
             VStack(alignment: .leading, spacing: HubSpacing.l) {
                 switch hub.overview.phase {
                 case .loading:
-                    HubLoadingPlaceholder(text: "正在讀取…")
+                    VStack(alignment: .leading, spacing: HubSpacing.s) {
+                        HubSkeletonBlock(width: 132, height: 16)
+                        HubSkeletonBlock(width: 96, height: 48, radius: 12)
+                        HubSkeletonBlock(height: 12)
+                        HubSkeletonBlock(width: 180, height: 12)
+                    }
+                    .hubCard()
+                    .hubShimmer()
+                    .hubSkeletonAccessibility("正在讀取記憶總數")
                 case .failed(let error):
                     HubErrorState(error: error) { await hub.refreshOverview() }
                         .containerRelativeFrame(.vertical) { length, _ in length * 0.7 }
@@ -27,6 +35,11 @@ struct MemoriesView: View {
         .background(Color.hubBackground)
         .navigationTitle("記憶")
         .refreshable { await hub.refreshOverview() }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                HubRefreshButton()
+            }
+        }
     }
 
     private func countCard(_ count: Int?) -> some View {
@@ -54,7 +67,7 @@ struct MemoriesView: View {
         VStack(alignment: .leading, spacing: HubSpacing.s) {
             Label("記憶內容尚未開放", systemImage: "lock.doc")
                 .font(.headline)
-            Text("能安全查詢記憶正文的端點還沒有實作。等它通過授權與資料隔離測試後，這裡才會顯示記憶內容、來源與歷史。在那之前，App 不會用範例內容填充這個頁面。")
+            Text("目前的管理 API 只提供唯讀的總覽與工作區詳情，還不能查詢記憶正文。等安全的查詢端點通過授權與資料隔離測試後，這裡才會顯示記憶內容、來源與歷史。在那之前，App 不會用範例內容填充這個頁面。")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

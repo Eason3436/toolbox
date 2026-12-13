@@ -3,7 +3,7 @@
 //   AIHUB_SUPABASE_HOST            只填主機名稱（不含 https://，xcconfig 會把 // 當註解）
 //   AIHUB_SUPABASE_PUBLISHABLE_KEY publishable key（sb_publishable_…）；絕對不能放 secret／service_role key
 // AIHUB_NATIVE_FUNCTION：原生管理 API 的 Edge Function 名稱。
-//   Phase 1B 的 ai-hub-ios 部署並通過安全測試前保持空白，App 會顯示「原生管理 API 尚未部署」，不會送出請求。
+//   留空＝已部署的 ai-hub-ios（2026-12-13 部署，HubConfiguration.nativeFunctionDefault）；要接測試環境時才填別的名稱。
 //   不要填 ai-hub-control-center（只允許本機網頁 Origin，原生 App 一定 403，也不能偽造 Origin）。
 
 AIHUB_SUPABASE_HOST =

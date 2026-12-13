@@ -183,15 +183,41 @@ final class AIHubUITests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["總覽"].waitForExistence(timeout: 10))
     }
 
+    /// 讀取中顯示骨架（只有色塊、沒有數字），資料到了換成真正的內容。
     @MainActor
-    func testNativeEndpointNotDeployed() {
-        let app = launch(["-AIHubFixtureScenario", "notDeployed"])
-        _ = waitForText(app, containing: "尚未部署")
-        sleep(1)
-        snapshot("14-not-deployed")
+    func testLoadingSkeletonThenData() {
+        let app = launch(["-AIHubFixtureScenario", "slow"])
+        _ = waitForText(app, containing: "正在讀取總覽", timeout: 5)
+        snapshot("14-loading")
+        _ = waitForText(app, containing: "虛構", timeout: 15)
+        XCTAssertFalse(app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "正在讀取總覽")).firstMatch.exists)
+    }
 
-        tab(app, "工作區")
-        _ = waitForText(app, containing: "尚未部署")
+    /// 伺服器錯誤：顯示原因與「重試」；按了真的再送一次，成功就顯示資料。
+    @MainActor
+    func testServerErrorThenRetry() {
+        let app = launch(["-AIHubFixtureScenario", "flaky"])
+        _ = waitForText(app, containing: "伺服器暫時無法回應")
+        sleep(1)
+        snapshot("14b-server-error")
+        let retry = app.buttons["retryButton"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        retry.tap()
+        _ = waitForText(app, containing: "週末讀書計畫")
+        snapshot("14c-after-retry")
+    }
+
+    /// 登入逾期：回登入頁、說明原因、email 先帶好。
+    @MainActor
+    func testSessionExpiredReturnsToLogin() {
+        let app = launch(["-AIHubFixtureScenario", "expired"])
+        _ = waitForText(app, containing: "登入已逾期")
+        let email = app.textFields["emailField"]
+        XCTAssertTrue(email.waitForExistence(timeout: 5))
+        XCTAssertEqual(email.value as? String, "fixture.user@example.com")
+        XCTAssertFalse(app.tabBars.buttons["總覽"].exists, "逾期後不能再看到資料")
+        snapshot("14d-session-expired")
     }
 
     @MainActor
@@ -199,5 +225,11 @@ final class AIHubUITests: XCTestCase {
         let app = launch(["-AIHubFixtureScenario", "forbidden"])
         _ = waitForText(app, containing: "權限")
         snapshot("15-forbidden")
+
+        let again = app.buttons["signInAgainButton"]
+        XCTAssertTrue(again.waitForExistence(timeout: 5), "403 要提供重新登入")
+        again.tap()
+        _ = waitForText(app, containing: "請重新登入")
+        XCTAssertEqual(app.textFields["emailField"].value as? String, "fixture.user@example.com")
     }
 }

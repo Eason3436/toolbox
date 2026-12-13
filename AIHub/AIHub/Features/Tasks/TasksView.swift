@@ -9,6 +9,9 @@ struct TasksView: View {
 
     var body: some View {
         List {
+            if case .loading = hub.overview.phase {
+                HubSkeletonListSection(label: "正在讀取任務")
+            }
             if case .loaded(let overview) = hub.overview.phase {
                 Section {
                     OverviewStatusBanners()
@@ -41,7 +44,7 @@ struct TasksView: View {
         .overlay {
             switch hub.overview.phase {
             case .loading:
-                HubLoadingPlaceholder(text: "正在讀取任務…")
+                EmptyView()
             case .failed(let error):
                 HubErrorState(error: error) { await hub.refreshOverview() }
             case .loaded(let overview):
@@ -58,6 +61,11 @@ struct TasksView: View {
         }
         .navigationTitle("任務")
         .refreshable { await hub.refreshOverview() }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                HubRefreshButton()
+            }
+        }
         .hubAnimation(value: filter)
     }
 

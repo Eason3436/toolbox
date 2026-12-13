@@ -1,26 +1,28 @@
 import Foundation
 
-/// 後端設定，來自 build configuration（Config/App.xcconfig＋CI 寫入的 Secrets.xcconfig → Info.plist）。
+/// 後端設定：App 裡輸入的（Keychain），或 build configuration（Config/App.xcconfig＋CI 寫入的 Secrets.xcconfig → Info.plist）。
 /// repo 是公開的：專案網址、publishable key 不寫在原始碼裡。
 public struct HubConfiguration: Sendable, Equatable {
     /// Supabase 專案網址（只接受 https）。
     public var projectURL: URL?
     /// Supabase publishable key（`apikey` header）。不是管理憑證；絕不能放 secret／service_role key。
     public var publishableKey: String?
-    /// 原生管理 API 的 Edge Function 名稱。未部署前必須是空的。
-    public var nativeFunctionName: String?
+    /// 原生管理 API 的 Edge Function 名稱。沒指定時是已部署的 `ai-hub-ios`；編譯設定可以換成別的（例如測試環境）。
+    public var nativeFunctionName: String
 
+    /// 原生管理 API（2026-12-13 部署）：唯讀的 overview／workspace。
+    public static let nativeFunctionDefault = "ai-hub-ios"
     /// 已部署的 V1 只接受本機網頁 Origin；原生 App 不呼叫它，也不偽造 Origin。
     public static let webOnlyFunctionName = "ai-hub-control-center"
 
-    public init(projectURL: URL?, publishableKey: String?, nativeFunctionName: String?) {
+    public init(projectURL: URL?, publishableKey: String?, nativeFunctionName: String? = nil) {
         self.projectURL = projectURL
         self.publishableKey = publishableKey
-        self.nativeFunctionName = nativeFunctionName
+        self.nativeFunctionName = Self.clean(nativeFunctionName) ?? Self.nativeFunctionDefault
     }
 
     /// 從 Info.plist 的值建立。host 只寫主機名稱（xcconfig 會把 `//` 當註解），一律用 https。
-    public init(host: String?, publishableKey: String?, nativeFunctionName: String?) {
+    public init(host: String?, publishableKey: String?, nativeFunctionName: String? = nil) {
         let cleanedHost = Self.clean(host)?
             .replacingOccurrences(of: "https://", with: "")
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -31,7 +33,7 @@ public struct HubConfiguration: Sendable, Equatable {
             projectURL = nil
         }
         self.publishableKey = Self.clean(publishableKey)
-        self.nativeFunctionName = Self.clean(nativeFunctionName)
+        self.nativeFunctionName = Self.clean(nativeFunctionName) ?? Self.nativeFunctionDefault
     }
 
     /// 未展開的 build setting（例如 `$(AIHUB_SUPABASE_HOST)`）或空字串都當成沒設定。
@@ -71,8 +73,6 @@ public struct HubConfiguration: Sendable, Equatable {
 
     public enum APIStatus: Sendable, Equatable {
         case notConfigured
-        /// 原生管理 API（建議名稱 ai-hub-ios）還沒部署。
-        case nativeEndpointNotDeployed
         /// 指到只允許本機網頁的 V1，原生請求一定 403。
         case webOnlyEndpoint
         case ready(URL)
@@ -80,9 +80,9 @@ public struct HubConfiguration: Sendable, Equatable {
 
     public var apiStatus: APIStatus {
         guard isAuthConfigured, let projectURL else { return .notConfigured }
-        guard let name = nativeFunctionName else { return .nativeEndpointNotDeployed }
+        let name = nativeFunctionName
         guard name != Self.webOnlyFunctionName else { return .webOnlyEndpoint }
-        guard name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else { return .notConfigured }
+        guard name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else { return .notConfigured }
         return .ready(projectURL.appendingPathComponent("functions/v1/\(name)"))
     }
 

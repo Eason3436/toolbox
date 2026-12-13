@@ -50,11 +50,49 @@ final class APIClientTests: XCTestCase {
         XCTAssertNil(latestArgs["revision"], "沒指定版本就不送 revision")
     }
 
-    func testNotDeployedMakesNoRequest() async {
+    func testNotConfiguredMakesNoRequest() async {
         let transport = ScriptedTransport([])
-        let configuration = HubConfiguration(host: "example-project.supabase.co", publishableKey: "sb_publishable_test", nativeFunctionName: nil)
-        await assertThrows(.nativeEndpointNotDeployed) { try await self.client(transport, configuration: configuration).overview() }
+        let configuration = HubConfiguration(host: "example-project.supabase.co", publishableKey: nil, nativeFunctionName: nil)
+        await assertThrows(.notConfigured) { try await self.client(transport, configuration: configuration).overview() }
         XCTAssertEqual(transport.requestCount, 0)
+    }
+
+    /// 已部署的 ai-hub-ios 沒帶 token 時的實際回應（2026-12-13 實測）：401 → 刷新一次 → 還是 401 就要重新登入。
+    func testDeployedUnauthorizedShapeRequiresSignIn() async {
+        let tokens = FakeTokens()
+        let body = Data(#"{"error":"unauthorized"}"#.utf8)
+        let transport = ScriptedTransport([.response(status: 401, body: body), .response(status: 401, body: body)])
+        await assertThrows(.sessionExpired) { try await self.client(transport, tokens: tokens).overview() }
+        XCTAssertEqual(transport.requestCount, 2)
+        let refreshCount = await tokens.refreshCount
+        XCTAssertEqual(refreshCount, 1)
+    }
+
+    /// 200 但不是 overview（例如錯誤物件）不能被當成「全部是 0」顯示。
+    func testErrorObjectWith200IsNotShownAsEmptyData() async {
+        for body in [#"{"error":"something went wrong"}"#, "{}", "[]", "null"] {
+            let transport = ScriptedTransport([.response(status: 200, body: Data(body.utf8))])
+            do throws(HubAPIError) {
+                _ = try await client(transport).overview()
+                XCTFail("\(body) 不應該解析成功")
+            } catch {
+                guard case .decoding = error else { return XCTFail("\(body)：\(error)") }
+            }
+        }
+    }
+
+    /// 結果包在 {"data": …} 裡也能讀。
+    func testDataEnvelopeIsUnwrapped() async throws {
+        let inner = try Fixture.data("overview_full")
+        let wrapped = Data(#"{"ok":true,"data":"#.utf8) + inner + Data("}".utf8)
+        let overview = try await client(ScriptedTransport([.response(status: 200, body: wrapped)])).overview()
+        XCTAssertEqual(overview.workspaceCount, 3)
+
+        let detail = try Fixture.data("workspace_detail")
+        let wrappedDetail = Data(#"{"data":"#.utf8) + detail + Data("}".utf8)
+        let id = UUID(uuidString: "6F1D2B9C-0A4E-4C55-9D7E-1A2B3C4D5E6F")!
+        let decoded = try await client(ScriptedTransport([.response(status: 200, body: wrappedDetail)])).workspace(id: id, revision: nil)
+        XCTAssertFalse(decoded.versions.isEmpty)
     }
 
     func testWebOnlyEndpointMakesNoRequest() async {

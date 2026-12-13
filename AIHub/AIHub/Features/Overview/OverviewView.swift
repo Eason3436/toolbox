@@ -11,7 +11,7 @@ struct OverviewView: View {
             VStack(alignment: .leading, spacing: HubSpacing.l) {
                 switch hub.overview.phase {
                 case .loading:
-                    HubLoadingPlaceholder(text: "正在讀取總覽…")
+                    OverviewSkeleton()
                 case .failed(let error):
                     HubErrorState(error: error) { await hub.refreshOverview() }
                         .containerRelativeFrame(.vertical) { length, _ in length * 0.7 }
@@ -37,42 +37,6 @@ struct OverviewView: View {
                 HubRefreshButton()
             }
         }
-    }
-}
-
-/// 工具列的更新鍵（下拉更新之外的明確入口）。
-struct HubRefreshButton: View {
-    @Environment(HubStore.self) private var hub
-
-    var body: some View {
-        Button {
-            Task { await hub.refreshOverview() }
-        } label: {
-            if hub.overview.isLoading {
-                ProgressView()
-            } else {
-                Image(systemName: "arrow.clockwise")
-            }
-        }
-        .disabled(hub.overview.isLoading)
-        .accessibilityLabel(hub.overview.isLoading ? "正在更新" : "更新")
-    }
-}
-
-/// 讀取中的佔位（不偽造長時間動畫）。
-struct HubLoadingPlaceholder: View {
-    let text: String
-
-    var body: some View {
-        VStack(spacing: HubSpacing.s) {
-            ProgressView()
-            Text(text)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, HubSpacing.l * 3)
-        .accessibilityElement(children: .combine)
     }
 }
 

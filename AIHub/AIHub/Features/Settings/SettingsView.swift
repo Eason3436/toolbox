@@ -8,7 +8,11 @@ struct SettingsView: View {
     @Environment(\.hubConfiguration) private var configuration
     @Environment(\.isUsingFixtures) private var isUsingFixtures
     @Environment(BackendSettings.self) private var backend
+    @Environment(ConnectivityMonitor.self) private var connectivity
     @State private var confirmingSignOut = false
+
+    private static let skeletonLabelWidths: [CGFloat] = [120, 96, 140]
+    private static let skeletonValueWidths: [CGFloat] = [64, 80, 48]
 
     var body: some View {
         List {
@@ -21,6 +25,19 @@ struct SettingsView: View {
                 Section {
                     Label(error.presentation.title, systemImage: error.presentation.systemImage)
                         .foregroundStyle(.secondary)
+                    if error.allowsManualRetry {
+                        Button {
+                            Task { await hub.refreshOverview() }
+                        } label: {
+                            Label("重試", systemImage: "arrow.clockwise")
+                        }
+                        .disabled(hub.overview.isLoading)
+                    }
+                    if error.offersSignInAgain {
+                        Button("重新登入") {
+                            Task { await session.signInAgain() }
+                        }
+                    }
                 } header: {
                     Text("偏好與權限")
                 } footer: {
@@ -28,9 +45,16 @@ struct SettingsView: View {
                 }
             } else {
                 Section("偏好與權限") {
-                    HStack {
-                        ProgressView()
-                        Text("正在讀取…").foregroundStyle(.secondary)
+                    ForEach(0..<3, id: \.self) { index in
+                        HStack {
+                            HubSkeletonBlock(width: Self.skeletonLabelWidths[index], height: 12)
+                            Spacer()
+                            HubSkeletonBlock(width: Self.skeletonValueWidths[index], height: 12)
+                        }
+                        .padding(.vertical, 4)
+                        .hubShimmer()
+                        .hubSkeletonAccessibility("正在讀取偏好與權限")
+                        .accessibilityHidden(index > 0)
                     }
                 }
             }
@@ -40,6 +64,11 @@ struct SettingsView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("設定")
         .refreshable { await hub.refreshOverview() }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                HubRefreshButton()
+            }
+        }
         .confirmationDialog("要登出嗎？", isPresented: $confirmingSignOut, titleVisibility: .visible) {
             Button("登出", role: .destructive) {
                 Task { await session.signOut() }
@@ -140,9 +169,6 @@ struct SettingsView: View {
 
     private var connectionSection: some View {
         Section {
-            LabeledContent("後端設定") {
-                statusText(configuration.isAuthConfigured || isUsingFixtures ? "已設定" : "未設定", ok: configuration.isAuthConfigured || isUsingFixtures)
-            }
             if let host = configuration.projectURL?.host() {
                 LabeledContent("專案") {
                     VStack(alignment: .trailing, spacing: 2) {
@@ -154,18 +180,24 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-            }
-            LabeledContent("原生管理 API") {
-                switch configuration.apiStatus {
-                case .ready:
-                    statusText("已設定", ok: true)
-                case .nativeEndpointNotDeployed:
-                    statusText(isUsingFixtures ? "虛構資料" : "尚未部署", ok: isUsingFixtures)
-                case .webOnlyEndpoint:
-                    statusText("設定錯誤", ok: false)
-                case .notConfigured:
-                    statusText(isUsingFixtures ? "虛構資料" : "未設定", ok: isUsingFixtures)
+            } else {
+                LabeledContent("後端設定") {
+                    statusText("未設定", ok: false)
                 }
+            }
+            LabeledContent {
+                VStack(alignment: .trailing, spacing: 2) {
+                    apiStatus
+                    Text(configuration.nativeFunctionName)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+            } label: {
+                Text("管理 API")
+            }
+            .accessibilityIdentifier("apiStatusRow")
+            if let fetchedAt = hub.overview.fetchedAt {
+                LabeledContent("上次更新", value: HubTime.relative(fetchedAt))
             }
             if let captured = hub.overview.value?.capturedAt {
                 LabeledContent("伺服器資料時間", value: HubTime.dateTime(captured))
@@ -173,7 +205,37 @@ struct SettingsView: View {
         } header: {
             Text("連線狀態")
         } footer: {
-            Text("App 只呼叫唯讀的 overview／workspace。不使用 Agent token、不偽造網頁來源，也不會在背景保存任何聊天。要換專案請先登出，在登入頁下方修改。")
+            Text("App 只呼叫唯讀的 overview／workspace；記憶正文與管理寫入還沒開放。不使用 Agent token、不偽造網頁來源，也不會在背景保存任何聊天。要換專案請先登出，在登入頁下方修改。")
+        }
+    }
+
+    /// 管理 API 的實際狀態：看最近一次請求的結果，不是看設定有沒有填。
+    @ViewBuilder
+    private var apiStatus: some View {
+        switch configuration.apiStatus {
+        case .notConfigured:
+            statusText("未設定", ok: false)
+        case .webOnlyEndpoint:
+            statusText("設定錯誤", ok: false)
+        case .ready:
+            if isUsingFixtures {
+                statusText("虛構資料（UI 測試）", ok: false)
+            } else if !connectivity.isOnline {
+                statusText("目前離線", ok: false)
+            } else if hub.overview.isLoading {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("連線中…")
+                        .foregroundStyle(.secondary)
+                }
+            } else if let error = hub.overview.error {
+                statusText(error.presentation.title, ok: false)
+            } else if hub.overview.value != nil {
+                statusText("已連線", ok: true)
+            } else {
+                statusText("尚未連線", ok: false)
+            }
         }
     }
 

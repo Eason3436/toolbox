@@ -11,8 +11,12 @@ enum FixtureEnvironment {
     enum Scenario: String {
         /// 有資料的正常情況。
         case populated
-        /// 原生 API 還沒部署（Phase 1A 實機會看到的樣子）。
-        case notDeployed
+        /// 回應很慢（看讀取中的骨架）。
+        case slow
+        /// 第一次 503（自動重試後仍失敗），按「重試」後成功。
+        case flaky
+        /// 伺服器說登入逾期（刷新後仍 401）。
+        case expired
         /// 403。
         case forbidden
         /// 什麼都沒有。
@@ -36,7 +40,7 @@ enum FixtureEnvironment {
             : HubConfiguration(
                 host: "fixture.invalid",
                 publishableKey: "fixture-publishable-key",
-                nativeFunctionName: scenario == .notDeployed ? nil : "fixture-native-api"
+                nativeFunctionName: nil
             )
         let backend = BackendSettings(bundled: bundled, storage: InMemoryBackendStorage())
         return build(backend: backend, scenario: scenario, signedOut: signedOut || scenario == .unconfigured)
@@ -50,7 +54,6 @@ enum FixtureEnvironment {
 
     @MainActor
     private static func build(backend: BackendSettings, scenario: Scenario, signedOut: Bool) -> AppEnvironment {
-        let configuration = backend.configuration
         let session = AuthSession(
             accessToken: "fixture-access",
             refreshToken: "fixture-refresh",
@@ -60,9 +63,7 @@ enum FixtureEnvironment {
         )
         let storage = InMemorySessionStorage(signedOut ? nil : session)
         let manager = SessionManager(auth: FixtureAuth(session: session), storage: storage)
-        let api: any HubAPI = scenario == .notDeployed
-            ? HubAPIClient(configuration: configuration, transport: FixtureNoNetwork(), tokens: manager)
-            : FixtureHubAPI(scenario: scenario)
+        let api = FixtureHubAPI(scenario: scenario)
         return AppEnvironment(
             backend: backend,
             sessionManager: manager,
@@ -102,28 +103,40 @@ struct FixtureProbeTransport: HTTPTransport {
     }
 }
 
-/// 「未部署」情境用：HubAPIClient 在送出前就會停下，不會走到這裡。
-struct FixtureNoNetwork: HTTPTransport {
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        throw URLError(.notConnectedToInternet)
+/// 記錄呼叫次數（flaky 情境第一次失敗、之後成功）。
+final class FixtureCallCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    func next() -> Int {
+        lock.withLock {
+            count += 1
+            return count
+        }
     }
 }
 
 /// 虛構的管理 API 回應。
 struct FixtureHubAPI: HubAPI {
     let scenario: FixtureEnvironment.Scenario
+    let calls = FixtureCallCounter()
 
     func overview() async throws(HubAPIError) -> OverviewResponse {
-        try? await Task.sleep(for: .milliseconds(300))
+        let call = calls.next()
+        try? await Task.sleep(for: scenario == .slow ? .seconds(4) : .milliseconds(300))
         switch scenario {
         case .forbidden:
             throw .forbidden(serverMessage: nil)
+        case .expired:
+            throw .sessionExpired
+        case .flaky where call == 1:
+            throw .server(status: 503)
         case .empty, .unconfigured:
             return OverviewResponse(
                 capturedAt: .now, workspaces: [], workspaceCount: 0, revisionCount: 0, memoryCount: 0,
                 taskCounts: [:], tasks: [], agents: [], preferences: nil, testGrants: []
             )
-        case .populated, .notDeployed:
+        case .populated, .slow, .flaky:
             return FixtureData.overview()
         }
     }

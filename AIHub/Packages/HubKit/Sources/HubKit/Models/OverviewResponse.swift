@@ -39,6 +39,11 @@ public struct OverviewResponse: Decodable, Sendable, Equatable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        // 欄位都可以缺，但至少要有一個 overview 的欄位：否則像 {"error":…} 的 200 回應會被當成「全部是 0」顯示。
+        let identifying: [CodingKeys] = [.capturedAt, .workspaces, .workspaceCount, .revisionCount, .memoryCount, .taskCounts, .tasks, .agents]
+        guard identifying.contains(where: { container.contains($0) }) else {
+            throw DecodingError.keyNotFound(CodingKeys.workspaces, .init(codingPath: [], debugDescription: "not an overview response"))
+        }
         capturedAt = container.lossyDate(forKey: .capturedAt)
         let workspaces = try container.lossyArray(of: WorkspaceSummary.self, forKey: .workspaces)
         let tasks = try container.lossyArray(of: HubTask.self, forKey: .tasks)

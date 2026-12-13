@@ -136,13 +136,46 @@ final class HubStoreTests: XCTestCase {
         }
     }
 
-    func testNotDeployedSurfacesAsError() async {
-        let api = StubHubAPI(overview: [.failure(.nativeEndpointNotDeployed)])
+    /// 伺服器錯誤顯示原因；使用者按「重試」會真的再送一次請求，成功就換成資料。
+    func testServerErrorThenManualRetrySucceeds() async {
+        let api = StubHubAPI(overview: [.failure(.server(status: 503)), .success(Sample.overview())])
         let store = HubStore(api: api)
         await store.refreshOverview()
-        guard case .failed(.nativeEndpointNotDeployed) = store.overview.phase else {
-            return XCTFail("未部署要明確顯示")
+        guard case .failed(.server(status: 503)) = store.overview.phase else {
+            return XCTFail("503 要顯示錯誤，不是空資料")
         }
+        XCTAssertTrue(HubAPIError.server(status: 503).allowsManualRetry)
+        await store.refreshOverview()
+        XCTAssertEqual(store.overview.value?.memoryCount, 7)
+        XCTAssertNil(store.overview.error)
+        let calls = await api.overviewCalls
+        XCTAssertEqual(calls, 2)
+    }
+
+    /// 重新整理一定送出新的請求（不因為資料還新就略過）。
+    func testManualRefreshAlwaysHitsTheServer() async {
+        let api = StubHubAPI(overview: [.success(Sample.overview()), .success(Sample.overview(workspaceCount: 5))])
+        let store = HubStore(api: api)
+        await store.refreshOverview()
+        await store.refreshOverview()
+        XCTAssertEqual(store.overview.value?.workspaceCount, 5)
+        let calls = await api.overviewCalls
+        XCTAssertEqual(calls, 2)
+    }
+
+    /// 工作區詳情遇到登入逾期也會回登入頁。
+    func testDetailSessionExpiredNotifies() async {
+        let api = StubHubAPI(details: [.failure(.sessionExpired)])
+        let store = HubStore(api: api)
+        var expired = false
+        store.onSessionExpired = { expired = true }
+        do throws(HubAPIError) {
+            _ = try await store.fetchDetail(id: Sample.workspaceID, revision: nil)
+            XCTFail("應該丟出 sessionExpired")
+        } catch {
+            XCTAssertEqual(error, .sessionExpired)
+        }
+        XCTAssertTrue(expired)
     }
 
     func testSessionExpiredNotifiesInsteadOfShowingError() async {
@@ -304,11 +337,37 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertNil(try storage.load())
     }
 
-    func testExpiryWhileSignedInReturnsToLogin() async {
+    func testExpiryWhileSignedInReturnsToLogin() async throws {
+        let (store, storage) = makeStore(stored: Sample.session())
+        await store.restore()
+        var cleared = false
+        store.onSignedOut = { cleared = true }
+        await store.sessionDidExpire()
+        XCTAssertEqual(store.phase, .signedOut(.expired))
+        XCTAssertTrue(cleared, "逾期時清掉畫面資料")
+        XCTAssertNil(try storage.load(), "逾期時清掉 Keychain 裡的 session")
+        XCTAssertEqual(store.rememberedEmail, "tester@example.com", "重新登入時 email 先帶好")
+    }
+
+    func testSignInAgainAfterForbidden() async {
+        let (store, _) = makeStore(stored: Sample.session())
+        await store.restore()
+        await store.signInAgain()
+        XCTAssertEqual(store.phase, .signedOut(.reauthenticate))
+        XCTAssertEqual(store.rememberedEmail, "tester@example.com")
+        await store.signIn(email: "tester@example.com", password: "correct-horse")
+        XCTAssertNotNil(store.account)
+        XCTAssertNil(store.rememberedEmail)
+    }
+
+    func testUserSignOutForgetsEmail() async {
         let (store, _) = makeStore(stored: Sample.session())
         await store.restore()
         await store.sessionDidExpire()
-        XCTAssertEqual(store.phase, .signedOut(.expired))
+        XCTAssertNotNil(store.rememberedEmail)
+        await store.signIn(email: "tester@example.com", password: "correct-horse")
+        await store.signOut()
+        XCTAssertNil(store.rememberedEmail)
     }
 }
 
@@ -347,13 +406,17 @@ final class BackendSettingsTests: XCTestCase {
         XCTAssertFalse(settings.configuration.isAuthConfigured)
     }
 
-    func testAppInputWinsButNeverEnablesNativeAPI() throws {
+    func testAppInputConnectsToDeployedNativeAPI() throws {
         let settings = BackendSettings(bundled: empty, storage: InMemoryBackendStorage())
         try settings.save(input)
         XCTAssertEqual(settings.source, .app)
         XCTAssertTrue(settings.configuration.isAuthConfigured)
         XCTAssertEqual(settings.configuration.projectURL?.host(), "example-project.supabase.co")
-        XCTAssertEqual(settings.configuration.apiStatus, .nativeEndpointNotDeployed, "原生 API 只能由編譯設定打開")
+        XCTAssertEqual(
+            settings.configuration.apiStatus,
+            .ready(URL(string: "https://example-project.supabase.co/functions/v1/ai-hub-ios")!),
+            "App 裡輸入的專案直接接已部署的 ai-hub-ios"
+        )
     }
 
     func testStoredSettingsAreLoadedAndCleared() {

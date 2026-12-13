@@ -32,7 +32,8 @@ public struct RetryPolicy: Sendable {
     }
 }
 
-/// 呼叫原生管理入口（尚未部署時直接回 `.nativeEndpointNotDeployed`，不送出任何請求）。
+/// 呼叫原生管理入口 `ai-hub-ios`（POST JSON，帶使用者 access token＋publishable key）。
+/// 沒設定後端或指到只給網頁用的 V1 時，不送出任何請求。
 public struct HubAPIClient: HubAPI {
     let configuration: HubConfiguration
     let transport: any HTTPTransport
@@ -82,7 +83,6 @@ public struct HubAPIClient: HubAPI {
     func endpointURL() throws(HubAPIError) -> URL {
         switch configuration.apiStatus {
         case .notConfigured: throw .notConfigured
-        case .nativeEndpointNotDeployed: throw .nativeEndpointNotDeployed
         case .webOnlyEndpoint: throw .webOnlyEndpoint
         case .ready(let url): return url
         }
@@ -192,13 +192,26 @@ public struct HubAPIClient: HubAPI {
 
     func decode<Response: Decodable>(_ type: Response.Type, from data: Data) throws(HubAPIError) -> Response {
         guard data.count <= Self.maxResponseBytes else { throw .responseTooLarge }
+        let decoder = HubDate.makeDecoder()
         do {
-            return try HubDate.makeDecoder().decode(Response.self, from: data)
+            return try decoder.decode(Response.self, from: data)
         } catch let error as DecodingError {
+            // 結果包在 {"data": {…}} 裡的情況：拆開再試一次（模型本身會擋掉不像回應的物件）。
+            if let inner = Self.unwrappedData(data), let value = try? decoder.decode(Response.self, from: inner) {
+                return value
+            }
             throw .decoding(detail: Self.describe(error))
         } catch {
             throw .decoding(detail: "unknown")
         }
+    }
+
+    /// `{"data": {…}}` 的內層物件；不是這種形狀時回傳 nil。
+    static func unwrappedData(_ data: Data) -> Data? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let inner = object["data"] as? [String: Any]
+        else { return nil }
+        return try? JSONSerialization.data(withJSONObject: inner)
     }
 
     /// 只描述欄位路徑，不帶任何資料內容。

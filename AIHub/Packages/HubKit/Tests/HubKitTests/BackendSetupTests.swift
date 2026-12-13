@@ -47,10 +47,14 @@ final class BackendInputTests: XCTestCase {
         XCTAssertNil(error("example-project.supabase.co", "  sb_publishable_abc\n"))
     }
 
-    func testConfigurationKeepsNativeFunctionFromBuild() throws {
+    func testConfigurationUsesDeployedNativeFunction() throws {
         let input = try parse("example-project.supabase.co")
-        XCTAssertEqual(input.configuration(nativeFunctionName: nil).apiStatus, .nativeEndpointNotDeployed)
         XCTAssertTrue(input.configuration(nativeFunctionName: nil).isAuthConfigured)
+        XCTAssertEqual(
+            input.configuration(nativeFunctionName: nil).apiStatus,
+            .ready(URL(string: "https://example-project.supabase.co/functions/v1/ai-hub-ios")!)
+        )
+        XCTAssertEqual(input.configuration(nativeFunctionName: "ai-hub-control-center").apiStatus, .webOnlyEndpoint)
     }
 }
 

@@ -1,6 +1,6 @@
 name: AIHub
 
-# AI Hub：AI Hub 後端的原生 iOS 管理介面（Phase 1A）。
+# AI Hub：AI Hub 後端的原生 iOS 管理介面（唯讀，接已部署的 ai-hub-ios）。
 # core-tests：純 Swift 的 HubKit（模型、日期、API Client、登入、版本比較）在 Linux 跑單元測試。
 # build：Xcode 27 編譯 Release 未簽名 IPA，檢查 Release 沒有虛構資料，發佈到 aihub-latest。
 # tests：模擬器跑 App 單元測試與 UI 測試（只用 DEBUG 的虛構資料，不連網），截圖上傳成 artifact。
@@ -44,8 +44,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # 後端設定只從 Actions Secrets 來（repo 是公開的）。沒設時 App 顯示「這個版本沒有設定後端」。
-      # 原生管理 API（ai-hub-ios）部署並通過安全測試前，不設 AIHUB_NATIVE_FUNCTION。
+      # 後端設定可選擇從 Actions Secrets 來（repo 是公開的）；沒設時使用者在 App 登入頁輸入。
+      # AIHUB_NATIVE_FUNCTION 不設＝已部署的 ai-hub-ios；只有接測試環境時才設。
       - name: Write Secrets.xcconfig
         env:
           HOST: ${{ secrets.AIHUB_SUPABASE_HOST }}
@@ -120,7 +120,7 @@ jobs:
           gh release create aihub-latest AIHub.ipa \
             --target "$GITHUB_SHA" \
             --title "AI Hub（${GITHUB_SHA::7}）" \
-            --notes "AI Hub 原生 iOS 管理介面（iOS 26 起，Phase 1A）。第一次打開在登入頁「輸入後端設定」貼上 Supabase 專案網址和 publishable key。原生管理 API 尚未部署：登入後會顯示「原生管理 API 尚未部署」，不會顯示假資料。" \
+            --notes "AI Hub 原生 iOS 管理介面（iOS 26 起）。第一次打開在登入頁「輸入後端設定」貼上 Supabase 專案網址和 publishable key，再用自己的帳號登入；總覽、工作區、任務、設定讀取已部署的唯讀 API ai-hub-ios。記憶正文與管理寫入尚未開放。" \
             --prerelease
 
   tests:
