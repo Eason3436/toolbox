@@ -233,6 +233,14 @@ final class AIHubUITests: XCTestCase {
         return element
     }
 
+    /// 等元素消失（移除時有轉場動畫，馬上檢查可能還在）。
+    @MainActor
+    private func waitUntilGone(_ element: XCUIElement, _ message: String) {
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element)
+        wait(for: [gone], timeout: 5)
+        XCTAssertFalse(element.exists, message)
+    }
+
     @MainActor
     private func openAgent(_ app: XCUIApplication, _ id: String) {
         tab(app, "設定")
@@ -272,7 +280,7 @@ final class AIHubUITests: XCTestCase {
         alert.buttons["套用"].tap()
 
         _ = waitForText(app, containing: "重新讀取後的最新設定")
-        XCTAssertFalse(app.buttons["saveAgentButton"].exists, "成功後草稿改成伺服器的新設定")
+        waitUntilGone(app.buttons["saveAgentButton"], "成功後草稿改成伺服器的新設定")
         sleep(1)
         snapshot("23-agent-saved")
     }
@@ -293,7 +301,7 @@ final class AIHubUITests: XCTestCase {
 
         _ = waitForText(app, containing: "設定已被其他地方更新")
         _ = waitForText(app, containing: "你剛才想改的")
-        XCTAssertFalse(app.buttons["saveAgentButton"].exists, "衝突後不能拿舊版本再送")
+        waitUntilGone(app.buttons["saveAgentButton"], "衝突後不能拿舊版本再送")
         sleep(1)
         snapshot("24-agent-conflict")
     }
