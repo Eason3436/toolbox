@@ -200,7 +200,7 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - 發現 bug、技術限制、待解決問題
 - 工作完成、暫停、失敗、需要別的 AI 接手（`handoff_task`）
 
-checkpoint 是**整份取代**，每次都要帶上之前的內容。格式：
+`update_task` 的 status 只收 `running`、`waiting`（等使用者處理；之後要使用者重新排回）、`completed`，其他值回 Invalid status。checkpoint 是**整份取代**，每次都要帶上之前的內容。格式：
 ```
 {
   "category": "ios-app",
