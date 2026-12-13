@@ -199,7 +199,7 @@ final class AIHubUITests: XCTestCase {
     func testServerErrorThenRetry() {
         let app = launch(["-AIHubFixtureScenario", "flaky"])
         _ = waitForText(app, containing: "伺服器暫時無法回應")
-        sleep(1)
+        sleep(2)
         snapshot("14b-server-error")
         let retry = app.buttons["retryButton"]
         XCTAssertTrue(retry.waitForExistence(timeout: 5))

@@ -13,7 +13,7 @@ enum FixtureEnvironment {
         case populated
         /// 回應很慢（看讀取中的骨架）。
         case slow
-        /// 第一次 503（自動重試後仍失敗），按「重試」後成功。
+        /// 開頭 1.5 秒內都回 503（自動重試後仍失敗），之後按「重試」成功。
         case flaky
         /// 伺服器說登入逾期（刷新後仍 401）。
         case expired
@@ -103,15 +103,18 @@ struct FixtureProbeTransport: HTTPTransport {
     }
 }
 
-/// 記錄呼叫次數（flaky 情境第一次失敗、之後成功）。
+/// 記錄第一次呼叫的時間（flaky 情境：開頭一段時間失敗，之後成功）。
+/// 用時間而不是次數：App 啟動時可能自己多讀一次，不能讓錯誤畫面一閃就不見。
 final class FixtureCallCounter: @unchecked Sendable {
     private let lock = NSLock()
-    private var count = 0
+    private var firstCall: Date?
 
-    func next() -> Int {
+    /// 距離第一次呼叫幾秒。
+    func elapsed() -> TimeInterval {
         lock.withLock {
-            count += 1
-            return count
+            let now = Date.now
+            if firstCall == nil { firstCall = now }
+            return now.timeIntervalSince(firstCall ?? now)
         }
     }
 }
@@ -122,14 +125,14 @@ struct FixtureHubAPI: HubAPI {
     let calls = FixtureCallCounter()
 
     func overview() async throws(HubAPIError) -> OverviewResponse {
-        let call = calls.next()
+        let elapsed = calls.elapsed()
         try? await Task.sleep(for: scenario == .slow ? .seconds(4) : .milliseconds(300))
         switch scenario {
         case .forbidden:
             throw .forbidden(serverMessage: nil)
         case .expired:
             throw .sessionExpired
-        case .flaky where call == 1:
+        case .flaky where elapsed < 1.5:
             throw .server(status: 503)
         case .empty, .unconfigured:
             return OverviewResponse(
