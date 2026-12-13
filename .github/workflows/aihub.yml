@@ -120,7 +120,7 @@ jobs:
           gh release create aihub-latest AIHub.ipa \
             --target "$GITHUB_SHA" \
             --title "AI Hub（${GITHUB_SHA::7}）" \
-            --notes "AI Hub 原生 iOS 管理介面（iOS 26 起，Phase 1A）。原生管理 API 尚未部署：登入後會顯示「原生管理 API 尚未部署」，不會顯示假資料。" \
+            --notes "AI Hub 原生 iOS 管理介面（iOS 26 起，Phase 1A）。第一次打開在登入頁「輸入後端設定」貼上 Supabase 專案網址和 publishable key。原生管理 API 尚未部署：登入後會顯示「原生管理 API 尚未部署」，不會顯示假資料。" \
             --prerelease
 
   tests:

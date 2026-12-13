@@ -328,8 +328,49 @@ final class ReleaseSafetyTests: XCTestCase {
 
     /// 正式環境不使用虛構資料。
     func testLiveEnvironmentNeverUsesFixtures() {
-        let environment = AppEnvironment.live()
+        let backend = BackendSettings(bundled: .fromMainBundle(), storage: InMemoryBackendStorage())
+        let environment = AppEnvironment.live(backend: backend)
         XCTAssertFalse(environment.isUsingFixtures)
+    }
+}
+
+// MARK: - 後端設定
+
+@MainActor
+final class BackendSettingsTests: XCTestCase {
+    private let empty = HubConfiguration(projectURL: nil, publishableKey: nil, nativeFunctionName: nil)
+    private let input = BackendInput(host: "example-project.supabase.co", publishableKey: "sb_publishable_test")
+
+    func testNothingConfiguredByDefault() {
+        let settings = BackendSettings(bundled: empty, storage: InMemoryBackendStorage())
+        XCTAssertEqual(settings.source, .none)
+        XCTAssertFalse(settings.configuration.isAuthConfigured)
+    }
+
+    func testAppInputWinsButNeverEnablesNativeAPI() throws {
+        let settings = BackendSettings(bundled: empty, storage: InMemoryBackendStorage())
+        try settings.save(input)
+        XCTAssertEqual(settings.source, .app)
+        XCTAssertTrue(settings.configuration.isAuthConfigured)
+        XCTAssertEqual(settings.configuration.projectURL?.host(), "example-project.supabase.co")
+        XCTAssertEqual(settings.configuration.apiStatus, .nativeEndpointNotDeployed, "原生 API 只能由編譯設定打開")
+    }
+
+    func testStoredSettingsAreLoadedAndCleared() {
+        let storage = InMemoryBackendStorage(input)
+        let settings = BackendSettings(bundled: empty, storage: storage)
+        XCTAssertEqual(settings.stored, input)
+        settings.clear()
+        XCTAssertNil(settings.stored)
+        XCTAssertNil(storage.load())
+        XCTAssertEqual(settings.source, .none)
+    }
+
+    func testEnvironmentUsesAppInput() throws {
+        let settings = BackendSettings(bundled: empty, storage: InMemoryBackendStorage())
+        XCTAssertFalse(AppEnvironment.live(backend: settings).session.canSignIn)
+        try settings.save(input)
+        XCTAssertTrue(AppEnvironment.live(backend: settings).session.canSignIn)
     }
 }
 

@@ -17,6 +17,8 @@ enum FixtureEnvironment {
         case forbidden
         /// 什麼都沒有。
         case empty
+        /// 還沒輸入後端設定（第一次打開 App）。
+        case unconfigured
     }
 
     @MainActor
@@ -29,11 +31,26 @@ enum FixtureEnvironment {
 
     @MainActor
     static func make(scenario: Scenario = .populated, signedOut: Bool = false) -> AppEnvironment {
-        let configuration = HubConfiguration(
-            host: "fixture.invalid",
-            publishableKey: "fixture-publishable-key",
-            nativeFunctionName: scenario == .notDeployed ? nil : "fixture-native-api"
-        )
+        let bundled = scenario == .unconfigured
+            ? HubConfiguration(projectURL: nil, publishableKey: nil, nativeFunctionName: nil)
+            : HubConfiguration(
+                host: "fixture.invalid",
+                publishableKey: "fixture-publishable-key",
+                nativeFunctionName: scenario == .notDeployed ? nil : "fixture-native-api"
+            )
+        let backend = BackendSettings(bundled: bundled, storage: InMemoryBackendStorage())
+        return build(backend: backend, scenario: scenario, signedOut: signedOut || scenario == .unconfigured)
+    }
+
+    /// 在 UI 測試裡存了後端設定：回到登入頁，之後照有資料的情況。
+    @MainActor
+    static func rebuilt(backend: BackendSettings) -> AppEnvironment {
+        build(backend: backend, scenario: .populated, signedOut: true)
+    }
+
+    @MainActor
+    private static func build(backend: BackendSettings, scenario: Scenario, signedOut: Bool) -> AppEnvironment {
+        let configuration = backend.configuration
         let session = AuthSession(
             accessToken: "fixture-access",
             refreshToken: "fixture-refresh",
@@ -46,7 +63,13 @@ enum FixtureEnvironment {
         let api: any HubAPI = scenario == .notDeployed
             ? HubAPIClient(configuration: configuration, transport: FixtureNoNetwork(), tokens: manager)
             : FixtureHubAPI(scenario: scenario)
-        return AppEnvironment(configuration: configuration, sessionManager: manager, api: api, isUsingFixtures: true)
+        return AppEnvironment(
+            backend: backend,
+            sessionManager: manager,
+            api: api,
+            probeTransport: FixtureProbeTransport(),
+            isUsingFixtures: true
+        )
     }
 
     private static func value(after flag: String, in arguments: [String]) -> String? {
@@ -70,6 +93,15 @@ struct FixtureAuth: AuthAPI {
     func signOut(accessToken: String) async {}
 }
 
+/// 檢查後端設定時回傳「有開 email 登入」，不連網。
+struct FixtureProbeTransport: HTTPTransport {
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        try? await Task.sleep(for: .milliseconds(300))
+        let body = Data(#"{"external":{"email":true,"phone":false}}"#.utf8)
+        return (body, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!)
+    }
+}
+
 /// 「未部署」情境用：HubAPIClient 在送出前就會停下，不會走到這裡。
 struct FixtureNoNetwork: HTTPTransport {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -86,7 +118,7 @@ struct FixtureHubAPI: HubAPI {
         switch scenario {
         case .forbidden:
             throw .forbidden(serverMessage: nil)
-        case .empty:
+        case .empty, .unconfigured:
             return OverviewResponse(
                 capturedAt: .now, workspaces: [], workspaceCount: 0, revisionCount: 0, memoryCount: 0,
                 taskCounts: [:], tasks: [], agents: [], preferences: nil, testGrants: []

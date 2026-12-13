@@ -126,6 +126,41 @@ final class AIHubUITests: XCTestCase {
         snapshot("11-tasks-large-text")
     }
 
+    /// 第一次打開：還沒有後端設定 → 輸入網址和 key。secret key 會被擋，publishable key 存好後回到可登入的登入頁。
+    @MainActor
+    func testBackendSetup() {
+        let app = launch(["-AIHubFixtureScenario", "unconfigured"])
+        _ = waitForText(app, containing: "還沒設定 AI Hub 後端")
+        sleep(1)
+        snapshot("16-unconfigured")
+
+        let open = app.buttons["openBackendSetup"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        open.tap()
+
+        let url = app.textFields["backendURLField"]
+        XCTAssertTrue(url.waitForExistence(timeout: 5))
+        url.tap()
+        url.typeText("https://example-project.supabase.co")
+        let key = app.descendants(matching: .any)["backendKeyField"]
+        key.tap()
+        key.typeText("sb_secret_fixture")
+        app.buttons["backendSaveButton"].tap()
+        _ = waitForText(app, containing: "secret key")
+        snapshot("17-backend-secret-rejected")
+
+        key.tap()
+        key.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30))
+        key.typeText("sb_publishable_fixture")
+        app.buttons["backendSaveButton"].tap()
+
+        // 存好後回到登入頁：可以輸入帳密，下方顯示專案主機名稱
+        XCTAssertTrue(app.textFields["emailField"].waitForExistence(timeout: 10))
+        _ = waitForText(app, containing: "example-project.supabase.co")
+        sleep(1)
+        snapshot("18-login-configured")
+    }
+
     @MainActor
     func testLoginFlow() {
         let app = launch(["-AIHubFixtureSignedOut"])

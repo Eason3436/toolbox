@@ -5,18 +5,24 @@ import HubKit
 /// Release 只有 `live()`：沒有展示資料、沒有 mock fallback。
 @MainActor
 final class AppEnvironment {
+    let backend: BackendSettings
     let configuration: HubConfiguration
     let session: SessionStore
     let hub: HubStore
     let router: AppRouter
     let connectivity: ConnectivityMonitor
+    /// 儲存後端設定前，用來確認網址和 key（只讀 Auth 的公開設定）。
+    let probe: BackendProbe
     /// 只有 DEBUG 的 UI 測試／預覽會是 true；畫面會加上「虛構資料」標示。
     let isUsingFixtures: Bool
 
-    init(configuration: HubConfiguration, sessionManager: SessionManager, api: any HubAPI, isUsingFixtures: Bool) {
+    init(backend: BackendSettings, sessionManager: SessionManager, api: any HubAPI, probeTransport: any HTTPTransport, isUsingFixtures: Bool) {
+        self.backend = backend
+        let configuration = backend.configuration
         self.configuration = configuration
         self.isUsingFixtures = isUsingFixtures
-        session = SessionStore(manager: sessionManager, canSignIn: configuration.isAuthConfigured || isUsingFixtures)
+        probe = BackendProbe(transport: probeTransport)
+        session = SessionStore(manager: sessionManager, canSignIn: configuration.isAuthConfigured)
         hub = HubStore(api: api)
         router = AppRouter()
         connectivity = ConnectivityMonitor()
@@ -33,14 +39,14 @@ final class AppEnvironment {
         }
     }
 
-    /// 正式設定：Info.plist 的後端值、Keychain、URLSession（ephemeral，不寫磁碟快取）。
-    static func live() -> AppEnvironment {
-        let configuration = HubConfiguration.fromMainBundle()
+    /// 正式設定：App 裡輸入的或 Info.plist 的後端值、Keychain、URLSession（ephemeral，不寫磁碟快取）。
+    static func live(backend: BackendSettings) -> AppEnvironment {
+        let configuration = backend.configuration
         let transport = URLSessionTransport.makeEphemeral()
         let auth = GoTrueAuthClient(configuration: configuration, transport: transport)
         let manager = SessionManager(auth: auth, storage: KeychainSessionStorage())
         let api = HubAPIClient(configuration: configuration, transport: transport, tokens: manager)
-        return AppEnvironment(configuration: configuration, sessionManager: manager, api: api, isUsingFixtures: false)
+        return AppEnvironment(backend: backend, sessionManager: manager, api: api, probeTransport: transport, isUsingFixtures: false)
     }
 
     static func make() -> AppEnvironment {
@@ -49,6 +55,20 @@ final class AppEnvironment {
             return fixtures
         }
         #endif
-        return live()
+        let backend = BackendSettings(bundled: .fromMainBundle(), storage: KeychainBackendStorage())
+        return live(backend: backend)
+    }
+
+    /// 後端設定改了：照新設定重建。舊的登入 session 屬於舊專案，一併清除。
+    /// 只在登出狀態下能改設定（設定畫面只從登入頁打開）。
+    func rebuilt() -> AppEnvironment {
+        connectivity.stop()
+        #if DEBUG
+        if isUsingFixtures {
+            return FixtureEnvironment.rebuilt(backend: backend)
+        }
+        #endif
+        try? KeychainSessionStorage().clear()
+        return .live(backend: backend)
     }
 }

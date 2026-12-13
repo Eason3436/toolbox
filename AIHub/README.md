@@ -46,13 +46,21 @@ AIHub/
 
 ## 設定
 
+**在 App 裡輸入（主要方式，0.1.1 起）**：第一次打開，登入頁會出現「還沒設定 AI Hub 後端」→「輸入後端設定」：
+- 專案網址：Supabase 的 Project URL（`https://xxxx.supabase.co`），也可以直接貼後台專案頁網址
+- Publishable key：後台 Project Settings → API Keys 的 `sb_publishable_…`（或舊的 anon key）。secret／service_role key 會被擋
+- 按「檢查並儲存」會先打 `GET /auth/v1/settings`（只帶 apikey，不登入、不讀資料），確認網址和 key 對得上、有開 email 登入，成功才存進 Keychain（`com.eason3436.aihub.backend`），App 用新設定重建
+- 之後要改：登出後點登入頁下方的主機名稱；設定頁「連線狀態」會顯示目前的專案和來源
+
+**編譯時內建（選用）**：
+
 | Actions Secret／Variable | 用途 |
 |---|---|
 | `AIHUB_SUPABASE_HOST`（secret） | 專案主機名稱，例如 `xxxx.supabase.co`（不含 https://） |
-| `AIHUB_SUPABASE_PUBLISHABLE_KEY`（secret） | publishable key（`sb_publishable_…` 或舊式 anon JWT）。**不可以**是 secret／service_role key，CI 和 App 都會拒絕 |
-| `AIHUB_NATIVE_FUNCTION`（variable） | 原生管理 API 名稱。`ai-hub-ios` 部署並通過安全測試前**不要設** |
+| `AIHUB_SUPABASE_PUBLISHABLE_KEY`（secret） | publishable key。**不可以**是 secret／service_role key，CI 和 App 都會拒絕 |
+| `AIHUB_NATIVE_FUNCTION`（variable） | 原生管理 API 名稱。`ai-hub-ios` 部署並通過安全測試前**不要設**；App 裡不能設定這一項 |
 
-沒設 secrets 時 IPA 照樣編，登入頁顯示「這個版本沒有設定後端」。
+App 裡輸入的優先。兩種都沒有時，登入頁只會請你輸入後端設定。
 
 ## 安全規則（實作對照）
 

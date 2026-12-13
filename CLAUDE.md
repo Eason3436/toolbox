@@ -142,7 +142,7 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 
 ### AI Hub（`AIHub/`）
 依使用者的「AI Hub for iOS 原生應用程式開發規格書 v1.0」（2026-12-13）做的 AI Hub 後端原生管理介面。目前做完 Phase 1A（2026-12-13）。細節、未驗證項目見 `AIHub/README.md`。
-- **沿用既有 Supabase 後端，不准重建資料庫、改 Recap、改 MCP 權限／排程／Auth provider／管理白名單**。專案網址、ref、publishable key 不進 repo：CI 從 Actions Secrets（`AIHUB_SUPABASE_HOST`、`AIHUB_SUPABASE_PUBLISHABLE_KEY`）寫 `Config/Secrets.xcconfig`（gitignore）。這個專案不在 Supabase 連接器看得到的帳號裡
+- **沿用既有 Supabase 後端，不准重建資料庫、改 Recap、改 MCP 權限／排程／Auth provider／管理白名單**。專案網址、ref、publishable key 不進 repo：使用者在 App 登入頁「輸入後端設定」貼上（先打 `/auth/v1/settings` 確認，存 Keychain；`Features/Login/BackendSetupView.swift`、`Core/Configuration/BackendSettings.swift`），也可選用 Actions Secrets（`AIHUB_SUPABASE_HOST`、`AIHUB_SUPABASE_PUBLISHABLE_KEY`）由 CI 寫 `Config/Secrets.xcconfig`（gitignore）。這個專案不在 Supabase 連接器看得到的帳號裡，這個環境也改不了 Actions Secrets
 - 已部署的 V1 `ai-hub-control-center` 只允許本機網頁 Origin，原生 App 一定 403：**不准偽造 Origin**、不准把 App 指到它。原生 API `ai-hub-ios`（Phase 1B）還沒部署，部署要使用者同意並先做安全測試；部署前 `AIHUB_NATIVE_FUNCTION`（Actions variable）不設，App 顯示「原生管理 API 尚未部署」，不送請求
 - **Release 不准有假資料或假成功**：虛構資料只在 `AIHub/Debug/FixtureEnvironment.swift`（整個 `#if DEBUG`），CI 檢查 Release 執行檔沒有 fixture 字串
 - `Packages/HubKit`：純 Swift（模型、ISO 8601、API Client、Auth、版本比較），Linux 可跑 `swift test`；改邏輯先改這裡加測試。沒用 supabase-swift（不加第三方套件），Auth 直接打 REST

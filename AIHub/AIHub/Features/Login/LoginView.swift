@@ -8,7 +8,9 @@ struct LoginView: View {
     @Environment(SessionStore.self) private var session
     @Environment(\.hubConfiguration) private var configuration
     @Environment(\.isUsingFixtures) private var isUsingFixtures
+    @Environment(BackendSettings.self) private var backend
     @State private var email = ""
+    @State private var showingBackendSetup = false
     @State private var password = ""
     @FocusState private var focusedField: Field?
 
@@ -50,6 +52,21 @@ struct LoginView: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
 
+                if session.canSignIn, let host = configuration.projectURL?.host() {
+                    Button {
+                        showingBackendSetup = true
+                    } label: {
+                        Label(host, systemImage: "server.rack")
+                            .font(.footnote)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .buttonStyle(.borderless)
+                    .tint(.secondary)
+                    .accessibilityLabel("後端設定：\(host)")
+                    .accessibilityIdentifier("openBackendSetup")
+                }
+
                 if isUsingFixtures {
                     Text("UI 測試：虛構資料，不會連線")
                         .font(.caption)
@@ -65,6 +82,9 @@ struct LoginView: View {
         .background(Color.hubBackground)
         .hubAnimation(value: session.signInError)
         .sensoryFeedback(.error, trigger: session.signInError) { _, new in new != nil }
+        .sheet(isPresented: $showingBackendSetup) {
+            BackendSetupView()
+        }
         .onChange(of: email) { session.clearError() }
         .onChange(of: password) { session.clearError() }
     }
@@ -83,18 +103,27 @@ struct LoginView: View {
     }
 
     private var notConfiguredNotice: some View {
-        VStack(alignment: .leading, spacing: HubSpacing.xs) {
-            Label("這個版本沒有設定後端", systemImage: "wrench.and.screwdriver")
+        VStack(alignment: .leading, spacing: HubSpacing.s) {
+            Label("還沒設定 AI Hub 後端", systemImage: "server.rack")
                 .font(.subheadline.weight(.semibold))
             Text(configuration.looksLikeSecretKey
-                 ? "Build 設定放了管理用的 secret key，App 拒絕使用。請改用 publishable key。"
-                 : "Build 設定裡缺少 Supabase 專案網址或 publishable key，所以無法登入。這不是帳號或密碼的問題。")
+                 ? "這個版本內建的是管理用的 secret key，App 拒絕使用。請在下面重新輸入 publishable key。"
+                 : "輸入 AI Hub 那個 Supabase 專案的網址和 publishable key 就能登入。這兩個都不是密碼，只存在這台 iPhone。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            Button {
+                showingBackendSetup = true
+            } label: {
+                Text("輸入後端設定")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 24)
+            }
+            .buttonStyle(.glassProminent)
+            .padding(.top, HubSpacing.xs)
+            .accessibilityIdentifier("openBackendSetup")
         }
         .hubCard()
-        .accessibilityElement(children: .combine)
     }
 
     private var form: some View {

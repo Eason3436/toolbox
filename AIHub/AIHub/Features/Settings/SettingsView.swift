@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Environment(HubStore.self) private var hub
     @Environment(\.hubConfiguration) private var configuration
     @Environment(\.isUsingFixtures) private var isUsingFixtures
+    @Environment(BackendSettings.self) private var backend
     @State private var confirmingSignOut = false
 
     var body: some View {
@@ -142,6 +143,18 @@ struct SettingsView: View {
             LabeledContent("後端設定") {
                 statusText(configuration.isAuthConfigured || isUsingFixtures ? "已設定" : "未設定", ok: configuration.isAuthConfigured || isUsingFixtures)
             }
+            if let host = configuration.projectURL?.host() {
+                LabeledContent("專案") {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(host)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(backend.source == .app ? "在 App 裡輸入" : "這個版本內建")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
             LabeledContent("原生管理 API") {
                 switch configuration.apiStatus {
                 case .ready:
@@ -160,7 +173,7 @@ struct SettingsView: View {
         } header: {
             Text("連線狀態")
         } footer: {
-            Text("App 只呼叫唯讀的 overview／workspace。不使用 Agent token、不偽造網頁來源，也不會在背景保存任何聊天。")
+            Text("App 只呼叫唯讀的 overview／workspace。不使用 Agent token、不偽造網頁來源，也不會在背景保存任何聊天。要換專案請先登出，在登入頁下方修改。")
         }
     }
 
