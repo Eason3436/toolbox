@@ -326,19 +326,13 @@ struct SharedTaskRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(task.displayTitle)
-                    .font(.body.weight(.medium))
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: HubSpacing.xs)
-                if let due = task.dueAt {
-                    TaskDueLabel(due: due, overdue: TaskCenterSection.isOverdue(task, now: now))
-                }
+            Text(task.displayTitle)
+                .font(.body.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+            if let due = task.dueAt {
+                TaskDueLabel(due: due, overdue: TaskCenterSection.isOverdue(task, now: now))
             }
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-                : AnyLayout(HStackLayout(spacing: 6))
-            layout {
+            HubFlowLayout(spacing: 6) {
                 HubStatusLabel(status: task.status)
                 if let category = task.category {
                     HubBadge(text: category, systemImage: "folder")
@@ -347,7 +341,10 @@ struct SharedTaskRow: View {
                     TaskSubmissionBadge(submission: submission)
                 }
             }
-            HStack(spacing: HubSpacing.s) {
+            let people = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(spacing: HubSpacing.s))
+            people {
                 if let discoverer = task.discoverer {
                     HStack(spacing: 4) {
                         Text("發現")

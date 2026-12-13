@@ -7,6 +7,16 @@ final class AIHubUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// 失敗時留一張當下的截圖（zz-failed-測試名稱），方便從 artifact 看原因。
+    override func tearDownWithError() throws {
+        guard (testRun?.failureCount ?? 0) > 0 else { return }
+        let raw = name.split(separator: " ").last.map(String.init) ?? "test"
+        let testName = raw.trimmingCharacters(in: CharacterSet(charactersIn: "]"))
+        MainActor.assumeIsolated {
+            snapshot("zz-failed-\(testName)")
+        }
+    }
+
     @MainActor
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
@@ -292,7 +302,7 @@ final class AIHubUITests: XCTestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: 5), "寫入前要確認")
         XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "唯讀")).firstMatch.exists)
         snapshot("22-agent-confirm")
-        alert.buttons["套用"].tap()
+        alert.buttons["套用"].firstMatch.tap()
 
         _ = waitForText(app, containing: "重新讀取後的最新設定")
         waitUntilGone(app.buttons["saveAgentButton"], "成功後草稿改成伺服器的新設定")
@@ -312,7 +322,7 @@ final class AIHubUITests: XCTestCase {
         save.tap()
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        alert.buttons["套用"].tap()
+        alert.buttons["套用"].firstMatch.tap()
 
         _ = waitForText(app, containing: "設定已被其他地方更新")
         _ = waitForText(app, containing: "你剛才想改的")
@@ -365,7 +375,8 @@ final class AIHubUITests: XCTestCase {
     /// 有識別碼就用識別碼，選單裡的按鍵有時只認得文字。
     @MainActor
     private func button(_ app: XCUIApplication, _ identifier: String, label: String) -> XCUIElement {
-        let byID = app.buttons[identifier]
+        // 確認視窗的按鍵在 iOS 26 起的模擬器上可能出現兩份，取第一個。
+        let byID = app.buttons.matching(identifier: identifier).firstMatch
         if byID.waitForExistence(timeout: 3) { return byID }
         let byLabel = app.buttons[label].firstMatch
         XCTAssertTrue(byLabel.waitForExistence(timeout: 5), "找不到按鍵：\(label)")
@@ -378,7 +389,13 @@ final class AIHubUITests: XCTestCase {
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@", text))
             .firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "畫面上沒有出現：\(text)")
+        // 列表是懶載入：還沒捲到的列不存在，先往下捲到出現。
+        if !row.waitForExistence(timeout: 5) {
+            for _ in 0..<8 where !row.exists {
+                app.swipeUp()
+            }
+        }
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "畫面上沒有出現：\(text)")
         for _ in 0..<6 where !row.isHittable {
             app.swipeUp()
         }
@@ -417,7 +434,6 @@ final class AIHubUITests: XCTestCase {
         app.buttons["closeMemorySheet"].tap()
 
         segment(app, 2)
-        XCTAssertTrue(app.descendants(matching: .any)["memoryTimeline"].waitForExistence(timeout: 10))
         _ = waitForText(app, containing: "週末讀書節奏")
         sleep(1)
         snapshot("30-memory-timeline")

@@ -8,6 +8,7 @@ struct MemoryDetailView: View {
 
     @Environment(MemoryStore.self) private var store
     @Environment(\.openURL) private var openURL
+    @Environment(\.memoryPath) private var memoryPath
     @State private var detail = Loadable<MemoryDetail>()
     @State private var editing: EditingMemory?
     @State private var showingVersions = false
@@ -116,7 +117,7 @@ struct MemoryDetailView: View {
             HubFlowLayout(spacing: 6) {
                 MemoryVisibilityBadge(visibility: memory.visibility)
                 if let scope = memory.scope {
-                    MemoryScopeBadge(title: scope)
+                    MemoryScopeBadge(title: store.scopeTitle(scope))
                 }
                 if memory.archived {
                     HubBadge(text: "已封存", systemImage: "archivebox", tint: .orange)
@@ -248,7 +249,11 @@ struct MemoryDetailView: View {
                 .disabled(MemoryEditorView.editBlocker(for: current) != nil)
                 .accessibilityIdentifier("editMemoryButton")
                 Button("歷史版本", systemImage: "clock.arrow.circlepath") {
-                    showingVersions = true
+                    if let memoryPath {
+                        memoryPath.wrappedValue.append(MemoryVersionsRoute(memoryID: route.id))
+                    } else {
+                        showingVersions = true
+                    }
                 }
                 .accessibilityIdentifier("showVersionsButton")
                 if let url = current.memory.source?.url {

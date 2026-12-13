@@ -17,6 +17,19 @@ final class MemoryStore {
     /// 寫入成功或結果不確定時加一。
     private(set) var changeToken = 0
     private(set) var isWriting = false
+    /// 伺服器給過的分類名稱（列表的 sources、圖譜的 groups），詳情頁用來顯示「學習」而不是 study。
+    private(set) var scopeTitles: [String: String] = [:]
+
+    func scopeTitle(_ scope: String) -> String {
+        scopeTitles[scope] ?? scope
+    }
+
+    private func remember(_ groups: [MemoryScopeGroup]) {
+        for group in groups {
+            guard let title = group.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else { continue }
+            if scopeTitles[group.scope] != title { scopeTitles[group.scope] = title }
+        }
+    }
 
     @ObservationIgnored var onSessionExpired: (@MainActor () -> Void)? {
         didSet { gate.onSessionExpired = onSessionExpired }
@@ -33,6 +46,7 @@ final class MemoryStore {
         do throws(HubAPIError) {
             let value = try await api.memories(query)
             guard started == generation else { throw HubAPIError.cancelled }
+            remember(value.sources)
             return value
         } catch {
             throw handle(error)
@@ -55,6 +69,7 @@ final class MemoryStore {
         do throws(HubAPIError) {
             let value = try await api.memoryGraph(query)
             guard started == generation else { throw HubAPIError.cancelled }
+            remember(value.groups)
             return value
         } catch {
             throw handle(error)
@@ -86,6 +101,7 @@ final class MemoryStore {
         switch result {
         case .success(let graph):
             relationCache = (token, graph)
+            remember(graph.groups)
             return graph
         case .failure(let error):
             throw handle(error)
@@ -190,6 +206,7 @@ final class MemoryStore {
         relationCache = nil
         relationTask?.task.cancel()
         relationTask = nil
+        scopeTitles = [:]
         changeToken += 1
     }
 }

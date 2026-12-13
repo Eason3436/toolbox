@@ -71,6 +71,7 @@ struct MainTabView: View {
                     MemoriesView()
                         .memoryDestinations()
                 }
+                .environment(\.memoryPath, $router.memoriesPath)
             }
             Tab("任務", systemImage: "checklist", value: AppTab.tasks) {
                 NavigationStack(path: $router.tasksPath) {
@@ -109,6 +110,19 @@ struct MainTabView: View {
                 Task { await hub.refreshAgents() }
             }
         }
+    }
+}
+
+private struct MemoryPathKey: EnvironmentKey {
+    static var defaultValue: Binding<NavigationPath>? { nil }
+}
+
+extension EnvironmentValues {
+    /// 記憶詳情所在的導覽路徑（記憶分頁或圖譜的詳情 Sheet）。選單裡的「歷史版本」用它推進，
+    /// 不用 navigationDestination(isPresented:)：那種推進跟路徑混用時，版本頁再點進去會推不上去。
+    var memoryPath: Binding<NavigationPath>? {
+        get { self[MemoryPathKey.self] }
+        set { self[MemoryPathKey.self] = newValue }
     }
 }
 

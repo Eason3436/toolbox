@@ -16,6 +16,7 @@ struct MemoryGraphView: View {
     @State private var panStart: CGSize?
     @State private var pinchStart: PinchStart?
     @State private var dragFeedback = 0
+    @State private var sheetPath = NavigationPath()
 
     private struct PinchStart {
         var scale: CGFloat
@@ -83,7 +84,7 @@ struct MemoryGraphView: View {
                 }
                 .presentationDetents([.medium, .large])
             case .memory(let route):
-                NavigationStack {
+                NavigationStack(path: $sheetPath) {
                     MemoryDetailView(route: route)
                         .memoryDestinations()
                         .toolbar {
@@ -93,13 +94,14 @@ struct MemoryGraphView: View {
                             }
                         }
                 }
+                .environment(\.memoryPath, $sheetPath)
+                .onDisappear { sheetPath = NavigationPath() }
                 .presentationDetents([.medium, .large])
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))
             }
         }
         .sensoryFeedback(.selection, trigger: model.selectedIndex)
         .sensoryFeedback(.impact(weight: .light), trigger: dragFeedback)
-        .accessibilityIdentifier("memoryGraph")
     }
 
     // MARK: - 畫布
