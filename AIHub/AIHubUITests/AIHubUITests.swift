@@ -12,9 +12,12 @@ final class AIHubUITests: XCTestCase {
         guard (testRun?.failureCount ?? 0) > 0 else { return }
         let raw = name.split(separator: " ").last.map(String.init) ?? "test"
         let testName = raw.trimmingCharacters(in: CharacterSet(charactersIn: "]"))
-        MainActor.assumeIsolated {
-            snapshot("zz-failed-\(testName)")
-        }
+        // 只把 PNG 資料帶出主執行緒的閉包，不在裡面用 self（Swift 6 會擋）。
+        let png = MainActor.assumeIsolated { XCUIScreen.main.screenshot().pngRepresentation }
+        guard let dir = ProcessInfo.processInfo.environment["SCREENSHOT_DIR"], !dir.isEmpty else { return }
+        let url = URL(fileURLWithPath: dir).appendingPathComponent("zz-failed-\(testName).png")
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? png.write(to: url)
     }
 
     @MainActor
