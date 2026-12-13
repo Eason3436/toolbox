@@ -200,7 +200,7 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - 發現 bug、技術限制、待解決問題
 - 工作完成、暫停、失敗、需要別的 AI 接手（`handoff_task`）
 
-`update_task` 的 status 只收 `running`、`waiting`（等使用者處理；之後要使用者重新排回）、`completed`，其他值回 Invalid status。checkpoint 是**整份取代**，每次都要帶上之前的內容。格式：
+`update_task` 的 status 只收 `running`、`waiting`（等使用者處理；`waiting` 的任務 `claim_task` 會回 task unavailable，要使用者在 AI Hub 重新排回才能再認領，不要因此另建重複的任務）、`completed`，其他值回 Invalid status。checkpoint 是**整份取代**，每次都要帶上之前的內容。格式：
 ```
 {
   "category": "ios-app",
@@ -229,11 +229,13 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - **伺服器拒絕（capability not allowed）**：`save_memory`（shared／personal／private 都一樣）、`list_memory_versions`。AI Hub 的 `rules.claude_scope` 寫明 Claude 記憶寫入在專案來源驗證前維持禁止
 - **沒有工具**：記憶關聯（related／references／continues／supersedes）、記憶標題／分類欄位、Workspace 建立與一般版本保存（`find_workspace`／`resume_workspace`／`save_checkpoint` 只開放一個虛構測試 workspace）
 - 所以目前 Claude Code 的進度一律寫在 AI Hub **任務 checkpoint**；需要改長期記憶時，在任務的 `next_steps` 寫「請有寫入權限的 AI 更新 `<memory_key>`：…」並 handoff，或在回覆裡告訴使用者。權限開放後改回直接寫記憶
+- AI Hub 後端的原始碼和資料庫不在這個 repo，Claude Code 連得到的 Supabase 只有 EnRecall 原專案（不能動），所以 Claude Code 不能自己改 AI Hub 的權限或加工具。2026-12-14 使用者要求的後端擴充（Claude Code 專案授權寫 `project.*`、save／update／rename／link／unlink／list_memory_links、list_memory_versions、通用 Workspace 工具）要由能改 AI Hub 後端的 AI 做，規格寫在任務「Claude Code 記憶改用 AI Hub」（`ai-hub:collab:claude-code:memory-migration`）；做好後 Claude Code 再驗收、改這一段
 - 不要為了能寫而繞過權限（RLS、OAuth、寫入核准），也不要另建平行的記憶系統
 
 ### 同步失敗
 - AI Hub 連不上或沒權限時**不要退回寫 Notion**
-- 沒同步成功的非機密內容先寫進 `.aihub-pending.md`（repo 根目錄，已 gitignore；雲端容器重開會消失，所以回覆裡也要列出來）。連回來後先 `list_tasks`／`search_memory` 確認最新 revision，避免重複寫入，同步完把那筆刪掉
+- 雲端容器是暫時的，容器裡的檔案都不算可靠儲存。可恢復的進度優先寫進 AI Hub 任務 checkpoint（記憶寫不進去、但任務還能寫時就寫任務）
+- AI Hub 完全連不上時，在回覆最後列出「未同步到 AI Hub」的完整內容（日期、台北時間、App、版本、branch／commit、完成事項、測試、問題、下一步），讓使用者或下一個 AI 補寫。連回來後先 `list_tasks`／`search_memory` 確認最新 revision 再寫，避免重複
 - 沒有拿到成功的工具回應前，不能說「已同步」
 
 ### 身分與安全
