@@ -74,17 +74,19 @@ struct HubAgentLabel: View {
 struct HubStatusLabel: View {
     let status: TaskStatus
 
+    // 用 HStack 不用 Label：Label 在 List 列裡會套列表的圖示欄，放進自訂 Layout 時文字被擠掉。
     var body: some View {
-        Label {
-            Text(status.label)
-        } icon: {
+        HStack(spacing: 4) {
             Image(systemName: status.systemImage)
+                .accessibilityHidden(true)
+            Text(status.label)
         }
         .font(.caption.weight(.medium))
         .foregroundStyle(status.tint)
         .padding(.horizontal, HubSpacing.xs)
         .padding(.vertical, 3)
         .background(status.tint.opacity(0.12), in: Capsule())
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(status.isKnown ? "狀態：\(status.label)" : "未知狀態：\(status.label)")
     }
 }

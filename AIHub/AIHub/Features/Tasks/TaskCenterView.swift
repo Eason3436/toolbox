@@ -370,9 +370,13 @@ struct SharedTaskRow: View {
                 TaskProgressLine(progress: progress)
             }
             if let handoff = task.handoff {
-                Label(handoffText(handoff), systemImage: "arrow.triangle.swap")
-                    .font(.caption)
-                    .foregroundStyle(.purple)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Image(systemName: "arrow.triangle.swap")
+                        .accessibilityHidden(true)
+                    Text(handoffText(handoff))
+                }
+                .font(.caption)
+                .foregroundStyle(.purple)
             }
         }
         .padding(.vertical, 2)
@@ -398,15 +402,16 @@ struct TaskDueLabel: View {
     let overdue: Bool
 
     var body: some View {
-        Label {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Image(systemName: overdue ? "exclamationmark.circle.fill" : "calendar")
+                .accessibilityHidden(true)
             Text(Calendar.current.isDateInToday(due)
                  ? "今天 \(due.formatted(date: .omitted, time: .shortened))"
                  : due.formatted(date: .abbreviated, time: .shortened))
-        } icon: {
-            Image(systemName: overdue ? "exclamationmark.circle.fill" : "calendar")
         }
         .font(.caption.weight(overdue ? .semibold : .regular))
         .foregroundStyle(overdue ? Color.red : Color.secondary)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(overdue ? "已逾期，期限 \(due.formatted())" : "期限 \(due.formatted())")
     }
 }
