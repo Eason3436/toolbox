@@ -1,0 +1,64 @@
+{
+  "captured_at": "2026-12-13T02:38:44.332512+00:00",
+  "workspace_count": 3,
+  "revision_count": 7,
+  "memory_count": 42,
+  "task_counts": { "pending": 4, "in_progress": 1, "completed": 12, "needs_review": 2 },
+  "workspaces": [
+    {
+      "id": "6f1d2b9c-0a4e-4c55-9d7e-1a2b3c4d5e6f",
+      "title": "虛構：週末讀書計畫",
+      "visibility": "private",
+      "revision": 2,
+      "last_editor": "claude",
+      "last_activity": "2026-12-12T15:04:05Z",
+      "sync_mode": "milestone",
+      "pending_steps": 2
+    },
+    {
+      "id": "0b7a3c1d-2e4f-4a6b-8c9d-0e1f2a3b4c5d",
+      "title": "虛構：旅行清單",
+      "visibility": "private",
+      "revision": 0,
+      "last_editor": null,
+      "last_activity": "2026-12-10T08:00:00.123+08:00",
+      "sync_mode": "manual",
+      "pending_steps": null
+    },
+    {
+      "id": "9c8b7a6d-5e4f-4321-8765-4321fedcba98",
+      "title": "",
+      "visibility": "shared",
+      "revision": 5,
+      "last_editor": "some-new-agent",
+      "last_activity": "2026-12-01 10:20:30+00",
+      "sync_mode": "experimental",
+      "pending_steps": "3"
+    }
+  ],
+  "tasks": [
+    { "id": "t-1", "title": "虛構任務：整理參考資料", "status": "in_progress", "assigned_agent": "dot", "revision": 3, "updated_at": "2026-12-12T09:00:00Z" },
+    { "id": "t-2", "title": "虛構任務：檢查草稿", "status": "needs_review", "assigned_agent": null, "revision": 1, "updated_at": "2026-12-11T09:00:00Z" },
+    { "id": 17, "title": "虛構任務：數字 id", "status": "completed", "assigned_agent": "claude", "revision": 2, "updated_at": "2026-12-10T09:00:00.5Z" }
+  ],
+  "agents": [
+    { "id": "dot", "enabled": true, "identity_scope": "personal", "last_seen": "2026-12-12T23:59:59Z", "capabilities": ["read_memory", "save_checkpoint"] },
+    { "id": "claude", "enabled": true, "identity_scope": "shared_account", "last_seen": null, "capabilities": ["resume_workspace"] },
+    { "id": "codex", "enabled": false, "identity_scope": "personal", "last_seen": null, "capabilities": [] }
+  ],
+  "preferences": {
+    "response_language": "zh-Hant-TW",
+    "response_style": "concise",
+    "continuity_goal": "切換 AI 時延續同一份工作情境",
+    "preserve_user_requirements": true,
+    "reuse_accessible_context": true,
+    "ask_when_ambiguous": true,
+    "never_save_credentials": true,
+    "future_field": { "level": 2 },
+    "revision": 4
+  },
+  "test_grants": [
+    { "agent": "claude", "title": "虛構：測試工作區", "revision": 2, "expires_at": "2026-12-20T00:00:00Z", "active": true },
+    { "agent": "claude", "title": "虛構：過期授權", "revision": 1, "expires_at": "2026-11-01T00:00:00Z", "active": true }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "workspace": { "id": "6f1d2b9c-0a4e-4c55-9d7e-1a2b3c4d5e6f", "title": "虛構：週末讀書計畫", "visibility": "private", "sync_mode": "milestone" },
+  "versions": [
+    { "revision": 1, "actor": "dot", "parent_revision": null, "created_at": "2026-12-11T10:00:00Z", "summary": "初版" },
+    { "revision": 2, "actor": "claude", "parent_revision": 1, "created_at": "2026-12-12T15:04:05.000001Z", "summary": "補上第二週" }
+  ],
+  "version": {
+    "revision": 2,
+    "actor": "claude",
+    "created_at": "2026-12-12T15:04:05.000001Z",
+    "snapshot": {
+      "draft": "第一週：讀完第一章。\n第二週：讀第二章並做筆記。",
+      "requirements": ["每週至少兩小時", { "text": "用繁體中文寫筆記" }],
+      "sources": [
+        "https://example.com/book",
+        { "title": "虛構書評", "url": "https://example.org/review" },
+        { "title": "不安全連結", "url": "javascript:alert(1)" },
+        "只是一段文字"
+      ],
+      "summary": "補上第二週",
+      "next_steps": ["確認第三週主題"],
+      "mood": "ok"
+    }
+  }
+}

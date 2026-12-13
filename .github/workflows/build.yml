@@ -17,6 +17,8 @@ on:
       - ".github/workflows/driveplayer.yml"
       - "Atmos/**"
       - ".github/workflows/atmos.yml"
+      - "AIHub/**"
+      - ".github/workflows/aihub.yml"
   workflow_dispatch:
 
 permissions:

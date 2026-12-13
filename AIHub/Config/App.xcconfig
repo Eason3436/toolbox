@@ -1,0 +1,13 @@
+// AI Hub 後端設定。repo 是公開的：真正的值不寫在這裡。
+// CI 從 GitHub Actions Secrets 寫出 Config/Secrets.xcconfig（gitignore）覆蓋下面的空值：
+//   AIHUB_SUPABASE_HOST            只填主機名稱（不含 https://，xcconfig 會把 // 當註解）
+//   AIHUB_SUPABASE_PUBLISHABLE_KEY publishable key（sb_publishable_…）；絕對不能放 secret／service_role key
+// AIHUB_NATIVE_FUNCTION：原生管理 API 的 Edge Function 名稱。
+//   Phase 1B 的 ai-hub-ios 部署並通過安全測試前保持空白，App 會顯示「原生管理 API 尚未部署」，不會送出請求。
+//   不要填 ai-hub-control-center（只允許本機網頁 Origin，原生 App 一定 403，也不能偽造 Origin）。
+
+AIHUB_SUPABASE_HOST =
+AIHUB_SUPABASE_PUBLISHABLE_KEY =
+AIHUB_NATIVE_FUNCTION =
+
+#include? "Secrets.xcconfig"

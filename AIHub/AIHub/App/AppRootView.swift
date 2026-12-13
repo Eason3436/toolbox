@@ -1,0 +1,109 @@
+import SwiftUI
+import HubKit
+
+/// 依登入狀態切換：還原中 → 登入頁 → 五個分頁。
+struct AppRootView: View {
+    @Environment(SessionStore.self) private var session
+    @Environment(ConnectivityMonitor.self) private var connectivity
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            switch session.phase {
+            case .restoring:
+                LaunchView()
+            case .signedOut(let reason):
+                LoginView(reason: reason)
+                    .transition(.opacity)
+            case .signedIn(let account):
+                MainTabView()
+                    // 換帳號一定是全新的畫面樹，不留上一個帳號的狀態。
+                    .id(account.userID)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: session.phase)
+        .privacyShielded()
+        .task {
+            connectivity.start()
+            await session.restore()
+        }
+    }
+}
+
+/// 從 Keychain 還原登入時的畫面（通常一閃而過）。
+private struct LaunchView: View {
+    var body: some View {
+        VStack(spacing: HubSpacing.m) {
+            HubLogoMark(size: 72)
+            ProgressView()
+                .accessibilityLabel("正在還原登入狀態")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.hubBackground)
+    }
+}
+
+/// 五個主要分頁。導覽、分頁列使用系統的 Liquid Glass。
+struct MainTabView: View {
+    @Environment(HubStore.self) private var hub
+    @Environment(AppRouter.self) private var router
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        @Bindable var router = router
+        TabView(selection: $router.selectedTab) {
+            Tab("總覽", systemImage: "house", value: AppTab.overview) {
+                NavigationStack(path: $router.overviewPath) {
+                    OverviewView()
+                        .workspaceDestinations()
+                }
+            }
+            Tab("工作區", systemImage: "folder", value: AppTab.workspaces) {
+                NavigationStack(path: $router.workspacesPath) {
+                    WorkspaceListView()
+                        .workspaceDestinations()
+                }
+            }
+            Tab("記憶", systemImage: "brain", value: AppTab.memories) {
+                NavigationStack {
+                    MemoriesView()
+                }
+            }
+            Tab("任務", systemImage: "checklist", value: AppTab.tasks) {
+                NavigationStack {
+                    TasksView()
+                }
+            }
+            Tab("設定", systemImage: "gearshape", value: AppTab.settings) {
+                NavigationStack {
+                    SettingsView()
+                }
+            }
+        }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .sensoryFeedback(.selection, trigger: router.selectedTab)
+        .task {
+            await hub.refreshOverviewIfStale()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // 回到前景時視需要更新；不做高頻輪詢。
+            if phase == .active {
+                Task { await hub.refreshOverviewIfStale() }
+            }
+        }
+    }
+}
+
+extension View {
+    /// 工作區詳情與版本比較的導覽目的地（總覽、工作區兩個分頁共用）。
+    func workspaceDestinations() -> some View {
+        self
+            .navigationDestination(for: WorkspaceRoute.self) { route in
+                WorkspaceDetailView(route: route)
+            }
+            .navigationDestination(for: CompareRoute.self) { route in
+                RevisionCompareView(route: route)
+            }
+    }
+}
