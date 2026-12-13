@@ -21,6 +21,16 @@ struct CompareRoute: Hashable {
     let availableRevisions: [Int]
 }
 
+/// 設定 → Agent 管理 → 單一 Agent（畫面用 id 從最新資料讀，重新讀取後自動更新）。
+struct AgentRoute: Hashable {
+    let id: String
+}
+
+/// 異動紀錄；`agentID` 是 nil 時列出全部。
+struct AgentAuditRoute: Hashable {
+    let agentID: String?
+}
+
 /// 分頁與各分頁的導覽路徑。登出時清空。
 @MainActor
 @Observable

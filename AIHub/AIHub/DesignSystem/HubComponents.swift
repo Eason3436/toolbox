@@ -234,6 +234,17 @@ struct HubStaleBanner: View {
 
 /// 工具列的更新鍵：每按一次都向伺服器重新讀取（不看快取），完成時依結果給觸覺回饋。
 struct HubRefreshButton: View {
+    enum Scope {
+        /// 總覽（overview），總覽、工作區、記憶、任務共用。
+        case overview
+        /// Agent 管理（agents）。
+        case agents
+        /// 設定頁：兩個都讀。
+        case all
+    }
+
+    var scope: Scope = .overview
+
     @Environment(HubStore.self) private var hub
     @State private var feedback = Feedback()
 
@@ -242,25 +253,49 @@ struct HubRefreshButton: View {
         var succeeded = true
     }
 
+    private var isLoading: Bool {
+        switch scope {
+        case .overview: return hub.overview.isLoading
+        case .agents: return hub.agents.isLoading
+        case .all: return hub.overview.isLoading || hub.agents.isLoading
+        }
+    }
+
+    private var hasError: Bool {
+        switch scope {
+        case .overview: return hub.overview.error != nil
+        case .agents: return hub.agents.error != nil
+        case .all: return hub.overview.error != nil || hub.agents.error != nil
+        }
+    }
+
     var body: some View {
         Button {
             Task {
-                await hub.refreshOverview()
-                feedback = Feedback(count: feedback.count + 1, succeeded: hub.overview.error == nil)
+                await refresh()
+                feedback = Feedback(count: feedback.count + 1, succeeded: !hasError)
             }
         } label: {
-            if hub.overview.isLoading {
+            if isLoading {
                 ProgressView()
             } else {
                 Image(systemName: "arrow.clockwise")
             }
         }
-        .disabled(hub.overview.isLoading)
-        .accessibilityLabel(hub.overview.isLoading ? "正在更新" : "更新")
+        .disabled(isLoading)
+        .accessibilityLabel(isLoading ? "正在更新" : "更新")
         .accessibilityIdentifier("refreshButton")
         .sensoryFeedback(trigger: feedback) { _, new in
             guard new.count > 0 else { return nil }
             return new.succeeded ? .success : .error
+        }
+    }
+
+    private func refresh() async {
+        switch scope {
+        case .overview: await hub.refreshOverview()
+        case .agents: await hub.refreshAgents()
+        case .all: await hub.refreshOverviewAndAgents()
         }
     }
 }

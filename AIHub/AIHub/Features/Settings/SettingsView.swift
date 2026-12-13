@@ -1,7 +1,7 @@
 import SwiftUI
 import HubKit
 
-/// 設定：帳號與登出、延續偏好（唯讀）、Agent 權限、限時測試授權、連線狀態。
+/// 設定：帳號與登出、Agent 管理、延續偏好（唯讀）、限時測試授權、連線狀態。
 struct SettingsView: View {
     @Environment(SessionStore.self) private var session
     @Environment(HubStore.self) private var hub
@@ -17,9 +17,9 @@ struct SettingsView: View {
     var body: some View {
         List {
             accountSection
+            AgentManagementSection()
             if case .loaded(let overview) = hub.overview.phase {
                 preferencesSection(overview.preferences)
-                agentsSection(overview.agents)
                 grantsSection(overview.testGrants)
             } else if case .failed(let error) = hub.overview.phase {
                 Section {
@@ -39,12 +39,12 @@ struct SettingsView: View {
                         }
                     }
                 } header: {
-                    Text("偏好與權限")
+                    Text("偏好與測試授權")
                 } footer: {
                     Text(error.presentation.message)
                 }
             } else {
-                Section("偏好與權限") {
+                Section("偏好與測試授權") {
                     ForEach(0..<3, id: \.self) { index in
                         HStack {
                             HubSkeletonBlock(width: Self.skeletonLabelWidths[index], height: 12)
@@ -53,7 +53,7 @@ struct SettingsView: View {
                         }
                         .padding(.vertical, 4)
                         .hubShimmer()
-                        .hubSkeletonAccessibility("正在讀取偏好與權限")
+                        .hubSkeletonAccessibility("正在讀取偏好與測試授權")
                         .accessibilityHidden(index > 0)
                     }
                 }
@@ -63,11 +63,18 @@ struct SettingsView: View {
         }
         .listStyle(.insetGrouped)
         .navigationTitle("設定")
-        .refreshable { await hub.refreshOverview() }
+        .refreshable { await hub.refreshOverviewAndAgents() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                HubRefreshButton()
+                HubRefreshButton(scope: .all)
             }
+        }
+        .task { await hub.refreshAgentsIfStale() }
+        .navigationDestination(for: AgentRoute.self) { route in
+            AgentManageView(agentID: route.id)
+        }
+        .navigationDestination(for: AgentAuditRoute.self) { route in
+            AgentAuditView(agentID: route.agentID)
         }
         .confirmationDialog("要登出嗎？", isPresented: $confirmingSignOut, titleVisibility: .visible) {
             Button("登出", role: .destructive) {
@@ -120,29 +127,6 @@ struct SettingsView: View {
             } else {
                 Text("這個版本只能檢視，不能修改。")
             }
-        }
-    }
-
-    // MARK: - Agent
-
-    @ViewBuilder
-    private func agentsSection(_ agents: [HubAgent]) -> some View {
-        Section {
-            if agents.isEmpty {
-                Text("伺服器沒有回傳 Agent 清單。")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(agents) { agent in
-                NavigationLink {
-                    AgentDetailView(agent: agent)
-                } label: {
-                    AgentStatusRow(agent: agent)
-                }
-            }
-        } header: {
-            Text("Agent 權限")
-        } footer: {
-            Text("「已啟用」是後端設定，不代表 Agent 正在線上。這裡只能檢視，不會替你修改任何 Agent 權限。")
         }
     }
 
@@ -205,7 +189,7 @@ struct SettingsView: View {
         } header: {
             Text("連線狀態")
         } footer: {
-            Text("App 只呼叫唯讀的 overview／workspace；記憶正文與管理寫入還沒開放。不使用 Agent token、不偽造網頁來源，也不會在背景保存任何聊天。要換專案請先登出，在登入頁下方修改。")
+            Text("App 讀取 overview、workspace、agents；只有你在 Agent 管理按「套用」才會送出 agent_update。記憶正文還沒開放。不使用 Agent token 或管理員金鑰、不偽造網頁來源，也不會在背景保存任何聊天。要換專案請先登出，在登入頁下方修改。")
         }
     }
 
@@ -312,55 +296,3 @@ private struct TestGrantRow: View {
     }
 }
 
-/// 單一 Agent：啟用狀態、身分範圍、最後心跳、capabilities。
-struct AgentDetailView: View {
-    let agent: HubAgent
-
-    var body: some View {
-        List {
-            Section {
-                HStack {
-                    HubAgentLabel(agent.id)
-                    Spacer()
-                }
-                LabeledContent("後端狀態", value: agent.enabled ? "已啟用" : "已停用")
-                LabeledContent("身分範圍") {
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(agent.identityScope.label)
-                            .foregroundStyle(agent.identityScope.isSharedAccount ? Color.orange : Color.secondary)
-                        Text(agent.identityScope.rawLabel)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-                LabeledContent("最後心跳", value: agent.lastSeen.map(HubTime.dateTime) ?? "尚無心跳紀錄")
-            } footer: {
-                if agent.identityScope.isSharedAccount {
-                    Text("這個 Agent 使用共用帳號：它的授權不等於你的私人工作區授權。")
-                }
-            }
-            Section {
-                if agent.capabilities.isEmpty {
-                    Text("沒有列出 capability。")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(agent.capabilities, id: \.self) { capability in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(AgentCapability.label(for: capability))
-                        Text(capability)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            } header: {
-                Text("Capabilities")
-            } footer: {
-                Text("只能檢視。撤銷或調整權限屬於之後的階段，需要另外核准。")
-            }
-        }
-        .listStyle(.insetGrouped)
-        .navigationTitle(AgentIdentity(agent.id).displayName)
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}

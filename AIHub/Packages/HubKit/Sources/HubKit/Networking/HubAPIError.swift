@@ -15,6 +15,10 @@ public enum HubAPIError: Error, Sendable, Equatable {
     case badRequest(serverMessage: String?)
     /// 404：端點不存在（API 版本或部署問題）。
     case endpointNotFound
+    /// 409：設定版本衝突（寫入時伺服器上的設定已經被改過）。不重送、不覆蓋，要重新讀取。
+    case conflict(serverMessage: String?)
+    /// 送出前就發現的問題（例如天數超出範圍）；沒有送出任何請求。
+    case invalidInput(String)
     /// 429：重試後仍被限流。
     case rateLimited
     /// 5xx：重試後仍失敗。
@@ -33,8 +37,8 @@ public enum HubAPIError: Error, Sendable, Equatable {
     public var allowsManualRetry: Bool {
         switch self {
         case .rateLimited, .server, .offline, .timedOut, .network, .unexpectedStatus: return true
-        case .forbidden, .badRequest, .endpointNotFound, .decoding, .responseTooLarge: return true
-        case .notConfigured, .webOnlyEndpoint, .notSignedIn, .sessionExpired, .cancelled: return false
+        case .forbidden, .badRequest, .endpointNotFound, .decoding, .responseTooLarge, .conflict: return true
+        case .notConfigured, .webOnlyEndpoint, .notSignedIn, .sessionExpired, .cancelled, .invalidInput: return false
         }
     }
 
@@ -42,6 +46,15 @@ public enum HubAPIError: Error, Sendable, Equatable {
     public var offersSignInAgain: Bool {
         if case .forbidden = self { return true }
         return false
+    }
+
+    /// 寫入失敗時，伺服器可能已經套用了（逾時、斷線、5xx、回應看不懂）：要重新讀取才知道目前的設定。
+    /// 401／403／400／409／404 和送出前的檢查都確定沒有套用。
+    public var writeOutcomeUncertain: Bool {
+        switch self {
+        case .timedOut, .network, .server, .unexpectedStatus, .decoding, .responseTooLarge, .rateLimited: return true
+        default: return false
+        }
     }
 
     /// 需要回到登入頁。
@@ -87,6 +100,14 @@ extension HubAPIError {
             return .init(title: "請求無效", message: "伺服器無法處理這個請求。", systemImage: "exclamationmark.triangle", serverMessage: message, technicalDetail: "HTTP 400")
         case .endpointNotFound:
             return .init(title: "找不到管理 API", message: "伺服器上沒有這個 Edge Function，可能是名稱或部署有問題。", systemImage: "questionmark.folder", technicalDetail: "HTTP 404")
+        case .conflict(let message):
+            return .init(title: "設定已被其他地方更新",
+                         message: "你編輯的期間，伺服器上的設定已經改變。App 沒有覆蓋，會重新讀取最新設定，請確認後再改一次。",
+                         systemImage: "arrow.triangle.2.circlepath",
+                         serverMessage: message,
+                         technicalDetail: "HTTP 409")
+        case .invalidInput(let reason):
+            return .init(title: "沒有送出", message: reason, systemImage: "exclamationmark.triangle")
         case .rateLimited:
             return .init(title: "請求太頻繁", message: "稍後再試。", systemImage: "hourglass")
         case .server(let status):

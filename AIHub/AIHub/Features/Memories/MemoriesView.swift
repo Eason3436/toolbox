@@ -67,7 +67,7 @@ struct MemoriesView: View {
         VStack(alignment: .leading, spacing: HubSpacing.s) {
             Label("記憶內容尚未開放", systemImage: "lock.doc")
                 .font(.headline)
-            Text("目前的管理 API 只提供唯讀的總覽與工作區詳情，還不能查詢記憶正文。等安全的查詢端點通過授權與資料隔離測試後，這裡才會顯示記憶內容、來源與歷史。在那之前，App 不會用範例內容填充這個頁面。")
+            Text("目前的管理 API 提供總覽、工作區詳情與 Agent 管理，還不能查詢記憶正文。等安全的查詢端點通過授權與資料隔離測試後，這裡才會顯示記憶內容、來源與歷史。在那之前，App 不會用範例內容填充這個頁面。")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

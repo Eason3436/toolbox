@@ -1,0 +1,79 @@
+{
+  "agents": [
+    {
+      "id": "muse",
+      "enabled": true,
+      "identity_scope": "personal",
+      "capabilities": ["read_memory", "save_checkpoint"],
+      "last_seen": "2026-12-13T08:00:00.000Z",
+      "credential_type": "oauth",
+      "binding_enabled": true,
+      "expires_at": "2027-01-20T00:00:00+00:00",
+      "valid_sessions": 2,
+      "manageable": true,
+      "profile": "collaboration",
+      "config_version": 7
+    },
+    {
+      "id": "dot",
+      "enabled": "false",
+      "identity_scope": "shared_account",
+      "capabilities": [],
+      "last_seen": null,
+      "credential_type": "bearer",
+      "binding_enabled": false,
+      "expires_at": null,
+      "valid_sessions": [{"id": "a"}, {"id": "b"}, {"id": "c"}],
+      "manageable": true,
+      "profile": "read_only",
+      "config_version": "2026-12-13T08:00:00Z#3"
+    },
+    {
+      "id": "claude",
+      "enabled": true,
+      "identity_scope": "shared_account",
+      "profile": "workspace",
+      "config_version": 4
+    },
+    {
+      "id": "codex",
+      "enabled": true,
+      "manageable": true,
+      "profile": "connection"
+    },
+    { "enabled": true }
+  ],
+  "profiles": [
+    {"id": "connection", "label": "Connection", "description": "Heartbeat only", "capabilities": ["heartbeat"]},
+    {"id": "read_only", "capabilities": ["read_memory"]},
+    {"name": "workspace"},
+    "collaboration"
+  ],
+  "audit": [
+    {
+      "id": 11,
+      "agent_id": "dot",
+      "action": "agent_update",
+      "actor": "owner@example.com",
+      "created_at": "2026-12-12T10:00:00Z",
+      "changes": {"profile": {"from": "workspace", "to": "read_only"}, "enabled": [true, false]}
+    },
+    {
+      "agent_id": "muse",
+      "action": "agent_update",
+      "created_at": "2026-12-13T09:00:00Z",
+      "before": {"profile": "workspace", "enabled": true, "config_version": 6},
+      "after": {"profile": "collaboration", "enabled": true, "config_version": 7},
+      "request_token": "eyJhbGciOiJIUzI1NiJ9.secret",
+      "source": "ios"
+    },
+    {
+      "agent": "muse",
+      "event": "renew",
+      "at": "2026-12-01T00:00:00Z",
+      "renew_days": 30,
+      "note": "Bearer abc"
+    }
+  ],
+  "max_renew_days": 60
+}

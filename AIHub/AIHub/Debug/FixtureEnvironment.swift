@@ -23,6 +23,8 @@ enum FixtureEnvironment {
         case empty
         /// 還沒輸入後端設定（第一次打開 App）。
         case unconfigured
+        /// Agent 管理：第一次送出時「別的地方」剛好也改了設定 → 409。
+        case conflict
     }
 
     @MainActor
@@ -119,10 +121,110 @@ final class FixtureCallCounter: @unchecked Sendable {
     }
 }
 
+/// 虛構的 Agent 管理後端：記住設定與版本，版本不符回 409，跟真的 API 一樣只接受帶正確版本的寫入。
+final class FixtureAgentBackend: @unchecked Sendable {
+    private let lock = NSLock()
+    private var agents: [ManagedAgent]
+    private var audit: [AgentAuditEntry]
+    private var writes = 0
+    private let conflictOnFirstWrite: Bool
+
+    init(conflictOnFirstWrite: Bool, now: Date = .now) {
+        self.conflictOnFirstWrite = conflictOnFirstWrite
+        agents = FixtureData.managedAgents(now: now)
+        audit = FixtureData.agentAudit(now: now)
+    }
+
+    func snapshot() -> AgentsResponse {
+        lock.withLock {
+            AgentsResponse(agents: agents, profiles: FixtureData.agentProfiles, audit: audit, serverMaxRenewDays: 90, capturedAt: .now)
+        }
+    }
+
+    func apply(_ update: AgentUpdate) throws(HubAPIError) {
+        let result: Result<Void, HubAPIError> = lock.withLock {
+            writes += 1
+            guard let index = agents.firstIndex(where: { $0.id == update.agentID }) else {
+                return .failure(.badRequest(serverMessage: "unknown agent"))
+            }
+            guard agents[index].manageable else {
+                return .failure(.forbidden(serverMessage: "agent is not manageable"))
+            }
+            if conflictOnFirstWrite, writes == 1 {
+                // 模擬另一個裝置剛好改了這個 Agent：版本往前，送來的舊版本就對不上。
+                var other = agents[index]
+                other.profile = "workspace"
+                other.configVersion = Self.bumped(other.configVersion)
+                agents[index] = other
+                audit.insert(AgentAuditEntry(
+                    id: "fixture-other-\(writes)", agentID: other.id, action: "agent_update", actor: "虛構：另一台裝置", at: .now,
+                    changes: [.init(field: "profile", before: nil, after: .string("workspace"))]
+                ), at: 0)
+            }
+            guard agents[index].configVersion == update.expectedConfigVersion else {
+                return .failure(.conflict(serverMessage: "config_version mismatch"))
+            }
+            var agent = agents[index]
+            var changes: [AgentAuditEntry.Change] = []
+            if agent.profile != update.profile {
+                changes.append(.init(field: "profile", before: agent.profile.map(JSONValue.string), after: .string(update.profile)))
+            }
+            if agent.enabled != update.enabled {
+                changes.append(.init(field: "enabled", before: agent.enabled.map(JSONValue.bool), after: .bool(update.enabled)))
+            }
+            if let days = update.renewDays {
+                changes.append(.init(field: "renew_days", before: nil, after: .number(Double(days))))
+                agent.expiresAt = Date.now.addingTimeInterval(Double(days) * 24 * 3600)
+            }
+            agent.profile = update.profile
+            agent.enabled = update.enabled
+            agent.configVersion = Self.bumped(agent.configVersion)
+            agents[index] = agent
+            audit.insert(AgentAuditEntry(
+                id: "fixture-write-\(writes)", agentID: agent.id, action: "agent_update", actor: "fixture.user@example.com", at: .now, changes: changes
+            ), at: 0)
+            return .success(())
+        }
+        try result.get()
+    }
+
+    private static func bumped(_ version: JSONValue?) -> JSONValue {
+        switch version {
+        case .number(let value)?: return .number(value + 1)
+        case .string(let value)?: return .string(value + "+1")
+        default: return .number(1)
+        }
+    }
+}
+
 /// 虛構的管理 API 回應。
 struct FixtureHubAPI: HubAPI {
     let scenario: FixtureEnvironment.Scenario
     let calls = FixtureCallCounter()
+    let agentBackend: FixtureAgentBackend
+
+    init(scenario: FixtureEnvironment.Scenario) {
+        self.scenario = scenario
+        agentBackend = FixtureAgentBackend(conflictOnFirstWrite: scenario == .conflict)
+    }
+
+    func agents() async throws(HubAPIError) -> AgentsResponse {
+        try? await Task.sleep(for: scenario == .slow ? .seconds(4) : .milliseconds(300))
+        switch scenario {
+        case .forbidden: throw .forbidden(serverMessage: nil)
+        case .expired: throw .sessionExpired
+        case .empty, .unconfigured:
+            return AgentsResponse(agents: [], profiles: FixtureData.agentProfiles, audit: [], serverMaxRenewDays: 90, capturedAt: .now)
+        case .populated, .slow, .flaky, .conflict:
+            return agentBackend.snapshot()
+        }
+    }
+
+    func updateAgent(_ update: AgentUpdate) async throws(HubAPIError) -> AgentUpdateResult {
+        try? await Task.sleep(for: .milliseconds(500))
+        try agentBackend.apply(update)
+        return AgentUpdateResult()
+    }
 
     func overview() async throws(HubAPIError) -> OverviewResponse {
         let elapsed = calls.elapsed()
@@ -139,7 +241,7 @@ struct FixtureHubAPI: HubAPI {
                 capturedAt: .now, workspaces: [], workspaceCount: 0, revisionCount: 0, memoryCount: 0,
                 taskCounts: [:], tasks: [], agents: [], preferences: nil, testGrants: []
             )
-        case .populated, .slow, .flaky:
+        case .populated, .slow, .flaky, .conflict:
             return FixtureData.overview()
         }
     }
@@ -197,6 +299,69 @@ enum FixtureData {
                 TestGrant(agent: "claude", title: "虛構：週末讀書計畫", revision: 2, expiresAt: now.addingTimeInterval(3600 * 30), active: true),
             ]
         )
+    }
+
+    /// 權限模式：照 V2 文件的四種，capability 是虛構的。
+    static let agentProfiles: [AgentProfile] = [
+        AgentProfile(id: "connection", capabilities: ["heartbeat"]),
+        AgentProfile(id: "read_only", capabilities: ["heartbeat", "read_memory", "read_tasks"]),
+        AgentProfile(id: "workspace", capabilities: ["heartbeat", "read_memory", "resume_workspace", "save_checkpoint"]),
+        AgentProfile(id: "collaboration", capabilities: ["heartbeat", "read_memory", "resume_workspace", "save_checkpoint", "create_task", "handoff_task"]),
+    ]
+
+    static func managedAgents(now: Date) -> [ManagedAgent] {
+        let day: TimeInterval = 24 * 3600
+        return [
+            ManagedAgent(
+                id: "muse", enabled: true, identityScope: .personal,
+                capabilities: ["heartbeat", "read_memory", "resume_workspace", "save_checkpoint", "create_task", "handoff_task"],
+                lastSeen: now.addingTimeInterval(-60 * 6), credentialType: "oauth", bindingEnabled: true,
+                expiresAt: now.addingTimeInterval(day * 40), validSessions: 2, manageable: true,
+                profile: "collaboration", configVersion: .number(7)
+            ),
+            ManagedAgent(
+                id: "dot", enabled: true, identityScope: .personal,
+                capabilities: ["heartbeat", "read_memory", "read_tasks"],
+                lastSeen: now.addingTimeInterval(-3600 * 2), credentialType: "bearer", bindingEnabled: false,
+                expiresAt: now.addingTimeInterval(day * 3), validSessions: 1, manageable: true,
+                profile: "read_only", configVersion: .string("v3")
+            ),
+            ManagedAgent(
+                id: "claude", enabled: true, identityScope: .sharedAccount,
+                capabilities: ["resume_workspace", "save_checkpoint"],
+                lastSeen: nil, credentialType: "oauth", bindingEnabled: true,
+                expiresAt: nil, validSessions: 0, manageable: false,
+                profile: "workspace", configVersion: .number(2)
+            ),
+            ManagedAgent(
+                id: "codex", enabled: false, identityScope: .personal,
+                capabilities: ["heartbeat"],
+                lastSeen: nil, credentialType: "bearer", bindingEnabled: false,
+                expiresAt: now.addingTimeInterval(-day * 5), validSessions: 0, manageable: true,
+                profile: "connection", configVersion: .number(4)
+            ),
+        ]
+    }
+
+    static func agentAudit(now: Date) -> [AgentAuditEntry] {
+        [
+            AgentAuditEntry(
+                id: "fixture-a1", agentID: "muse", action: "agent_update", actor: "fixture.user@example.com",
+                at: now.addingTimeInterval(-3600 * 3),
+                changes: [.init(field: "profile", before: .string("workspace"), after: .string("collaboration"))]
+            ),
+            AgentAuditEntry(
+                id: "fixture-a2", agentID: "codex", action: "agent_update", actor: "fixture.user@example.com",
+                at: now.addingTimeInterval(-3600 * 30),
+                changes: [.init(field: "enabled", before: .bool(true), after: .bool(false))],
+                note: "虛構：暫停測試"
+            ),
+            AgentAuditEntry(
+                id: "fixture-a3", agentID: "dot", action: "renew", actor: "fixture.user@example.com",
+                at: now.addingTimeInterval(-3600 * 24 * 4),
+                changes: [.init(field: "renew_days", before: nil, after: .number(7))]
+            ),
+        ]
     }
 
     static func detail(id: UUID, revision: Int?) -> WorkspaceDetail? {

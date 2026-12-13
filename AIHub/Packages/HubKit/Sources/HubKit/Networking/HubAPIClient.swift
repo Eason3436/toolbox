@@ -3,10 +3,14 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// 唯讀管理 API（規格書 §5）。目前只有 overview／workspace 兩個 action。
+/// 原生管理 API `ai-hub-ios`：唯讀的 overview／workspace（V1），加上 Agent 管理的 agents／agent_update（V2）。
 public protocol HubAPI: Sendable {
     func overview() async throws(HubAPIError) -> OverviewResponse
     func workspace(id: UUID, revision: Int?) async throws(HubAPIError) -> WorkspaceDetail
+    /// Agent 管理資料：agents、profiles、audit、max_renew_days。
+    func agents() async throws(HubAPIError) -> AgentsResponse
+    /// 更新一個 Agent 的設定。寫入不自動重送；409 代表版本衝突。
+    func updateAgent(_ update: AgentUpdate) async throws(HubAPIError) -> AgentUpdateResult
 }
 
 /// 自動重試的設定：只對 429／5xx／暫時性網路錯誤，有上限、可取消。
@@ -73,6 +77,17 @@ public struct HubAPIClient: HubAPI {
         return try await call(action: "workspace", args: args, as: WorkspaceDetail.self)
     }
 
+    public func agents() async throws(HubAPIError) -> AgentsResponse {
+        try await call(action: "agents", args: [:], as: AgentsResponse.self)
+    }
+
+    public func updateAgent(_ update: AgentUpdate) async throws(HubAPIError) -> AgentUpdateResult {
+        if let issue = update.validationIssue() {
+            throw .invalidInput(issue)
+        }
+        return try await call(action: "agent_update", args: update.arguments, as: AgentUpdateResult.self, isWrite: true)
+    }
+
     // MARK: - 請求流程
 
     private struct Envelope: Encodable {
@@ -100,8 +115,11 @@ public struct HubAPIClient: HubAPI {
         return request
     }
 
-    func call<Response: Decodable>(action: String, args: [String: JSONValue], as type: Response.Type) async throws(HubAPIError) -> Response {
+    /// `isWrite`：寫入不自動重送（逾時、5xx 時伺服器可能已經套用）；只有 401 會在刷新 token 後重送一次，
+    /// 因為 401 代表請求在驗證就被擋下、沒有執行。
+    func call<Response: Decodable>(action: String, args: [String: JSONValue], as type: Response.Type, isWrite: Bool = false) async throws(HubAPIError) -> Response {
         let url = try endpointURL()
+        let retry = isWrite ? RetryPolicy.none : self.retry
         let body: Data
         do {
             body = try JSONEncoder().encode(Envelope(action: action, args: args))
@@ -120,9 +138,11 @@ public struct HubAPIClient: HubAPI {
             case .success(let data, let response):
                 switch response.statusCode {
                 case 200..<300:
-                    return try decode(Response.self, from: data)
+                    // 寫入成功但沒有內容（204 之類）當成空物件。
+                    let body = isWrite && data.allSatisfy({ $0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09 }) ? Data("{}".utf8) : data
+                    return try decode(Response.self, from: body)
                 case 401:
-                    // 刷新 session 一次再重送唯讀請求；還是 401 就要重新登入。
+                    // 刷新 session 一次再重送；還是 401 就要重新登入。
                     guard !refreshedAfter401 else { throw .sessionExpired }
                     refreshedAfter401 = true
                     token = try await tokens.refreshAfterUnauthorized(rejectedToken: token)
@@ -133,6 +153,8 @@ public struct HubAPIClient: HubAPI {
                     throw .forbidden(serverMessage: Self.serverMessage(in: data))
                 case 404:
                     throw .endpointNotFound
+                case 409:
+                    throw .conflict(serverMessage: Self.serverMessage(in: data))
                 case 413:
                     throw .badRequest(serverMessage: Self.serverMessage(in: data))
                 case 429, 500...599:

@@ -11,18 +11,39 @@ import HubKit
 actor StubHubAPI: HubAPI {
     private var overviewResults: [Result<OverviewResponse, HubAPIError>]
     private var detailResults: [Result<WorkspaceDetail, HubAPIError>]
+    private var agentsResults: [Result<AgentsResponse, HubAPIError>]
+    private var updateResults: [Result<AgentUpdateResult, HubAPIError>]
     private let delay: Duration
     private(set) var overviewCalls = 0
     private(set) var detailRequests: [Int?] = []
+    private(set) var agentsCalls = 0
+    private(set) var updates: [AgentUpdate] = []
 
     init(
         overview: [Result<OverviewResponse, HubAPIError>] = [],
         details: [Result<WorkspaceDetail, HubAPIError>] = [],
+        agents: [Result<AgentsResponse, HubAPIError>] = [],
+        updates: [Result<AgentUpdateResult, HubAPIError>] = [],
         delay: Duration = .zero
     ) {
         overviewResults = overview
         detailResults = details
+        agentsResults = agents
+        updateResults = updates
         self.delay = delay
+    }
+
+    func agents() async throws(HubAPIError) -> AgentsResponse {
+        agentsCalls += 1
+        if delay > .zero { try? await Task.sleep(for: delay) }
+        let result = agentsResults.isEmpty ? .failure(.server(status: 500)) : agentsResults.removeFirst()
+        return try result.get()
+    }
+
+    func updateAgent(_ update: AgentUpdate) async throws(HubAPIError) -> AgentUpdateResult {
+        updates.append(update)
+        let result = updateResults.isEmpty ? .failure(.server(status: 500)) : updateResults.removeFirst()
+        return try result.get()
     }
 
     func overview() async throws(HubAPIError) -> OverviewResponse {
@@ -89,6 +110,25 @@ enum Sample {
             versions: versions,
             version: version
         )
+    }
+
+    static func agents(profile: String = "collaboration", version: Int = 7) -> AgentsResponse {
+        AgentsResponse(
+            agents: [
+                ManagedAgent(
+                    id: "muse", enabled: true, identityScope: .personal, capabilities: [], lastSeen: nil,
+                    credentialType: "oauth", bindingEnabled: true, expiresAt: nil, validSessions: 1,
+                    manageable: true, profile: profile, configVersion: .number(Double(version))
+                ),
+            ],
+            profiles: AgentProfile.documented,
+            audit: [],
+            serverMaxRenewDays: 30
+        )
+    }
+
+    static func update(renewDays: Int? = nil) -> AgentUpdate {
+        AgentUpdate(agentID: "muse", enabled: true, profile: "read_only", expectedConfigVersion: .number(7), renewDays: renewDays)
     }
 
     static func session(expiresIn: TimeInterval = 3600) -> AuthSession {
@@ -232,6 +272,100 @@ final class HubStoreTests: XCTestCase {
 // MARK: - WorkspaceDetailModel
 
 @MainActor
+@MainActor
+final class AgentStoreTests: XCTestCase {
+    func testLoadAgents() async {
+        let api = StubHubAPI(agents: [.success(Sample.agents())])
+        let store = HubStore(api: api)
+        await store.refreshAgents()
+        XCTAssertEqual(store.agents.value?.agents.map(\.id), ["muse"])
+        XCTAssertNil(store.agents.error)
+    }
+
+    func testSaveReloadsLatestSettings() async {
+        let api = StubHubAPI(
+            overview: [.success(Sample.overview())],
+            agents: [.success(Sample.agents()), .success(Sample.agents(profile: "read_only", version: 8))],
+            updates: [.success(AgentUpdateResult())]
+        )
+        let store = HubStore(api: api)
+        await store.refreshAgents()
+        let outcome = await store.saveAgent(Sample.update())
+        XCTAssertEqual(outcome, .saved)
+        XCTAssertEqual(store.agents.value?.agent(id: "muse")?.profile, "read_only", "成功後顯示重新讀取的設定")
+        XCTAssertEqual(store.agents.value?.agent(id: "muse")?.configVersion, .number(8))
+        let calls = await api.agentsCalls
+        XCTAssertEqual(calls, 2)
+        XCTAssertNil(store.savingAgentID)
+    }
+
+    func testConflictReloadsWithoutResending() async {
+        let api = StubHubAPI(
+            agents: [.success(Sample.agents()), .success(Sample.agents(profile: "workspace", version: 9))],
+            updates: [.failure(.conflict(serverMessage: nil)), .success(AgentUpdateResult())]
+        )
+        let store = HubStore(api: api)
+        await store.refreshAgents()
+        let outcome = await store.saveAgent(Sample.update())
+        XCTAssertEqual(outcome, .conflict(.conflict(serverMessage: nil)))
+        let updates = await api.updates
+        XCTAssertEqual(updates.count, 1, "409 不重送、不覆蓋")
+        XCTAssertEqual(store.agents.value?.agent(id: "muse")?.profile, "workspace", "已載入伺服器上的最新設定")
+    }
+
+    func testUncertainFailureReloads() async {
+        let api = StubHubAPI(
+            agents: [.success(Sample.agents()), .success(Sample.agents(version: 8))],
+            updates: [.failure(.timedOut)]
+        )
+        let store = HubStore(api: api)
+        await store.refreshAgents()
+        let outcome = await store.saveAgent(Sample.update())
+        XCTAssertEqual(outcome, .failed(.timedOut, uncertain: true))
+        let calls = await api.agentsCalls
+        XCTAssertEqual(calls, 2, "結果不確定時重新讀取")
+    }
+
+    func testForbiddenWriteDoesNotReload() async {
+        let api = StubHubAPI(agents: [.success(Sample.agents())], updates: [.failure(.forbidden(serverMessage: "no"))])
+        let store = HubStore(api: api)
+        await store.refreshAgents()
+        let outcome = await store.saveAgent(Sample.update())
+        XCTAssertEqual(outcome, .failed(.forbidden(serverMessage: "no"), uncertain: false))
+        let calls = await api.agentsCalls
+        XCTAssertEqual(calls, 1)
+    }
+
+    func testRenewDaysAboveServerLimitIsNotSent() async {
+        let api = StubHubAPI(agents: [.success(Sample.agents())])
+        let store = HubStore(api: api)
+        await store.refreshAgents()
+        let outcome = await store.saveAgent(Sample.update(renewDays: 45))
+        guard case .failed(.invalidInput, uncertain: false) = outcome else { return XCTFail("\(outcome)") }
+        let updates = await api.updates
+        XCTAssertTrue(updates.isEmpty, "超過伺服器的 max_renew_days（30）就不送")
+    }
+
+    func testSessionExpiredDuringSaveReturnsToLogin() async {
+        let api = StubHubAPI(agents: [.success(Sample.agents())], updates: [.failure(.sessionExpired)])
+        let store = HubStore(api: api)
+        var expired = false
+        store.onSessionExpired = { expired = true }
+        await store.refreshAgents()
+        let outcome = await store.saveAgent(Sample.update())
+        XCTAssertEqual(outcome, .abandoned)
+        XCTAssertTrue(expired)
+    }
+
+    func testResetClearsAgents() async {
+        let api = StubHubAPI(agents: [.success(Sample.agents())])
+        let store = HubStore(api: api)
+        await store.refreshAgents()
+        store.reset()
+        XCTAssertNil(store.agents.value)
+    }
+}
+
 final class WorkspaceDetailModelTests: XCTestCase {
     func testLatestThenHistoryVersion() async {
         let api = StubHubAPI(details: [.success(Sample.detail(showing: 2)), .success(Sample.detail(showing: 1))])

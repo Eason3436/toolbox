@@ -141,9 +141,9 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - 更新日誌：`Atmos/Atmos/Features/Settings/ChangelogView.swift`，每次更新加一筆並同步改 `Atmos/project.yml` 的 `MARKETING_VERSION`
 
 ### AI Hub（`AIHub/`）
-依使用者的「AI Hub for iOS 原生應用程式開發規格書 v1.0」（2026-12-13）做的 AI Hub 後端原生管理介面。Phase 1A 完成；0.2.0（2026-12-13）接上已部署的 `ai-hub-ios`：讀取骨架（`DesignSystem/HubSkeleton.swift`）、每頁更新鍵、401 刷新一次、逾期回登入頁（email 先帶）、403 提供重新登入、斷線恢復自動重讀。細節、未驗證項目見 `AIHub/README.md`。
+依使用者的「AI Hub for iOS 原生應用程式開發規格書 v1.0」（2026-12-13）做的 AI Hub 後端原生管理介面。Phase 1A 完成；0.2.0（2026-12-13）接上已部署的 `ai-hub-ios`：讀取骨架（`DesignSystem/HubSkeleton.swift`）、每頁更新鍵、401 刷新一次、逾期回登入頁（email 先帶）、403 提供重新登入、斷線恢復自動重讀；0.3.0 加 Agent 管理（V2）。細節、未驗證項目見 `AIHub/README.md`。
 - **沿用既有 Supabase 後端，不准重建資料庫、改 Recap、改 MCP 權限／排程／Auth provider／管理白名單**。專案網址、ref、publishable key 不進 repo：使用者在 App 登入頁「輸入後端設定」貼上（先打 `/auth/v1/settings` 確認，存 Keychain；`Features/Login/BackendSetupView.swift`、`Core/Configuration/BackendSettings.swift`），也可選用 Actions Secrets（`AIHUB_SUPABASE_HOST`、`AIHUB_SUPABASE_PUBLISHABLE_KEY`）由 CI 寫 `Config/Secrets.xcconfig`（gitignore）。這個專案不在 Supabase 連接器看得到的帳號裡，這個環境也改不了 Actions Secrets
-- 已部署的 V1 `ai-hub-control-center` 只允許本機網頁 Origin，原生 App 一定 403：**不准偽造 Origin**、不准把 App 指到它。原生唯讀 API **`ai-hub-ios` 已部署**（使用者 2026-12-13 告知，V1、權限測試已過；不用再部署後端）：`HubConfiguration.nativeFunctionDefault`，`AIHUB_NATIVE_FUNCTION`（Actions variable）不設就用它。只有 overview／workspace 兩個 action；記憶正文、管理寫入尚未開放，不要做寫入 UI
+- 已部署的 V1 `ai-hub-control-center` 只允許本機網頁 Origin，原生 App 一定 403：**不准偽造 Origin**、不准把 App 指到它。原生唯讀 API **`ai-hub-ios` 已部署**（使用者 2026-12-13 告知，V1、權限測試已過；不用再部署後端）：`HubConfiguration.nativeFunctionDefault`，`AIHUB_NATIVE_FUNCTION`（Actions variable）不設就用它。overview／workspace（唯讀）；0.3.0（使用者 2026-12-13 告知 V2 已部署）加 `agents`／`agent_update`：設定 → Agent 管理（`Features/Agents/`），能不能編輯只看伺服器的 `manageable`（不寫死 Agent），寫入前確認、成功後重新讀取、409 重新載入不覆蓋、寫入不自動重試（`HubAPIClient.call(isWrite:)`）；記憶正文尚未開放
 - **Release 不准有假資料或假成功**：虛構資料只在 `AIHub/Debug/FixtureEnvironment.swift`（整個 `#if DEBUG`），CI 檢查 Release 執行檔沒有 fixture 字串
 - `Packages/HubKit`：純 Swift（模型、ISO 8601、API Client、Auth、版本比較），Linux 可跑 `swift test`；改邏輯先改這裡加測試。沒用 supabase-swift（不加第三方套件），Auth 直接打 REST
 - token 只放 Keychain、ephemeral URLSession、不寫 log；401 刷新一次、403 不重試、不改用 Agent token

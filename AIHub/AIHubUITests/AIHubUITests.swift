@@ -68,7 +68,7 @@ final class AIHubUITests: XCTestCase {
         _ = waitForText(app, containing: "fi•")
         snapshot("05-settings")
 
-        // Agent 區在偏好下面：List 只建立看得到的列，要捲下去才找得到
+        // shared_account 要標明共用帳號（Agent 管理在帳號下面）
         let shared = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@", "共用帳號"))
             .firstMatch
@@ -76,7 +76,8 @@ final class AIHubUITests: XCTestCase {
             app.swipeUp()
         }
         XCTAssertTrue(shared.waitForExistence(timeout: 5), "shared_account 要標明共用帳號")
-        snapshot("05b-settings-agents")
+        app.swipeUp()
+        snapshot("05b-settings-more")
     }
 
     @MainActor
@@ -218,6 +219,109 @@ final class AIHubUITests: XCTestCase {
         XCTAssertEqual(email.value as? String, "fixture.user@example.com")
         XCTAssertFalse(app.tabBars.buttons["總覽"].exists, "逾期後不能再看到資料")
         snapshot("14d-session-expired")
+    }
+
+    // MARK: - Agent 管理
+
+    @MainActor
+    private func element(_ app: XCUIApplication, _ identifier: String, scrollingUp: Bool = true) -> XCUIElement {
+        let element = app.descendants(matching: .any)[identifier]
+        for _ in 0..<6 where !element.exists || !element.isHittable {
+            if scrollingUp { app.swipeUp() } else { app.swipeDown() }
+        }
+        XCTAssertTrue(element.waitForExistence(timeout: 5), "找不到：\(identifier)")
+        return element
+    }
+
+    @MainActor
+    private func openAgent(_ app: XCUIApplication, _ id: String) {
+        tab(app, "設定")
+        let row = app.descendants(matching: .any)["agentRow-\(id)"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "設定頁要列出 Agent \(id)")
+        row.tap()
+    }
+
+    /// 可管理的 Agent：改權限模式＋延長期限 → 確認視窗 → 套用 → 重新讀取後顯示新設定。
+    @MainActor
+    func testAgentManagement() {
+        let app = launch()
+        tab(app, "設定")
+        _ = waitForText(app, containing: "Agent 管理")
+        sleep(1)
+        snapshot("19-settings-agents")
+
+        openAgent(app, "muse")
+        _ = waitForText(app, containing: "權限模式")
+        sleep(1)
+        snapshot("20-agent-detail")
+
+        element(app, "profile-read_only").tap()
+        let renew = element(app, "renewToggle")
+        renew.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        _ = element(app, "renewStepper")
+        sleep(1)
+        snapshot("21-agent-editing")
+
+        let save = app.buttons["saveAgentButton"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5), "寫入前要確認")
+        XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "唯讀")).firstMatch.exists)
+        snapshot("22-agent-confirm")
+        alert.buttons["套用"].tap()
+
+        _ = waitForText(app, containing: "重新讀取後的最新設定")
+        XCTAssertFalse(app.buttons["saveAgentButton"].exists, "成功後草稿改成伺服器的新設定")
+        sleep(1)
+        snapshot("23-agent-saved")
+    }
+
+    /// 409：不覆蓋，重新載入，告訴使用者剛才想改什麼。
+    @MainActor
+    func testAgentConflictReloads() {
+        let app = launch(["-AIHubFixtureScenario", "conflict"])
+        openAgent(app, "muse")
+        _ = waitForText(app, containing: "權限模式")
+        element(app, "profile-read_only").tap()
+        let save = app.buttons["saveAgentButton"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["套用"].tap()
+
+        _ = waitForText(app, containing: "設定已被其他地方更新")
+        _ = waitForText(app, containing: "你剛才想改的")
+        XCTAssertFalse(app.buttons["saveAgentButton"].exists, "衝突後不能拿舊版本再送")
+        sleep(1)
+        snapshot("24-agent-conflict")
+    }
+
+    /// manageable 是 false：只能檢視，沒有任何編輯控制。
+    @MainActor
+    func testAgentNotManageableIsReadOnly() {
+        let app = launch()
+        openAgent(app, "claude")
+        _ = waitForText(app, containing: "只能檢視")
+        XCTAssertFalse(app.switches["agentEnabledToggle"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["profile-read_only"].exists)
+        XCTAssertFalse(app.buttons["saveAgentButton"].exists)
+        sleep(1)
+        snapshot("25-agent-readonly")
+    }
+
+    @MainActor
+    func testAgentAuditLog() {
+        let app = launch()
+        tab(app, "設定")
+        let link = app.descendants(matching: .any)["auditLogLink"]
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        link.tap()
+        _ = waitForText(app, containing: "更新設定")
+        _ = waitForText(app, containing: "操作者")
+        sleep(1)
+        snapshot("26-agent-audit")
     }
 
     @MainActor

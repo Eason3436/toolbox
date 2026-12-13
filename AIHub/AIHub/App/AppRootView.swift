@@ -91,12 +91,19 @@ struct MainTabView: View {
             // 回到前景時視需要更新；不做高頻輪詢。
             if phase == .active {
                 Task { await hub.refreshOverviewIfStale() }
+                // Agent 管理只在打開過之後才跟著更新。
+                if hub.agents.value != nil {
+                    Task { await hub.refreshAgentsIfStale() }
+                }
             }
         }
         .onChange(of: connectivity.isOnline) { _, online in
             // 斷線時失敗的讀取，網路回來就自動再試一次。
             if online, hub.overview.error != nil {
                 Task { await hub.refreshOverview() }
+            }
+            if online, hub.agents.error != nil {
+                Task { await hub.refreshAgents() }
             }
         }
     }
