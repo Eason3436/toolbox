@@ -269,9 +269,8 @@ final class HubStoreTests: XCTestCase {
     }
 }
 
-// MARK: - WorkspaceDetailModel
+// MARK: - Agent 管理
 
-@MainActor
 @MainActor
 final class AgentStoreTests: XCTestCase {
     func testLoadAgents() async {
@@ -366,6 +365,9 @@ final class AgentStoreTests: XCTestCase {
     }
 }
 
+// MARK: - WorkspaceDetailModel
+
+@MainActor
 final class WorkspaceDetailModelTests: XCTestCase {
     func testLatestThenHistoryVersion() async {
         let api = StubHubAPI(details: [.success(Sample.detail(showing: 2)), .success(Sample.detail(showing: 1))])
