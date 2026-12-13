@@ -65,8 +65,18 @@ final class AIHubUITests: XCTestCase {
         snapshot("04-tasks")
 
         tab(app, "設定")
-        _ = waitForText(app, containing: "共用帳號")
+        _ = waitForText(app, containing: "fi•")
         snapshot("05-settings")
+
+        // Agent 區在偏好下面：List 只建立看得到的列，要捲下去才找得到
+        let shared = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "共用帳號"))
+            .firstMatch
+        for _ in 0..<6 where !shared.exists {
+            app.swipeUp()
+        }
+        XCTAssertTrue(shared.waitForExistence(timeout: 5), "shared_account 要標明共用帳號")
+        snapshot("05b-settings-agents")
     }
 
     @MainActor
