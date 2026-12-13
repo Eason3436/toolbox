@@ -43,29 +43,41 @@ final class FixtureCollabBackend: @unchecked Sendable {
     // MARK: - 記憶
 
     func list(_ query: MemoryListQuery) -> MemoryListResponse {
-        lock.withLock {
-            let text = query.query.lowercased()
-            let matched = memories.values
-                .map(\.record)
-                .filter { $0.archived == query.archived }
-                .filter { query.scope == nil || $0.scope == query.scope }
-                .filter { query.visibility == nil || $0.visibility == query.visibility }
-                .filter { record in
-                    text.isEmpty
-                        || record.title.lowercased().contains(text)
-                        || (record.content ?? "").lowercased().contains(text)
-                        || (record.searchTags ?? "").lowercased().contains(text)
-                }
-                .sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }
-            let page = Array(matched.dropFirst(query.offset).prefix(query.limit)).map { record -> MemoryRecord in
-                var listed = record
-                listed.excerpt = MarkdownText.plain(record.content ?? "", limit: 120)
-                listed.content = nil // 列表跟伺服器一樣不帶全文
-                return listed
-            }
-            let next = query.offset + query.limit < matched.count ? query.offset + query.limit : nil
+        lock.withLock { () -> MemoryListResponse in
+            let all: [MemoryRecord] = memories.values.map(\.record)
+            let matched: [MemoryRecord] = all
+                .filter { (record: MemoryRecord) -> Bool in Self.listIncludes(record, query: query) }
+                .sorted(by: Self.newerFirst)
+            let slice: [MemoryRecord] = Array(matched.dropFirst(query.offset).prefix(query.limit))
+            let page: [MemoryRecord] = slice.map(Self.listed)
+            let end: Int = query.offset + query.limit
+            let next: Int? = end < matched.count ? end : nil
             return MemoryListResponse(memories: page, total: matched.count, nextOffset: next, sources: groups(archived: query.archived))
         }
+    }
+
+    private static func listIncludes(_ record: MemoryRecord, query: MemoryListQuery) -> Bool {
+        if record.archived != query.archived { return false }
+        if let scope = query.scope, record.scope != scope { return false }
+        if let visibility = query.visibility, record.visibility != visibility { return false }
+        let text = query.query.lowercased()
+        if text.isEmpty { return true }
+        let fields: [String] = [record.title, record.content ?? "", record.searchTags ?? ""]
+        return fields.contains { (field: String) -> Bool in field.lowercased().contains(text) }
+    }
+
+    private static func newerFirst(_ lhs: MemoryRecord, _ rhs: MemoryRecord) -> Bool {
+        let left: Date = lhs.updatedAt ?? .distantPast
+        let right: Date = rhs.updatedAt ?? .distantPast
+        return left > right
+    }
+
+    /// 列表跟伺服器一樣不帶全文，只有摘要。
+    private static func listed(_ record: MemoryRecord) -> MemoryRecord {
+        var listed = record
+        listed.excerpt = MarkdownText.plain(record.content ?? "", limit: 120)
+        listed.content = nil
+        return listed
     }
 
     private func groups(archived: Bool) -> [MemoryScopeGroup] {
@@ -180,18 +192,13 @@ final class FixtureCollabBackend: @unchecked Sendable {
     }
 
     func graph(_ query: MemoryGraphQuery) -> MemoryGraph {
-        lock.withLock {
-            let text = query.query.lowercased()
+        lock.withLock { () -> MemoryGraph in
             let includePrivate = query.effectiveIncludePrivate
-            let nodes = memories.values
+            let records: [MemoryRecord] = memories.values
                 .map(\.record)
-                .filter { !$0.archived }
-                .filter { includePrivate || $0.visibility != .private }
-                .filter { query.scope == nil || $0.scope == query.scope }
-                .filter { query.visibility == nil || $0.visibility == query.visibility }
-                .filter { text.isEmpty || $0.title.lowercased().contains(text) || ($0.searchTags ?? "").lowercased().contains(text) }
-                .sorted { $0.id < $1.id }
-                .map { MemoryGraphNode(id: $0.id, memoryKey: $0.memoryKey, title: $0.title, visibility: $0.visibility, revision: $0.revision, updatedAt: $0.updatedAt, scope: $0.scope) }
+                .filter { (record: MemoryRecord) -> Bool in Self.graphIncludes(record, query: query) }
+                .sorted { (lhs: MemoryRecord, rhs: MemoryRecord) -> Bool in lhs.id < rhs.id }
+            let nodes: [MemoryGraphNode] = records.map(Self.graphNode)
             let ids = Set(nodes.map(\.id))
             var counts: [String: Int] = [:]
             for node in nodes { if let scope = node.scope { counts[scope, default: 0] += 1 } }
@@ -199,6 +206,25 @@ final class FixtureCollabBackend: @unchecked Sendable {
             let shownLinks = links.filter { ids.contains($0.source) && ids.contains($0.target) }
             return MemoryGraph(nodes: nodes, groups: groups, links: shownLinks, total: nodes.count, truncated: false, includePrivate: includePrivate)
         }
+    }
+
+    private static func graphIncludes(_ record: MemoryRecord, query: MemoryGraphQuery) -> Bool {
+        if record.archived { return false }
+        if !query.effectiveIncludePrivate, record.visibility == .private { return false }
+        if let scope = query.scope, record.scope != scope { return false }
+        if let visibility = query.visibility, record.visibility != visibility { return false }
+        let text = query.query.lowercased()
+        if text.isEmpty { return true }
+        if record.title.lowercased().contains(text) { return true }
+        let tags: String = record.searchTags ?? ""
+        return tags.lowercased().contains(text)
+    }
+
+    private static func graphNode(_ record: MemoryRecord) -> MemoryGraphNode {
+        MemoryGraphNode(
+            id: record.id, memoryKey: record.memoryKey, title: record.title, visibility: record.visibility,
+            revision: record.revision, updatedAt: record.updatedAt, scope: record.scope
+        )
     }
 
     func link(_ request: MemoryLinkRequest) throws(HubAPIError) -> HubWriteResult {
@@ -225,15 +251,23 @@ final class FixtureCollabBackend: @unchecked Sendable {
     // MARK: - 共用任務
 
     func taskList(_ query: TaskListQuery) -> CollaborationTaskList {
-        lock.withLock {
-            let text = query.query.lowercased()
-            let matched = taskOrder.compactMap { tasks[$0]?.task }
-                .filter { query.status == nil || $0.status.rawValue == query.status }
-                .filter { text.isEmpty || $0.title.lowercased().contains(text) || ($0.summary ?? "").lowercased().contains(text) }
-            let page = Array(matched.dropFirst(query.offset).prefix(query.limit))
-            let next = query.offset + query.limit < matched.count ? query.offset + query.limit : nil
+        lock.withLock { () -> CollaborationTaskList in
+            let all: [CollaborationTask] = taskOrder.compactMap { (id: String) -> CollaborationTask? in tasks[id]?.task }
+            let matched: [CollaborationTask] = all.filter { (task: CollaborationTask) -> Bool in Self.taskIncludes(task, query: query) }
+            let page: [CollaborationTask] = Array(matched.dropFirst(query.offset).prefix(query.limit))
+            let end: Int = query.offset + query.limit
+            let next: Int? = end < matched.count ? end : nil
             return CollaborationTaskList(tasks: page, total: matched.count, nextOffset: next)
         }
+    }
+
+    private static func taskIncludes(_ task: CollaborationTask, query: TaskListQuery) -> Bool {
+        if let status = query.status, task.status.rawValue != status { return false }
+        let text = query.query.lowercased()
+        if text.isEmpty { return true }
+        if task.title.lowercased().contains(text) { return true }
+        let summary: String = task.summary ?? ""
+        return summary.lowercased().contains(text)
     }
 
     func taskDetail(id: String) throws(HubAPIError) -> CollaborationTaskDetail {
