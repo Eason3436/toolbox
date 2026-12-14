@@ -108,7 +108,7 @@ python3 .github/ios-test/scripts/ios_test.py fetch --app aihub --run <run_id> --
   - 元素：每個元素的位置（±2pt）、大小、文字變化、新增／消失
   - OCR：文字增減、字高變化 >15%（字級）、文字顏色
   - 排版檢查（只看 After）：截斷（畫面上出現「…」但元素 label 是完整的）、元素重疊、超出螢幕、壓到動態島／狀態列／Home 指示條（只看不會捲動的元素）、鍵盤蓋住輸入框
-- 狀態：`unchanged`、`changed`、`glass_only`（差異都在分頁列／工具列、標籤沒變，多半是 Liquid Glass 取樣背景不同）、`new`、`missing`、`size_mismatch`
+- 狀態：`unchanged`、`changed`、`glass_only`（差異都在分頁列／工具列裡、列上每個元素的文字／值／選取狀態都沒變，多半是 Liquid Glass 取樣背景不同；只認大小像「列」的元素，SwiftUI 回報成整個螢幕的 toolbar 不算）、`new`、`missing`、`size_mismatch`
 - 視覺有變化不會讓 job 失敗，但報告的「完整驗證」會是否，要人（或 AI 看圖後）判斷是預期的改動還是退步。
 
 ## 手勢與動畫
