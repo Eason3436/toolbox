@@ -205,14 +205,14 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - 不要用日期、AI 名稱或隨機值當 key
 
 ### 工作中（自動同步）
-以下事件發生就更新 AI Hub（`update_task` 的 checkpoint；記憶寫得進去時也更新 `project.<app>` 記憶）：
+以下事件發生就更新 AI Hub（`update_task` 的 checkpoint；有適合長期保存的變更時更新 `project.<app>` 記憶）：
 - 使用者新增／修改偏好、要求、長期規則
 - 功能完成、版本更新、bug 修好、技術決策、規劃
 - commit／push、CI 結果、發佈 release
 - 發現 bug、技術限制、待解決問題
 - 工作完成、暫停、失敗、需要別的 AI 接手（`handoff_task`）
 
-`update_task` 的 status 只收 `running`、`waiting`（等使用者處理；`waiting` 的任務 `claim_task` 會回 task unavailable，要使用者在 AI Hub 重新排回才能再認領，不要因此另建重複的任務）、`completed`，其他值回 Invalid status。checkpoint 是**整份取代**，每次都要帶上之前的內容。格式：
+`update_task` 的 status 只收 `running`、`waiting`（等使用者處理；`waiting` 的任務 `claim_task` 會回 task unavailable，經本人確認後重新排回才能再認領，不要因此另建重複的任務）、`completed`，其他值回 Invalid status。checkpoint 是**整份取代**，每次都要帶上之前的內容。格式：
 ```
 {
   "category": "ios-app",
@@ -231,18 +231,17 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - 需要上網設定、Supabase、建 API 等別的 AI 才能做的事（以前寫在 AI 傳話區給 Muse 的那些）：建任務、寫清楚到不用再問，再 `handoff_task`
 - 發佈的檔案、PR、release 用 `register_artifact` 登記在任務上
 
-### 記憶命名（寫得進去時）
+### 記憶命名
 - 標題：簡短繁中，保留必要英文專案名，約 15 字內；不放分類、日期、AI 名稱、識別碼
 - `memory_key` 穩定唯一，沿用既有的（`project.<app>`、`rules.<主題>`、`profile.<主題>`），不因改標題而換
 - 關聯類型：`related`（主題相關）、`references`（引用來源）、`continues`（進度延續）、`supersedes`（新決策取代舊的）；只建有意義的
 
-### 目前 AI Hub 對 Claude 開放的範圍（2026-12-14 實測）
-- 可用：`search_memory`、`list_tasks`、`create_task`、`claim_task`、`update_task`、`handoff_task`、`register_artifact`、`list_artifacts`、`heartbeat`、`search_documents`、`search_recap`／`get_recap`
-- **伺服器拒絕（capability not allowed）**：`save_memory`（shared／personal／private 都一樣）、`list_memory_versions`。AI Hub 的 `rules.claude_scope` 寫明 Claude 記憶寫入在專案來源驗證前維持禁止
-- **沒有工具**：記憶關聯（related／references／continues／supersedes）、記憶標題／分類欄位、Workspace 建立與一般版本保存（`find_workspace`／`resume_workspace`／`save_checkpoint` 只開放一個虛構測試 workspace）
-- 所以目前 Claude Code 的進度一律寫在 AI Hub **任務 checkpoint**；需要改長期記憶時，在任務的 `next_steps` 寫「請有寫入權限的 AI 更新 `<memory_key>`：…」並 handoff，或在回覆裡告訴使用者。權限開放後改回直接寫記憶
-- AI Hub 後端的原始碼和資料庫不在這個 repo，Claude Code 連得到的 Supabase 只有 EnRecall 原專案（不能動），所以 Claude Code 不能自己改 AI Hub 的權限或加工具。2026-12-14 使用者要求的後端擴充（Claude Code 專案授權寫 `project.*`、save／update／rename／link／unlink／list_memory_links、list_memory_versions、通用 Workspace 工具）要由能改 AI Hub 後端的 AI 做，規格寫在任務「Claude Code 記憶改用 AI Hub」（`ai-hub:collab:claude-code:memory-migration`）；做好後 Claude Code 再驗收、改這一段
-- 不要為了能寫而繞過權限（RLS、OAuth、寫入核准），也不要另建平行的記憶系統
+### Claude 的 AI Hub 應用層操作
+- 只處理已確認屬於本人的資料。共用帳號的已授權連線可讀寫本人的 shared、personal、private 記憶及工作區，不限專案。身分不明先詢問，私人內容不得放入共用任務、公開 repo 或其他人的對話。
+- 先用 `search_memory`、`get_memory` 查原始項目。新增用 `save_memory` 與穩定 key，既有項目用 `update_memory` 搭配 memory_id 和 expected_revision。保留原來源，版本衝突時重讀合併。標題和標籤用 `rename_memory`、`set_memory_tags`，關聯用 `list_memory_links`、`link_memory`、`unlink_memory`。需要復原先查 `list_memory_versions`，再用 `restore_memory` 另存新版。用 `archive_memory`、`unarchive_memory` 封存及復原，不永久刪除。
+- 續作用 `find_workspace`、`resume_workspace`，多個候選先問。需要新工作區才用 `create_workspace`。遵守 `get_continuity_policy`，manual 須使用者明確同意，變更模式用 `set_workspace_sync`。`save_checkpoint` 帶最新 expected_revision、唯一 request_key 及完整 draft、requirements、sources、summary、next_steps。只有相同重試沿用同一 key。`list_workspace_versions` 查看歷史，`restore_workspace` 還原成新版本。
+- 共用任務遵守租約與 revision。只有經本人確認的 waiting 共用任務可用 `requeue_task` 重新排回。文件同步 `sync_document` 限獲授權來源和正確時間戳。`update_learning_state` 須有同科有效課堂證據，更新時核對 expected_updated_at。
+- 敏感或破壞性變更先取得本人同意，工具要求時才傳 confirmed=true，遵守客戶端核准。保留驗證與來源限制，不改後端管理權限或排程。工具不可用時依下方同步失敗規則處理。
 
 ### 同步失敗
 - AI Hub 連不上或沒權限時**不要退回寫 Notion**
