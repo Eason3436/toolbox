@@ -161,9 +161,11 @@ python3 .github/ios-test/scripts/ios_test.py fetch --app aihub --run <run_id> --
 
    截圖時呼叫 `ToolboxUITestKit.capture("today")`（或自己 `XCUIScreen.main.screenshot()` 後 `ToolboxUITestKit.save(shot, name:)`），`tearDown` 裡呼叫 `ToolboxUITestKit.saveFailure(testName: name)`。
 
-3. **App 用虛構、固定的測試資料**：用 launch argument（例如 `-uitest-fixtures`）讓 App 讀 `#if DEBUG` 裡的假資料，不連網路、不登入真帳號。日期要固定或用相對時間，否則每次截圖都不一樣（時間文字會被 OCR 遮罩，但能固定就固定）。**真實記憶、課表、個人資料、API Key 不能出現在截圖、錄影、log。**
+3. **截圖前的捲動用 `ToolboxUITestKit.scroll(app, dy:)`／`scroll(app, until:)`**：`swipeUp()` 有慣性，每次停的位置不同，視覺比對會整頁都算變化（AI Hub 的「設定（更多）」實測差了約 31pt）。只用來找元素、不截圖的捲動可以照用 swipe。
 
-4. **在 App 的 workflow 換成共用 job**（保留原本的 build／發佈 job，不動 IPA 流程）：
+4. **App 用虛構、固定的測試資料**：用 launch argument（例如 `-uitest-fixtures`）讓 App 讀 `#if DEBUG` 裡的假資料，不連網路、不登入真帳號。測試資料的時間最好用固定的時鐘：時間文字會被 OCR 遮罩（`dynamic_text_patterns`），但依現在時間改變的狀態（例如快到期變紅）遮不掉，每次跑的時間不同就會被當成畫面變化。**真實記憶、課表、個人資料、API Key 不能出現在截圖、錄影、log。**
+
+5. **在 App 的 workflow 換成共用 job**（保留原本的 build／發佈 job，不動 IPA 流程）：
 
    ```yaml
    permissions:
@@ -177,7 +179,7 @@ python3 .github/ios-test/scripts/ios_test.py fetch --app aihub --run <run_id> --
        secrets: inherit
    ```
 
-5. 第一次跑完後，請使用者看過截圖再決定要不要用 `ios-test.yml` 的 `promote_run` 核准成基準。
+6. 第一次跑完後，請使用者看過截圖再決定要不要用 `ios-test.yml` 的 `promote_run` 核准成基準。
 
 ## 手動觸發
 

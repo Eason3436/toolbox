@@ -94,11 +94,10 @@ final class AIHubUITests: XCTestCase {
         let shared = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@", "共用帳號"))
             .firstMatch
-        for _ in 0..<6 where !shared.exists {
-            app.swipeUp()
-        }
+        // 截圖前的捲動用沒有慣性的拖曳，每次停在同一個位置（視覺比對才穩定）
+        ToolboxUITestKit.scroll(app, until: shared)
         XCTAssertTrue(shared.waitForExistence(timeout: 5), "shared_account 要標明共用帳號")
-        app.swipeUp()
+        ToolboxUITestKit.scroll(app, dy: -360)
         snapshot("05b-settings-more")
     }
 

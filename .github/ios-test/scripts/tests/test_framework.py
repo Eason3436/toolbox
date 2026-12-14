@@ -241,6 +241,17 @@ class VisualTests(unittest.TestCase):
         self.assertEqual(kinds, {"overflow", "overlap", "dynamic_island", "home_indicator", "keyboard", "truncation"})
         self.assertFalse(any("總覽" in f["message"] for f in found), "分頁列按鍵不算 Home 指示條問題")
 
+    def test_identifier_flicker_is_not_added_or_removed(self):
+        import visual
+        b = [{"t": "button", "id": "house", "label": "總覽", "frame": [20, 880, 60, 60]},
+             {"t": "button", "id": "gearshape", "label": "設定", "frame": [360, 880, 60, 60]}]
+        a = [{"t": "button", "id": None, "label": "總覽", "frame": [20, 880, 60, 60]},
+             {"t": "button", "id": "gearshape", "label": "設定", "frame": [360, 880, 60, 60]},
+             {"t": "button", "id": "newButton", "label": "新功能", "frame": [200, 400, 80, 40]}]
+        c = visual.element_changes(b, a, 2.0)
+        self.assertEqual(c["counts"]["removed"], 0)
+        self.assertEqual(c["added"], ["button「newButton」"])
+
     def _bar_tree(self, badge=None, fullscreen_toolbar=False):
         tab = {"t": "tabBar", "label": "標籤頁列", "frame": [0, 873, 440, 83], "c": [
             {"t": "button", "id": "gearshape", "label": "設定", "value": badge, "frame": [360, 880, 60, 60]}]}

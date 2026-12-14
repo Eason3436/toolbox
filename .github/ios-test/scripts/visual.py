@@ -131,8 +131,24 @@ def element_changes(before: list[dict], after: list[dict], tol: float) -> dict:
             resized.append({"element": desc, "dw": round(dw, 1), "dh": round(dh, 1), "before": fb, "after": fa})
         if k[1] == "id" and (kb[k].get("label") or "") != (ka[k].get("label") or ""):
             relabeled.append({"element": desc, "before": kb[k].get("label"), "after": ka[k].get("label")})
-    added = [_describe(ka[k]) for k in ka.keys() - kb.keys() if ka[k]["t"] in TEXTISH | INTERACTIVE]
-    removed = [_describe(kb[k]) for k in kb.keys() - ka.keys() if kb[k]["t"] in TEXTISH | INTERACTIVE]
+    only_a = [k for k in ka.keys() - kb.keys() if ka[k]["t"] in TEXTISH | INTERACTIVE]
+    only_b = [k for k in kb.keys() - ka.keys() if kb[k]["t"] in TEXTISH | INTERACTIVE]
+    # 同一個元素的 identifier 有時有、有時沒有（例如分頁列按鍵一次是 house、一次只有「總覽」）：
+    # 類型一樣、而且 label 一樣或位置一樣的，算同一個元素，不算新增／移除
+    def same(x, y):
+        if x["t"] != y["t"]:
+            return False
+        if x.get("label") and x.get("label") == y.get("label"):
+            return True
+        fx, fy = x.get("frame"), y.get("frame")
+        return bool(fx and fy) and all(abs(p - q) <= tol for p, q in zip(fx, fy))
+    for kb_key in list(only_b):
+        match = next((k for k in only_a if same(kb[kb_key], ka[k])), None)
+        if match is not None:
+            only_a.remove(match)
+            only_b.remove(kb_key)
+    added = [_describe(ka[k]) for k in only_a]
+    removed = [_describe(kb[k]) for k in only_b]
     moved.sort(key=lambda m: -(abs(m["dx"]) + abs(m["dy"])))
     resized.sort(key=lambda m: -(abs(m["dw"]) + abs(m["dh"])))
     return {"moved": moved[:30], "resized": resized[:30], "relabeled": relabeled[:30],

@@ -50,6 +50,29 @@ enum ToolboxUITestKit {
 
     // MARK: - 元素樹
 
+    /// 沒有慣性的捲動：慢速拖曳＋停住再放開，同樣的距離每次停在同一個位置。
+    /// swipeUp()／swipeDown() 有慣性，停的位置每次不同，截圖前的捲動請用這個，視覺比對才穩定。
+    /// dy < 0 往上拖（內容往下捲）。
+    @MainActor
+    static func scroll(_ app: XCUIApplication, dy: CGFloat) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: dy < 0 ? 0.78 : 0.25))
+        let end = start.withOffset(CGVector(dx: 0, dy: dy))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
+    }
+
+    /// 用 scroll(_:dy:) 一段一段往下捲，直到元素可以點（最多 maxSteps 段）。
+    @MainActor
+    @discardableResult
+    static func scroll(_ app: XCUIApplication, until element: XCUIElement, step: CGFloat = -360,
+                       maxSteps: Int = 10) -> Bool {
+        var steps = 0
+        while !(element.exists && element.isHittable) && steps < maxSteps {
+            scroll(app, dy: step)
+            steps += 1
+        }
+        return element.exists && element.isHittable
+    }
+
     @MainActor
     static func elementTree(of app: XCUIApplication) -> Data? {
         guard app.state == .runningForeground, let root = try? app.snapshot() else { return nil }
