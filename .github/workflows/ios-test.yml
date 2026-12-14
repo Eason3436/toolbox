@@ -60,9 +60,10 @@ jobs:
         id: route
         env:
           TOOLBOX_BEFORE: ${{ github.event.before }}
+          IN_APP: ${{ inputs.app || '' }}
         run: |
           python3 .github/ios-test/scripts/ios_test.py plan --repo \
-            --app "${{ inputs.app || '' }}" --exclude-apps-changed-in-own-workflow
+            --app "$IN_APP" --exclude-apps-changed-in-own-workflow
 
   framework-tests:
     if: ${{ !inputs.promote_run }}
@@ -101,4 +102,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: 設定核准基準（使用者手動觸發）
-        run: python3 .github/ios-test/scripts/ios_test.py promote --app "${{ inputs.app }}" --run "${{ inputs.promote_run }}"
+        env:
+          IN_APP: ${{ inputs.app }}
+          IN_RUN: ${{ inputs.promote_run }}
+        run: python3 .github/ios-test/scripts/ios_test.py promote --app "$IN_APP" --run "$IN_RUN"

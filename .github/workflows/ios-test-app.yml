@@ -68,16 +68,19 @@ jobs:
 
       - name: 換成指定版本的 App 原始碼（app_ref）
         if: inputs.app_ref != ''
+        env:
+          IN_REF: ${{ inputs.app_ref }}
+          IN_PATHS: ${{ inputs.app_paths }}
         run: |
-          git fetch origin "${{ inputs.app_ref }}" || true
-          REF=$(git rev-parse --verify -q "origin/${{ inputs.app_ref }}" || git rev-parse "${{ inputs.app_ref }}")
-          PATHS="${{ inputs.app_paths }}"
+          git fetch origin "$IN_REF" || true
+          REF=$(git rev-parse --verify -q "origin/$IN_REF" || git rev-parse --verify "$IN_REF^{commit}")
+          PATHS="$IN_PATHS"
           if [ -z "$PATHS" ]; then
             PATHS=$(python3 -c "import json,glob;print([json.load(open(p))['dir'] for p in glob.glob('*/ios-test.json') if json.load(open(p))['app']=='$APP'][0])")
           fi
           echo "從 $REF 取：$PATHS"
           git checkout "$REF" -- $PATHS
-          echo "TOOLBOX_APP_REF=${{ inputs.app_ref }}@${REF::7}" >> "$GITHUB_ENV"
+          echo "TOOLBOX_APP_REF=$IN_REF@${REF::7}" >> "$GITHUB_ENV"
 
       - name: Python（Pillow、numpy）與 XcodeGen
         run: |
@@ -87,7 +90,10 @@ jobs:
 
       - name: 分流（依 git diff 決定測試範圍）
         id: plan
-        run: $PY $T plan --app "$APP" --level "${{ inputs.level }}" --tests "${{ inputs.tests }}"
+        env:
+          IN_LEVEL: ${{ inputs.level }}
+          IN_TESTS: ${{ inputs.tests }}
+        run: $PY $T plan --app "$APP" --level "$IN_LEVEL" --tests "$IN_TESTS"
 
       - name: 建立並設定模擬器
         if: always()
@@ -186,10 +192,12 @@ jobs:
 
       - name: 發佈報告（summary＋release ios-test-reports）
         if: always()
+        env:
+          IN_PUBLISH: ${{ inputs.publish }}
         run: |
           $PY $T artifacts --add "name=ios-test-${APP}-report|url=${{ steps.up_report.outputs.artifact-url }}|retention_days=30|contents=report.md、report.json、重點圖片（AI 先看這個）"
           $PY $T report --app "$APP" --summary > /dev/null
-          if [ "${{ inputs.publish }}" = "true" ]; then $PY $T publish --app "$APP" || echo "::warning::報告發佈失敗"; fi
+          if [ "$IN_PUBLISH" = "true" ]; then $PY $T publish --app "$APP" || echo "::warning::報告發佈失敗"; fi
 
       - name: 判定（編譯／單元／UI／手勢失敗 → job 失敗）
         if: always()
