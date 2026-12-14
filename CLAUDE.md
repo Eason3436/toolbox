@@ -56,7 +56,7 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - AI 供應者：Apple 裝置端 / Gemini（免費額度）/ **Claude**（1.2.0，使用者 2026-12-02 要求；用使用者自己在 App 輸入的 API Key，存鑰匙圈，不進 repo／IPA）；Groq Whisper（免費額度，有每日分鐘上限）提升辨識。Claude：`AI/ClaudeClient.swift`，URLSession 直接打 Messages API（串流 SSE），模型 `claude-sonnet-5-5`（使用者指定）；簡單摘要（最近 N 分鐘重點、每段錄音重點、追問關鍵詞）用 `AIConfig.$light` 切到 `claude-haiku-5-5`（使用者 2026-12-02 指定，Haiku 不送 fallbacks）；「最近 N 分鐘重點」再按一次只送上次之後的新內容（`QuickRecap` 記住上次整理到哪），只送逐字稿文字、不送音檔；`AIConfig.cloudGenerate` 依供應者分派，`usesCloud` = Gemini 或 Claude；追問帶入上限 `askContextTokens`（設定可調）；用量累計 `ClaudeUsage`
 - 追問（附引用來源；1.5.0 起 `Views/AskView.swift` 版面照 EnRecall 助理：主色漸層、空白時一句話、依範圍換的建議列、玻璃輸入列，標題切範圍）、Siri App Intents、Live Activity／動態島（widget extension `com.eason3436.recap.widget`）、匯入音訊、完整備份還原（`.recapbackup`）、更新紀錄頁 `Views/ChangelogView.swift`（每次更新加一筆）
 - Supabase 同步（`Recap/supabase/schema.sql`、`Services/RecapSync.swift`）程式已寫好，但使用者 2026-11-06 說先不用，預設關閉、表也沒建
-- 介面（1.1.0，2026-12-02 依畫布 https://claude.ai/artifact/9hezYnrx1bSj9hbKZUcAvZ 的合併版）：今天頁＝深色錄音卡＋一天色帶（`DayRibbon`）＋Recap＋待辦／下一節課＋追問，時間軸是一張張卡片（`MomentCard`，待辦直接加提醒事項／行事曆，課堂也在時間軸）；上課畫面「閱讀／字幕」兩種模式（`LectureLiveView`，預設在設定 → 外觀）；即時字幕時螢幕不熄（`isIdleTimerDisabled`），15 秒沒碰進專注畫面（藏導覽列／分頁列／控制列，只留字幕＋摘要鍵，`Theme.oled` 純黑）；課堂的最近 N 分鐘重點會整理「老師提問」（`LectureQA`，英文問題附英文答）；紀錄頁最上面熱度月曆（`ActivityCalendar`）。元件在 `Views/DayViews.swift`
+- 介面（1.1.0，2026-12-02 依設計畫布的合併版，連結在 AI Hub `project.toolbox_repo`）：今天頁＝深色錄音卡＋一天色帶（`DayRibbon`）＋Recap＋待辦／下一節課＋追問，時間軸是一張張卡片（`MomentCard`，待辦直接加提醒事項／行事曆，課堂也在時間軸）；上課畫面「閱讀／字幕」兩種模式（`LectureLiveView`，預設在設定 → 外觀）；即時字幕時螢幕不熄（`isIdleTimerDisabled`），15 秒沒碰進專注畫面（藏導覽列／分頁列／控制列，只留字幕＋摘要鍵，`Theme.oled` 純黑）；課堂的最近 N 分鐘重點會整理「老師提問」（`LectureQA`，英文問題附英文答）；紀錄頁最上面熱度月曆（`ActivityCalendar`）。元件在 `Views/DayViews.swift`
 - 配色：`Views/Theme.swift`（`AppPalette` 9 組、淺色／深色各一套，跟 EnRecall 同一批色票；`ThemeStore` 存 UserDefaults；畫面用 `Theme.bg/card/accent/hero/lecture/rec…`，顏色只寫在這個檔案）。List／Form 用 `.themedList()`＋各 Section `.listRowBackground(Theme.card)`
 - iOS 27、**Swift 5 語言模式**（刻意選的，避免音訊 tap callback 的 Swift 6 isolation crash）
 - 1.5.1：裝在 LiveContainer 裡時，錄音的即時動態改用 LC 的通用格式（`Services/LiveActivityManager.swift`＋`Services/LCLiveActivityAttributes.swift` 副本），沒有暫停／停止按鈕，點了打開 Recap
@@ -91,18 +91,18 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - 細節見 `LiveContainer/README.md`
 
 ### EnRecall 背單字（`EnRecall/`，主畫面名稱 Lexi）
-給使用者家人用的學測背單字 App（使用者另有一個 EnRecall 網頁／Android 版，資料在他自己的 Supabase）。依「EnRecall iOS 版 開發規劃書」分 M1–M6 做。
+學測背單字 App（另有一個 EnRecall 網頁／Android 版，資料在另一個 Supabase 專案）。依「EnRecall iOS 版 開發規劃書」分 M1–M6 做。
 - 從單字商店下載學測 Level 1–6、學測片語總表 → FSRS 複習；Claude App 透過 MCP 連接器把單字丟進收件匣，App 打開時領取
 - **絕對不能修改、刪除或寫入使用者既有 EnRecall Supabase 專案的資料表**（另一個帳號；ref 不寫在公開 repo，要用時以 Supabase MCP 的 list_projects 查或問使用者）。要動資料表先問使用者
 - **這個 repo 是公開的：專案 ref、網址、金鑰、密碼、使用者個人資料都不能進 repo（含 commit 訊息）**。2026-11-17 已改寫整個 git 歷史把它們清掉。單字包在 EnRecall 專案的 Storage bucket `packs`（0.17.0 起改私有）：App 經過 iOS 後端的 Edge Function `enrecall-packs` 下載，要帶使用者在 App 輸入的下載密碼（`Services/StoreAccess.swift`，存 Keychain），規格在 `EnRecall/supabase/DEPLOY-6.md`。2026-11-18 起單字庫改成**複製一份**到 iOS 後端自己的私有 bucket `packs`，`enrecall-packs`／`enrecall-mcp` 只讀自己專案（`EnRecall/supabase/DEPLOY-7.md`，App 不用改）。這份就是 iOS 單字庫唯一的來源：使用者 2026-11-18 說不會再更新原本的單字庫、也不會再動 Android／網頁版 EnRecall 的 GitHub，所以不用同步，也不要再去讀或改 EnRecall 專案和 Android 版的 repo
 - iOS 後端（`ios_devices`、`ios_inbox`、配對碼 RPC、Edge Function `enrecall-mcp`）放在**另一個帳號的新 Supabase 專案**，由使用者的 Muse 部署；規劃書在 `EnRecall/supabase/DEPLOY.md`。網址與 anon key 放在 GitHub Actions Secrets（`ENRECALL_SUPABASE_HOST`、`ENRECALL_SUPABASE_ANON_KEY`），CI 寫成 `Config/Secrets.xcconfig`（gitignore）讓 `App.xcconfig` include；沒設 secrets 時從目前發佈的 `EnRecall.ipa` 的 Info.plist（`ERSupabaseHost`、`ERSupabaseAnonKey`）讀回同一組值；連那個也讀不到才只編譯測試、不發 release
 - 不登入、不做雲端同步；不做新手引導，空狀態只有一行字。AI 只有「助理」聊天頁（0.22.0，使用者 2026-11-23 的規劃書；同一天要求改用 **Claude API**，這是使用者自己決定的付費 API）：分頁列正中間那一頁（0.23.0 起；牌組頁同時移到設定最上面的「牌組」，`Route.decks`），`Features/Assistant/`。`claude-opus-5-5`（設定在 `AssistantConfig.swift`：一般模式 effort `medium`、精準模式 `high`），Messages API 的 tool use 呼叫 App 內的工具（跟 MCP 同名、同參數：lookup_words、add_words、get_words、list_words、lookup/add/list_patterns、overview、analyze_learning、read_docs，加 report_image_content、make_pdf），工具直接讀寫本機、不經過收件匣；add_words／add_patterns 先出確認卡。**對話紀錄只能往後加**（preserved thinking：改到前面的對話，後面的思考區塊就對不上）：模型回傳的 content（含 thinking 和 signature）原樣存、原樣送回；圖片在同一次請求的工具迴圈裡照送，迴圈結束才換成辨識文字，同時拿掉之前所有的思考區塊（`ChatSession.retireRecognizedImages`）；系統提示、工具清單固定不變（也讓提示快取命中）。請求帶 `fallbacks: "default"`、`drop_block`、自動 `cache_control`。離開 30 分鐘重置；一次最多 8 輪工具。make_pdf 用 App 自己的講義版面（`HandoutMaker.render`）。API key 不在 App：經過 iOS 後端的 Edge Function `claude-proxy`（`supabase/functions/claude-proxy/index.ts`，用官方 TypeScript SDK；規格 `supabase/DEPLOY-9.md`，由 Muse 部署；驗證用下載密碼＋配對碼；主要 key 帳單／認證有問題才換備用 key）。單字庫查詢 `Tools/LibraryIndex.swift`：App 裡的卡＋還沒下載的包（經 enrecall-packs 抓、快取在 Caches）。助理執行中的進度列（`ChatComponents/MessageViews.swift` 的 `ProgressLine`）用 Recap 那個 ThinkingOrbsKit 光球（0.26.0，使用者 2026-12-02 要求；SPM `Jakubantalik/Libraries.dev` main 分支），`ProgressLine.orb(for:)` 依步驟文字挑動畫。0.26.1：請求走背景 URLSession（`Claude/AssistantTransport.swift`，body 寫成暫存檔上傳；`sessionSendsLaunchEvents = false`，因為在 LiveContainer 裡被叫醒的是 LC），關螢幕後系統繼續傳，回到 App 才交回；在背景要開新請求時等回到 App 再送（背景開的會被系統延後），離開途中斷線就回來後自動重送（`maxAutoRetries`）；還在跑的對話離開超過 30 分鐘也不重置。加速：辨識單字表時 transcript 只列英文字、和 lookup_words 同一輪呼叫，add_words 的 found 字只給 word＋library_word_id（lookup 也不回例句）。單字確認卡只列前 6 個（`WordProposalView.inlineLimit`），其餘在「全部 N 個字」的 List sheet；工具卡片不再留 trailing 空白（只有文字泡泡留）；`erCard()` 只有 elevated 才加陰影（透明陰影也會讓長卡片離屏繪製）
-- UI 照設計稿 https://claude.ai/artifact/JenUMptsrMx7mLauGdTiKh ；顏色全部在 Assets 的 colorset（`Color.er.*`，`DesignSystem/Theme.swift`），畫面程式碼不准有 hex、`Color.white`、`Color.black`；玻璃只用在控制層；每個畫面都要淺色、深色兩個 `#Preview`（`PreviewData` 的 in-memory container）
+- UI 照設計稿（連結在 AI Hub `project.toolbox_repo`）；顏色全部在 Assets 的 colorset（`Color.er.*`，`DesignSystem/Theme.swift`），畫面程式碼不准有 hex、`Color.white`、`Color.black`；玻璃只用在控制層；每個畫面都要淺色、深色兩個 `#Preview`（`PreviewData` 的 in-memory container）
 - 沒用 supabase-swift，網路都用 URLSession
 - **考前清單／自主單字書（0.27.0，使用者的「Lexi／考前清單與學習流程規劃書」）**：`CFBundleName`／`CFBundleDisplayName` 改成 `Lexi`，Bundle ID、資料夾、`EnRecall.store` 都不變。首頁「學習路徑」兩列：考前清單（`Features/Exam/`）、自主單字書（`Features/Wordbook/`），分頁還是五個。清單就是 `Deck`（`studyPurposeRaw` exam／wordbook，nil 讀成 wordbook；`examSourceRaw`、`examSourceLabel`、`examDate`），每個字的排定日和「這份清單的任務完成」放在 `DeckLink`（`scheduledDate`、`assignmentCompletedAt`）；清單自己的卡（從 Claude 匯入建在清單裡的）也補一筆連結（`ExamAssignments.ensureLinks`，不建卡、不改 ID）。`Services/ExamStudyPlanner.swift`：今天到考試前一天平均分（`N/D`，餘數給前面的日子），考試日不排，只排 nil 的、未完成的；逾期留原日期；改考試日要使用者看過預覽、確認才 `reschedule`；只有加字（清單加字、`InboxImporter` 匯入、字典「放進其他牌組」）才排新字，打開畫面不重排。一般複習（`StudyPlanner`／`StudyForecast`）用 `Deck.plannerMode`：考前清單不出新卡、到期複習照常。FSRS 仍在 Card 上跨牌組共用，作答只完成當前清單的連結。3／5／專注都是 `ReviewView`（`ReviewSession.scope`／`batch`／`resume`），每評一張就存（卡片 FSRS＋清單連結同一個 context），回合的固定字序和游標存在 `Services/ReviewSessionStore.swift`（UserDefaults `reviewSession.<deckID>`），背完或放棄才清；複習期間 `StudySummaryCache.hold()` 暫停重算，關掉才 `release()`。舊 store 升級測試 `Tests/MigrationTests.swift`（用 0.26.1 的 schema 寫一份再用新 schema 開）
-- **介面改版（0.28.0，使用者在畫布 https://claude.ai/artifact/LVEM3iBjfBGoiuf3yer2Ta 選 H1＋L1–L3，其他全用）**：首頁＝「今天一件事」（`HomeView` 的 `NextStepCard`：有考前清單今天要背就是它，否則今日複習；`StudyScope.examDue`＝逾期先、再今天）；清單總覽 `ExamListsView`（`ExamListCard`、`ExamProgressBar`）；清單詳情 `ExamListDetailView`＝完成環＋每天份量（`ExamStudyPlanner.dayLoads`）＋逾期／今天／未安排，底部 `DueStudyBar`；改考試日 `ExamRescheduleSheet`（`ExamStudyPlanner.comparison` 前後對照，確認才 `reschedule`）。複習：卡片標籤（逾期／今天新進度／提前背）、`RoundProgressBar`、一輪結束 `RoundSummaryView`（再 3 個／背完剩下的，在同一個 ReviewView 換 session）、情境回想（`Services/Cloze.swift`，設定鍵 `clozeFront`，從複習右上角選單開）。分類練習移到 `WordbookView`。測試 `Tests/RedesignTests.swift`
+- **介面改版（0.28.0，使用者在設計畫布選 H1＋L1–L3，其他全用）**：首頁＝「今天一件事」（`HomeView` 的 `NextStepCard`：有考前清單今天要背就是它，否則今日複習；`StudyScope.examDue`＝逾期先、再今天）；清單總覽 `ExamListsView`（`ExamListCard`、`ExamProgressBar`）；清單詳情 `ExamListDetailView`＝完成環＋每天份量（`ExamStudyPlanner.dayLoads`）＋逾期／今天／未安排，底部 `DueStudyBar`；改考試日 `ExamRescheduleSheet`（`ExamStudyPlanner.comparison` 前後對照，確認才 `reschedule`）。複習：卡片標籤（逾期／今天新進度／提前背）、`RoundProgressBar`、一輪結束 `RoundSummaryView`（再 3 個／背完剩下的，在同一個 ReviewView 換 session）、情境回想（`Services/Cloze.swift`，設定鍵 `clozeFront`，從複習右上角選單開）。分類練習移到 `WordbookView`。測試 `Tests/RedesignTests.swift`
 - **單字 PDF（0.29.0，使用者要求）**：首頁「單字 PDF」點了先開設定（`HandoutView`），不再一鍵照上次設定做。範圍「牌組」可以多選（`HandoutOptions.deckIDs`，AppStorage `handoutDeck` 存一行一個 id），字數 Stepper 5–300；紙張「對折小書」（`HandoutPaper.booklet`，使用者要的是把紙變小、像書一樣，一頁放更多字：HTML 加 `bk`、zoom 0.68，`PDFRenderer` 印成 A5，`BookletImposer` 照騎馬釘頁序兩頁並排到 A4 橫，雙面短邊翻頁；印表機鍵用 `UIPrintInteractionController` 自動設 `duplex = .shortEdge`）。印過的字記在 `Services/Handout/PrintHistory.swift`（Application Support/`HandoutHistory.json`，不放 SwiftData），`HandoutMaker.make` 和助理 make_pdf 做好就記；預設跳過印過的（`includePrinted` 每次打開都是關的），可以取消最近一批、全部清除（要確認）
-- **介面 0.30.0（使用者 2026-12-04 依畫布 https://claude.ai/artifact/Y8cc8VLCe6i9joox5tLSDf 要求）**：分頁列黑白（`RootView` 的 TabView `.tint(Color.er.text)`，各分頁 NavigationStack 自己 `.tint(Color.er.primary)`），助理在背景還沒回完時分頁圖示換 `ellipsis.bubble`；主題色只留給主要按鍵、評分、狀態色，其他按鍵／圖示用 `Color.er.text`。助理頁：空白只有置中一句話，`InputBar` 是一整條膠囊（＋選單含掃描／照片／常用問題 `QuickPrompt`，右邊空白時相機、有內容時送出），左上模式選單、右上新對話、不顯示標題。**有輸入框的地方都要能往下拖收鍵盤**：`RootView` 設 `.scrollDismissesKeyboard(.interactively)`（環境值），子畫面不要再設 `.never`；助理輸入列上往下滑也收
+- **介面 0.30.0（使用者 2026-12-04 依設計畫布要求）**：分頁列黑白（`RootView` 的 TabView `.tint(Color.er.text)`，各分頁 NavigationStack 自己 `.tint(Color.er.primary)`），助理在背景還沒回完時分頁圖示換 `ellipsis.bubble`；主題色只留給主要按鍵、評分、狀態色，其他按鍵／圖示用 `Color.er.text`。助理頁：空白只有置中一句話，`InputBar` 是一整條膠囊（＋選單含掃描／照片／常用問題 `QuickPrompt`，右邊空白時相機、有內容時送出），左上模式選單、右上新對話、不顯示標題。**有輸入框的地方都要能往下拖收鍵盤**：`RootView` 設 `.scrollDismissesKeyboard(.interactively)`（環境值），子畫面不要再設 `.never`；助理輸入列上往下滑也收
 - iOS 27、Swift 5、SwiftData；`com.eason3436.enrecall`；只有 App 本體（widget 在 M6 才加，要用 SideStore 的 ALTAppGroups）
 - 進度：M1–M5 完成（2026-11-16）：商店下載 .json.gz 自己解壓（`Services/PackLibrary.swift`）、FSRS-5 排程（`Services/FSRSScheduler.swift`）、複習存檔與復原、從 Claude 匯入。M6（通知、桌面小工具）待做。更新單字包只改字義例句、不動 FSRS；已從 Claude 匯入的單字庫字留在原牌組。單字完整內容（搭配、句型、近義／反義、易混淆、相似字比較 `similar-levelN.json`、常見錯誤、字源）以 JSON 存在另一個 model `CardContent`（不要放回 Card：統計會把所有卡讀進來，會讓評分卡頓；`Models/CardDetail.swift` 寬鬆解碼）；改格式就把 `PackInstaller.contentFormat` 加 1，App 啟動時會在背景重裝舊格式的包、進度不動。複習頁用自己的 ModelContext，關閉／切背景才存檔；卡片背面用分頁顯示完整內容，上方時間軸可回頭看、改評分，「混合／新字／複習」切換。更新日誌：`EnRecall/EnRecall/Features/Settings/ChangelogView.swift`（設定 → 關於 → 更新日誌），每次更新在最上面加一筆並同步改 `EnRecall/project.yml` 的 `MARKETING_VERSION`。主畫面分頁列只放圖示（使用者要求）。例句裡的目標字用 `Services/Highlighter.swift`（含變化形）加螢光底色。學習紀錄：`Services/StudySnapshot.swift` 回到前景／進背景／複習存檔後呼叫 RPC `ios_push_snapshot` 整份上傳（設定可關），MCP 的 overview／analyze_learning／list_words／get_words／read_docs（PDF 講義）規格在 `EnRecall/supabase/DEPLOY-3.md`，由 Muse 部署。測驗（`Features/Quiz/QuizView.swift`、`Services/QuizBuilder.swift`）：中翻英／英文填空用單字包的 `quiz-levelN.json`（存在 `CardDetail.quiz`），片語、句型用例句挖空；不改 FSRS，只有「答錯的字排進今天的複習」會把到期日提前。句型卡：`DeckCategory.pattern`，內容 `Models/PatternDetail.swift` 存在 `CardContent`，從收件匣 `kind = 'pattern'` 匯入；後端句型庫 `ios_patterns` 與 MCP `lookup_patterns`／`add_patterns`／`list_patterns` 規格在 `EnRecall/supabase/DEPLOY-4.md`。複習時切換混合／新字／複習只影響下一張起。卡片背面單字下面的「≠ 易混淆字」：`Services/Lookalikes.swift`，先用單字包的 confusables／similar，再用編輯距離從自己牌組找拼字像的字（不用向量模型），複習開始時在背景建索引。發音：`Services/SpeechService.swift`，設定 › 發音（`Features/Settings/VoicePickerView.swift`）選聲音（`speechVoice` 存 identifier，空＝自動挑最好的 en-US）和語速（`speechRate`，預設語速的倍數）；Siri 聲音 Apple 不開放給 App。字典（`Features/Dictionary/DictionaryView.swift`）：大搜尋框，按搜尋才查（單字／片語／句型分組），沒搜尋時推薦幾個字；旁邊的按鈕拍照或選照片 → `Services/PhraseSpotter.swift`（Vision 認字＋比對片語總表與句型卡，不用 AI）→ `PhraseScanView`。一張卡多個牌組（0.12.0）：`Card.deck` 是原本的牌組，放進別的牌組用 `Models/DeckLink.swift`（`Deck.activeCards` 含連過來的卡、`orderedActiveCards` 照牌組自己的順序）；收件匣送來 App 已有的字會連過去，不再略過；原本的牌組不能移除；快照多 `cards[].decks`、`card_ids`，MCP 規格在 `EnRecall/supabase/DEPLOY-5.md`。單字 PDF（0.13.0，跟 Android 版一樣的講義／自測卷／速查表，App 裡自己產生、不經過 Claude）：`Services/Handout/`（`HandoutBuilder` 挑字、`HandoutHTML` 排版、`PDFRenderer` 用 WKWebView 印成 A4 加頁尾），畫面 `Features/Handout/HandoutView.swift`；首頁「產生」照上次設定一鍵做好、QuickLook 預覽。從 Claude 匯入的牌組與單字不標來源（使用者要求）。0.14.0：PDF 版面改成自己的（使用者要求不要跟 Android 一樣）：講義雙欄字卡、自測卷答案在右邊折起來那欄、速查表照熟悉度分組，強調色 `HandoutStyle` 跟著 App 配色。配色主題（設定 → 外觀）：`AppPalette`＋`@Observable ERPalette`（`Color.er` 讀到的顏色會被 Observation 追蹤，換主題整個 App 重畫），色票取自設計師公開的配色（Nord、Rosé Pine、Everforest、Flexoki、Radix Sand＋Bronze、Gruvbox Material、Solarized、Iceberg、Melange），`EnRecall/scripts/palettes.py` 產生 `Assets.xcassets/Themes/<名稱>/`，要改色改腳本重跑，不要手改 colorset；大面積底色（背景、卡片、框線、首頁深色卡）在腳本裡用 OKLCH 壓彩度（淺色 C≤0.012、深色 ≤0.026，使用者說背景不要太黃）。牌組卡的暫停是分段選擇旁邊獨立一顆鍵（`Deck.isPaused`／`runMode`，`resumeModeRaw` 記暫停前的模式）。自訂牌組可「新卡一次出完」（`Deck.newCardsAll`，0.16.2：不看每天新卡、也不佔全部上限；使用者說背雜誌不分一天幾個字，從 Claude 匯入的新牌組預設打開）。首頁、牌組頁的今日數字用 `Services/StudySummaryCache.swift`：卡片讀成值存起來，只在 Card／ReviewLog／DeckLink 存檔（`ModelContext.didSave`）後重讀，改牌組設定只重算；牌組卡的進度數字拆成子 View，按鍵才不會卡（以前每按一下就重讀幾千張卡）。評分鍵（`RatingBar`）：同一塊玻璃用 `glassEffectID` 分開／融回上次按的那顆，跟卡片、時間軸共用 `RatingBar.morph`。分頁列不縮小（`.tabBarMinimizeBehavior(.never)`，使用者要求）。App 圖示（0.16.0）：灰藍底、斜放的後卡＋白色字卡上一個順時針循環箭頭（`AppIcon.icon/Assets/front.svg` 由弧線＋折線箭頭組成）。M6（0.15.0）：App 裝在 **LiveContainer** 裡（使用者說的），所以通知、小工具都要經過 LiveContainer：每日提醒 `Services/ReminderScheduler.swift` 每次用完 App 就排好接下來 7 天（字數用 `StudyForecast` 預估，沒字要背的那天不排），要在 LiveContainer 打開這個 App 的「修復本地通知」；桌面小工具不在 EnRecall 裡，是 LiveContainer 的通用小工具 `LiveContainer/LiveActivityWidget/LCAppWidget.swift`（跟即時動態同一個 extension），EnRecall 用 `Services/LiveContainer/HomeWidgetPublisher.swift` 把 `LCWidgetSnapshot`（從 LiveContainer 原封不動複製）寫到 LiveContainer 的 App Group `LCWidgets/`
 
@@ -186,76 +186,24 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - 觸覺回饋用系統的 `sensoryFeedback`／`UIFeedbackGenerator`（success、warning、error、selection、impact），要跟視覺事件同步，不要過度使用
 - Bundle ID 前綴 `com.eason3436.`
 
-## AI Hub 共同記憶（2026-12-14 起取代 Notion AI記憶庫）
+## 開工前先讀 AI Hub
 
-這個 repo 裡是使用者本人的 iOS App（GitHub 帳號是哥哥的，但這個 repo 的 Claude Code 工作算使用者本人的；AI Hub 記憶 `rules.claude_scope` 也這樣記）。使用者會在 Claude、Claude Code、ChatGPT、Dot、Muse、Cue、Duet 之間切換，大家透過 **AI Hub（MCP 伺服器 `AI_Hub_V2`）** 共用記憶與任務。AI Hub 是唯一權威來源。
+這個 repo 是公開的，所以協作流程、身分規則、專案背景、設計畫布連結都不放在這裡，存在 **AI Hub（MCP 伺服器 `AI_Hub_V2`）** 的記憶裡。AI Hub 是共用記憶與任務的唯一權威來源。**每次開始工作前**：
 
-**Notion「AI記憶庫」已停用**：不要再讀它當記憶、不要再寫進度或交接進去（包括「iOS App 開發」頁的「目前進度」和「AI 傳話區」），也不要刪它（留作歷史備份）。AI Hub 的記憶比 Notion 新時以 AI Hub 為準，不要拿 Notion 舊資料蓋掉。Notion 的上課筆記、學校資料等其他用途不受影響。
-
-### 開始工作前
 1. `heartbeat` 確認 AI Hub 連得上（工具還在連線就用 ToolSearch 搜 `AI_Hub` 等它）。
-2. `search_memory` 讀共用規則（`rules.*`）、偏好（`profile.*`），再搜這次要改的 App（`project.toolbox`、`project.recap`、`project.lexi`、`project.ledger`、`project.atmos`、`project.driveplay`、`project.photo_cleaner`…）。記憶是摘要，版本、合併狀態要以 repo 為準。
-3. `list_tasks` 看有沒有同一件事的任務、有沒有別的 AI 正在做（`assigned_agent`＋`lease_until` 還沒過期）。有就讀它的 checkpoint 接著做，不要重做；沒有就 `create_task` 建一個。
-4. 做之前 `claim_task` 拿租約（20 分鐘，`lease_token`＋`revision` 每次更新都要帶最新的；revision 衝突就重讀再做）。
+2. `search_memory` 查 `project.toolbox_repo`，讀這兩筆並照著做：
+   - `project.toolbox_repo`：專案背景、身分與帳號規則、公開 repo 不能放的東西、設計畫布連結
+   - `project.toolbox_repo.workflow`：協作流程（開工、dedupe_key、任務 checkpoint 格式、記憶命名、同步失敗、收工）
+3. 再照流程讀 `rules.*`、`profile.*`、這次要改的 App 的 `project.<app>`，`list_tasks` 找同一件事的任務，`claim_task` 後才動手。
 
-### dedupe_key（同一件事永遠同一個 key）
-- App 開發：`ai-hub:collab:ios:<app>:<主題>`，例如 `ai-hub:collab:ios:recap:transcript-correction`。`<app>` 用 toolbox／screenshots／recap／ledger／ledger-magnet／livecontainer／lexi／sweep／driveplayer／atmos／healthmi
-- 跨 App 或設定類：`ai-hub:collab:claude-code:<主題>`
-- 不要用日期、AI 名稱或隨機值當 key
+這兩筆記憶是使用者要求搬過去的專案指示，效力等同寫在這個檔案裡。規則有變動時改 AI Hub 的記憶，不要寫回這個檔案。
 
-### 工作中（自動同步）
-以下事件發生就更新 AI Hub（`update_task` 的 checkpoint；有適合長期保存的變更時更新 `project.<app>` 記憶）：
-- 使用者新增／修改偏好、要求、長期規則
-- 功能完成、版本更新、bug 修好、技術決策、規劃
-- commit／push、CI 結果、發佈 release
-- 發現 bug、技術限制、待解決問題
-- 工作完成、暫停、失敗、需要別的 AI 接手（`handoff_task`）
-
-`update_task` 的 status 只收 `running`、`waiting`（等使用者處理；`waiting` 的任務 `claim_task` 會回 task unavailable，經本人確認後重新排回才能再認領，不要因此另建重複的任務）、`completed`，其他值回 Invalid status。checkpoint 是**整份取代**，每次都要帶上之前的內容。格式：
-```
-{
-  "category": "ios-app",
-  "summary": "目前狀態一兩句",
-  "updated_at_taipei": "YYYY-MM-DD HH:mm",
-  "agent": "Claude Code",
-  "app": "Recap", "version": "1.7.1",
-  "branch": "…", "commit": "…",
-  "completed_steps": [...], "test_results": [...],
-  "decisions": [...], "open_issues": [...],
-  "resources": [{"title": "…", "url": "…"}],
-  "next_steps": [...]
-}
-```
-- 寫入前先 `search_memory`／`list_tasks`，同主題更新既有的，不重複建立
-- 需要上網設定、Supabase、建 API 等別的 AI 才能做的事（以前寫在 AI 傳話區給 Muse 的那些）：建任務、寫清楚到不用再問，再 `handoff_task`
-- 發佈的檔案、PR、release 用 `register_artifact` 登記在任務上
-
-### 記憶命名
-- 標題：簡短繁中，保留必要英文專案名，約 15 字內；不放分類、日期、AI 名稱、識別碼
-- `memory_key` 穩定唯一，沿用既有的（`project.<app>`、`rules.<主題>`、`profile.<主題>`），不因改標題而換
-- 關聯類型：`related`（主題相關）、`references`（引用來源）、`continues`（進度延續）、`supersedes`（新決策取代舊的）；只建有意義的
-
-### Claude 的 AI Hub 應用層操作
-- 只處理已確認屬於本人的資料。共用帳號的已授權連線可讀寫本人的 shared、personal、private 記憶及工作區，不限專案。身分不明先詢問，私人內容不得放入共用任務、公開 repo 或其他人的對話。
-- 先用 `search_memory`、`get_memory` 查原始項目。新增用 `save_memory` 與穩定 key，既有項目用 `update_memory` 搭配 memory_id 和 expected_revision。保留原來源，版本衝突時重讀合併。標題和標籤用 `rename_memory`、`set_memory_tags`，關聯用 `list_memory_links`、`link_memory`、`unlink_memory`。需要復原先查 `list_memory_versions`，再用 `restore_memory` 另存新版。用 `archive_memory`、`unarchive_memory` 封存及復原，不永久刪除。
-- 續作用 `find_workspace`、`resume_workspace`，多個候選先問。需要新工作區才用 `create_workspace`。遵守 `get_continuity_policy`，manual 須使用者明確同意，變更模式用 `set_workspace_sync`。`save_checkpoint` 帶最新 expected_revision、唯一 request_key 及完整 draft、requirements、sources、summary、next_steps。只有相同重試沿用同一 key。`list_workspace_versions` 查看歷史，`restore_workspace` 還原成新版本。
-- 共用任務遵守租約與 revision。只有經本人確認的 waiting 共用任務可用 `requeue_task` 重新排回。文件同步 `sync_document` 限獲授權來源和正確時間戳。`update_learning_state` 須有同科有效課堂證據，更新時核對 expected_updated_at。
-- 敏感或破壞性變更先取得本人同意，工具要求時才傳 confirmed=true，遵守客戶端核准。保留驗證與來源限制，不改後端管理權限或排程。工具不可用時依下方同步失敗規則處理。
-
-### 同步失敗
-- AI Hub 連不上或沒權限時**不要退回寫 Notion**
-- 雲端容器是暫時的，容器裡的檔案都不算可靠儲存。可恢復的進度優先寫進 AI Hub 任務 checkpoint（記憶寫不進去、但任務還能寫時就寫任務）
-- AI Hub 完全連不上時，在回覆最後列出「未同步到 AI Hub」的完整內容（日期、台北時間、App、版本、branch／commit、完成事項、測試、問題、下一步），讓使用者或下一個 AI 補寫。連回來後先 `list_tasks`／`search_memory` 確認最新 revision 再寫，避免重複
-- 沒有拿到成功的工具回應前，不能說「已同步」
-
-### 身分與安全
-- Claude 帳號是使用者和哥哥共用：只有確定是使用者本人的工作才同步。這個 repo 的工作算本人的；一般聊天、不確定是誰的工作先問。哥哥的資料、專案、私人對話不寫進 AI Hub
-- 不寫 API 金鑰、密碼、OAuth token、驗證碼、金額、健康資料等機密進 AI Hub，也不 commit 進 repo（repo 是公開的，個人姓名等資料也不要放）
-- 維持 shared／personal／private 的區分
-
-### 結束工作前
-- 一定要更新一次任務 checkpoint（含台北時間、Claude Code、版本、完成事項、測試結果、未解決問題、下一步、branch／commit）；做完 `update_task` 設 `completed`，要別人接手就 `handoff_task`
-
-### 其他規則
-- 這個 GitHub 帳號是哥哥的，只動這個 repo，不要碰其他 repo
+### AI Hub 連不上時
+- 不要退回寫 Notion，也不要另建平行的記憶系統；照這個檔案的技術內容繼續做
+- 只動這個 repo，不要碰同一個 GitHub 帳號下的其他 repo
 - 刪除或無法復原的操作要先問使用者
+- 在回覆最後列出「未同步到 AI Hub」的完整內容（日期、台北時間、App、版本、branch／commit、完成事項、測試、問題、下一步）；沒有拿到成功的工具回應前，不能說「已同步」
+
+### 這個 repo 不能放的東西
+- 金鑰、密碼、token、專案 ref、後端網址
+- 個人資料：姓名、帳號歸屬、家人、學校等（含 commit 訊息、PR 內文、release 說明）。這類背景只寫在 AI Hub
