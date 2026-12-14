@@ -52,6 +52,18 @@ final class AIHubUITests: XCTestCase {
     }
 
     @MainActor
+    private func focusAndType(_ app: XCUIApplication, _ field: XCUIElement, _ text: String) {
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "鍵盤沒有出現")
+        let focused = NSPredicate(format: "hasKeyboardFocus == true")
+        let ok = XCTNSPredicateExpectation(predicate: focused, object: field)
+        if XCTWaiter().wait(for: [ok], timeout: 3) != .completed {
+            field.tap()   // 第一次點擊被轉場吃掉時再點一次
+        }
+        field.typeText(text)
+    }
+
+    @MainActor
     private func waitForText(_ app: XCUIApplication, containing text: String, timeout: TimeInterval = 10) -> XCUIElement {
         let element = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@", text))
@@ -190,17 +202,15 @@ final class AIHubUITests: XCTestCase {
         XCTAssertTrue(email.waitForExistence(timeout: 10))
         snapshot("12-login")
 
-        email.tap()
-        email.typeText("fixture.user@example.com")
+        // 點了欄位要等鍵盤焦點到了才打字：直接 typeText 偶爾會「沒有鍵盤焦點」失敗（CI 實測不穩定）
+        focusAndType(app, email, "fixture.user@example.com")
         let password = app.secureTextFields["passwordField"]
-        password.tap()
-        password.typeText("wrong")
+        focusAndType(app, password, "wrong")
         app.buttons["signInButton"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["signInError"].waitForExistence(timeout: 10))
         snapshot("13-login-error")
 
-        password.tap()
-        password.typeText("-fixed")
+        focusAndType(app, password, "-fixed")
         app.buttons["signInButton"].tap()
         XCTAssertTrue(app.tabBars.buttons["總覽"].waitForExistence(timeout: 10))
     }
