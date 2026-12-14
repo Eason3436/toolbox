@@ -1,0 +1,95 @@
+name: AIHub
+options:
+  bundleIdPrefix: com.eason3436
+  developmentLanguage: zh-Hant
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "0.4.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+packages:
+  HubKit:
+    path: Packages/HubKit
+targets:
+  AIHub:
+    type: application
+    platform: iOS
+    configFiles:
+      Debug: Config/App.xcconfig
+      Release: Config/App.xcconfig
+    sources:
+      - path: AIHub
+        excludes:
+          - "AppIcon.icon"
+          - "AppIcon.icon/**"
+      - path: AIHub/AppIcon.icon
+        type: file
+        buildPhase: resources
+    dependencies:
+      - package: HubKit
+    info:
+      path: AIHub/Info.plist
+      properties:
+        CFBundleDisplayName: AI Hub
+        CFBundleName: AIHub
+        CFBundleDevelopmentRegion: zh-Hant
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        # 後端設定（值來自 Config/App.xcconfig＋CI 的 Secrets.xcconfig；repo 裡是空的）
+        AIHubSupabaseHost: $(AIHUB_SUPABASE_HOST)
+        AIHubPublishableKey: $(AIHUB_SUPABASE_PUBLISHABLE_KEY)
+        AIHubNativeFunction: $(AIHUB_NATIVE_FUNCTION)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.eason3436.aihub
+        ENABLE_PREVIEWS: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+
+  AIHubTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: AIHubTests
+    dependencies:
+      - target: AIHub
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.eason3436.aihub.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/AIHub.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/AIHub
+        BUNDLE_LOADER: $(TEST_HOST)
+
+  AIHubUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: AIHubUITests
+    dependencies:
+      - target: AIHub
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.eason3436.aihub.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: AIHub
+
+schemes:
+  AIHub:
+    build:
+      targets:
+        AIHub: all
+    test:
+      config: Debug
+      targets:
+        - AIHubTests
+        - AIHubUITests

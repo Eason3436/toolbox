@@ -1,0 +1,211 @@
+name: AIHub
+
+# AI Hub：AI Hub 後端的原生 iOS 管理介面（接已部署的 ai-hub-ios：總覽／工作區、V2 Agent 管理、V3 記憶管理、V4 Memory Graph、V5 共用任務中心）。
+# core-tests：純 Swift 的 HubKit（模型、日期、API Client、登入、版本比較、Markdown、力導向佈局）在 Linux 跑單元測試。
+# build：Xcode 27 編譯 Release 未簽名 IPA，檢查 Release 沒有虛構資料，發佈到 aihub-latest。
+# tests：模擬器跑 App 單元測試與 UI 測試（只用 DEBUG 的虛構資料，不連網），截圖上傳成 artifact。
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "AIHub/**"
+      - ".github/workflows/aihub.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aihub-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: AIHub/Packages/HubKit
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift test
+        shell: bash
+        run: |
+          set -o pipefail
+          swift --version
+          swift test 2>&1 | tee test.log
+          grep -E "Executed [0-9]+ tests" test.log | tail -1
+
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: AIHub
+    steps:
+      - uses: actions/checkout@v4
+
+      # 後端設定可選擇從 Actions Secrets 來（repo 是公開的）；沒設時使用者在 App 登入頁輸入。
+      # AIHUB_NATIVE_FUNCTION 不設＝已部署的 ai-hub-ios；只有接測試環境時才設。
+      - name: Write Secrets.xcconfig
+        env:
+          HOST: ${{ secrets.AIHUB_SUPABASE_HOST }}
+          KEY: ${{ secrets.AIHUB_SUPABASE_PUBLISHABLE_KEY }}
+          FUNC: ${{ vars.AIHUB_NATIVE_FUNCTION }}
+        run: python3 scripts/write_secrets.py
+
+      - name: Show Xcode
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build (unsigned, Release)
+        run: |
+          STATUS=0
+          xcodebuild \
+            -project AIHub.xcodeproj \
+            -scheme AIHub \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build > build.log 2>&1 || STATUS=$?
+          grep -E "error:|warning: .*(Sendable|isolat|concurren)" build.log | sort -u | head -150 || true
+          tail -3 build.log
+          exit $STATUS
+
+      # Release 不能有虛構資料或 UI 測試入口
+      - name: Check Release has no fixtures
+        run: |
+          APP=build/Build/Products/Release-iphoneos/AIHub.app
+          for marker in AIHUB-FIXTURE AIHubUITestFixtures AIHubFixtureScenario; do
+            if LC_ALL=C grep -a -q "$marker" "$APP/AIHub"; then
+              echo "::error::Release 執行檔裡有 $marker"
+              exit 1
+            fi
+          done
+          /usr/libexec/PlistBuddy -c "Print :AIHubNativeFunction" "$APP/Info.plist" || true
+          echo "Release 沒有虛構資料"
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/AIHub.app Payload/
+          zip -qry AIHub.ipa Payload
+          ls -lh AIHub.ipa
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aihub-build-log
+          path: AIHub/build.log
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AIHub-ipa
+          path: AIHub/AIHub.ipa
+
+      - name: Publish to "aihub-latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete aihub-latest --yes --cleanup-tag || true
+          gh release create aihub-latest AIHub.ipa \
+            --target "$GITHUB_SHA" \
+            --title "AI Hub（${GITHUB_SHA::7}）" \
+            --notes "AI Hub 原生 iOS 管理介面（iOS 26 起）。第一次打開在登入頁「輸入後端設定」貼上 Supabase 專案網址和 publishable key，再用自己的帳號登入；總覽、工作區讀取已部署的 ai-hub-ios；記憶分頁有 Graph（關聯圖）／Library／Timeline，可新增、編輯、看歷史版本並還原、封存、建立關聯；任務分頁有跨 AI 共用任務中心（詳情、時間軸、交接、重新開放等待中的任務）；設定 → Agent 管理。寫入前會確認，版本衝突會重新載入不覆蓋。" \
+            --prerelease
+
+  tests:
+    runs-on: xcode-27
+    timeout-minutes: 50
+    defaults:
+      run:
+        working-directory: AIHub
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Pick simulator
+        id: sim
+        run: |
+          DEST=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          d = json.load(sys.stdin)['devices']
+          phones = [(k, x) for k, v in d.items() if 'iOS' in k for x in v if 'iPhone' in x['name']]
+          pro = [p for p in phones if 'Pro' in p[1]['name'] and 'Max' not in p[1]['name']]
+          print((pro or phones)[-1][1]['udid'])
+          ")
+          echo "udid=$DEST" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices available | grep "$DEST"
+
+      - name: Build for testing
+        run: |
+          STATUS=0
+          xcodebuild build-for-testing \
+            -project AIHub.xcodeproj \
+            -scheme AIHub \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build-test \
+            CODE_SIGNING_ALLOWED=NO > build-test.log 2>&1 || STATUS=$?
+          grep -E "error:" build-test.log | sort -u | head -100 || true
+          tail -3 build-test.log
+          exit $STATUS
+
+      - name: Unit tests
+        run: |
+          STATUS=0
+          xcodebuild test-without-building \
+            -project AIHub.xcodeproj \
+            -scheme AIHub \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build-test \
+            -only-testing:AIHubTests \
+            CODE_SIGNING_ALLOWED=NO > test.log 2>&1 || STATUS=$?
+          grep -E "(error:|failed|passed|skipped|Executed)" test.log | tail -80 || true
+          exit $STATUS
+
+      - name: UI tests (fixtures + screenshots)
+        continue-on-error: true
+        env:
+          TEST_RUNNER_SCREENSHOT_DIR: ${{ github.workspace }}/AIHub/screenshots
+        run: |
+          mkdir -p screenshots
+          STATUS=0
+          xcodebuild test-without-building \
+            -project AIHub.xcodeproj \
+            -scheme AIHub \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build-test \
+            -only-testing:AIHubUITests \
+            CODE_SIGNING_ALLOWED=NO > ui-test.log 2>&1 || STATUS=$?
+          grep -E "(error:|failed|passed|Executed)" ui-test.log | tail -80 || true
+          ls -la screenshots || true
+          exit $STATUS
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aihub-test-logs
+          path: |
+            AIHub/build-test.log
+            AIHub/test.log
+            AIHub/ui-test.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aihub-screenshots
+          path: AIHub/screenshots
+          if-no-files-found: ignore

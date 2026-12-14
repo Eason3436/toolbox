@@ -1,0 +1,11 @@
+AIHub.xcodeproj/
+AIHub/Info.plist
+Config/Secrets.xcconfig
+Packages/*/.build/
+Packages/*/.swiftpm/
+.swiftpm/
+build/
+build-test/
+build-ui/
+*.log
+screenshots/

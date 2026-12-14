@@ -20,6 +20,7 @@
 | Sweep 相簿清理 | `main` | `Sweep/` | `sweep.yml` | [`sweep-latest`/Sweep.ipa](https://github.com/Eason3436/toolbox/releases/download/sweep-latest/Sweep.ipa) |
 | DrivePlayer 雲端播放器 | `main` | `DrivePlayer/` | `driveplayer.yml` | [`driveplayer-latest`/DrivePlayer.ipa](https://github.com/Eason3436/toolbox/releases/download/driveplayer-latest/DrivePlayer.ipa) |
 | Atmos 台灣天氣 | `main` | `Atmos/` | `atmos.yml` | [`atmos-latest`/Atmos.ipa](https://github.com/Eason3436/toolbox/releases/download/atmos-latest/Atmos.ipa) |
+| AI Hub | `main` | `AIHub/` | `aihub.yml` | [`aihub-latest`/AIHub.ipa](https://github.com/Eason3436/toolbox/releases/download/aihub-latest/AIHub.ipa) |
 | HealthMi（第三方） | `healthmi` | 無，CI 直接 clone 上游 | `healthmi.yml` | [`healthmi-latest`/HealthMi.ipa](https://github.com/Eason3436/toolbox/releases/download/healthmi-latest/HealthMi.ipa) |
 
 `ui-check` 是 Toolbox 早期的舊分支，可以忽略。`claude/project-thread-*` 是改名前的舊分支，內容都已在 `main`，不要再用。
@@ -139,6 +140,16 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - iOS 26 起、Swift 5 語言模式（AtmosCore 是 Swift 6 套件）；地點清單存 `Application Support/Atmos/places.json`，沒用 SwiftData
 - 更新日誌：`Atmos/Atmos/Features/Settings/ChangelogView.swift`，每次更新加一筆並同步改 `Atmos/project.yml` 的 `MARKETING_VERSION`
 
+### AI Hub（`AIHub/`）
+依使用者的「AI Hub for iOS 原生應用程式開發規格書 v1.0」（2026-12-13）做的 AI Hub 後端原生管理介面。Phase 1A 完成；0.2.0（2026-12-13）接上已部署的 `ai-hub-ios`：讀取骨架（`DesignSystem/HubSkeleton.swift`）、每頁更新鍵、401 刷新一次、逾期回登入頁（email 先帶）、403 提供重新登入、斷線恢復自動重讀；0.3.0 加 Agent 管理（V2）；0.4.0 加記憶管理（V3）、Memory Graph（V4）、共用任務中心（V5）。細節、未驗證項目見 `AIHub/README.md`。
+- **沿用既有 Supabase 後端，不准重建資料庫、改 Recap、改 MCP 權限／排程／Auth provider／管理白名單**。專案網址、ref、publishable key 不進 repo：使用者在 App 登入頁「輸入後端設定」貼上（先打 `/auth/v1/settings` 確認，存 Keychain；`Features/Login/BackendSetupView.swift`、`Core/Configuration/BackendSettings.swift`），也可選用 Actions Secrets（`AIHUB_SUPABASE_HOST`、`AIHUB_SUPABASE_PUBLISHABLE_KEY`）由 CI 寫 `Config/Secrets.xcconfig`（gitignore）。這個專案不在 Supabase 連接器看得到的帳號裡，這個環境也改不了 Actions Secrets
+- 已部署的 V1 `ai-hub-control-center` 只允許本機網頁 Origin，原生 App 一定 403：**不准偽造 Origin**、不准把 App 指到它。原生唯讀 API **`ai-hub-ios` 已部署**（使用者 2026-12-13 告知，V1、權限測試已過；不用再部署後端）：`HubConfiguration.nativeFunctionDefault`，`AIHUB_NATIVE_FUNCTION`（Actions variable）不設就用它。overview／workspace（唯讀）；0.3.0（使用者 2026-12-13 告知 V2 已部署）加 `agents`／`agent_update`：設定 → Agent 管理（`Features/Agents/`），能不能編輯只看伺服器的 `manageable`（不寫死 Agent），寫入前確認、成功後重新讀取、409 重新載入不覆蓋、寫入不自動重試（`HubAPIClient.call(isWrite:)`）
+- 0.4.0（使用者 2026-12-13 告知 V3／V4／V5 已部署，Notion 記憶庫已匯入 105 筆）：記憶分頁 Graph／Library／Timeline（預設 Graph，`Features/Memories/`、`Features/MemoryGraph/`），任務分頁「共用任務／最近任務」（`Features/Tasks/TaskCenterView.swift`，最近任務＝原本的列表）。寫入都經過 `Core/State/MemoryStore.swift`（`MemoryStore`／`TaskCenterStore`，結果是 `HubWriteOutcome`：409＝`.conflict` 重讀不覆蓋、不確定＝重讀不重送、寫入後 `changeToken` 加一讓畫面重讀）。分享範圍只能改成 personal／private，App 不會把記憶擴大成 shared（`MemoryVisibility.allowedTargets`）；沒讀到正文或版本號不開放編輯；不做永久刪除。圖譜的分類中心是前端依 scope 產生（虛線），伺服器 links 才是關聯（實線），兩者不混；佈局 `HubKit/Utilities/ForceLayout.swift`（純 Swift、可測）。任務只有 `TaskStatus.Kind.waiting` 能重新開放（`CollaborationTask.isRequeueable`）；checkpoint 欄位都可能沒有，不推算進度。V3–V5 的真實回應格式還沒比對過，解碼全部寬鬆（`HubKit/Models/JSONReader.swift`）
+- **Release 不准有假資料或假成功**：虛構資料只在 `AIHub/Debug/FixtureEnvironment.swift`、`FixtureMemories.swift`（整個 `#if DEBUG`），CI 檢查 Release 執行檔沒有 fixture 字串
+- `Packages/HubKit`：純 Swift（模型、ISO 8601、API Client、Auth、版本比較），Linux 可跑 `swift test`；改邏輯先改這裡加測試。沒用 supabase-swift（不加第三方套件），Auth 直接打 REST
+- token 只放 Keychain、ephemeral URLSession、不寫 log；401 刷新一次、403 不重試、不改用 Agent token
+- iOS 26 起、**Swift 6 語言模式**（strict concurrency complete）；`com.eason3436.aihub`、顯示名稱 `AI Hub`
+
 ### HealthMi（只有 workflow）
 第三方開源 App [ShawnDiego/HealthMi](https://github.com/ShawnDiego/HealthMi)（Apache-2.0，小米運動健康 → Apple 健康）。`healthmi.yml` clone 上游、xcodegen、ad-hoc 簽 HealthKit entitlement 後打包。手動觸發時可用 `ref` 指定上游版本。注意：SideStore 免費帳號會把 HealthKit entitlement 拿掉。
 
@@ -146,14 +157,14 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 
 - 專案檔都用 **XcodeGen**（各 App 資料夾裡的 `project.yml`），不要提交 `.xcodeproj`
 - **沙盒裡沒有 Swift／Xcode，CI 就是編譯器**。改完 push，看 Actions 結果；失敗就讀 build log 修
-- Runner：Recap、Screenshots、Ledger（含磁力特別版）、EnRecall、Sweep、DrivePlayer、Atmos、HealthMi 用 `xcode-27`（iOS 27 SDK）；Toolbox、LiveContainer 用 `macos-26`（Toolbox 會自動挑最新的 Xcode）
+- Runner：Recap、Screenshots、Ledger（含磁力特別版）、EnRecall、Sweep、DrivePlayer、Atmos、AI Hub、HealthMi 用 `xcode-27`（iOS 27 SDK）；Toolbox、LiveContainer 用 `macos-26`（Toolbox 會自動挑最新的 Xcode）
 - 觸發：
-  - `build.yml`（Toolbox）只忽略 `Screenshots/**`、`Ledger/**`、`LedgerMagnet/**`、`EnRecall/**`、`Sweep/**`、`DrivePlayer/**` 和它們的 workflow，其他改動在**每個分支的每次 push 都會跑**；只有 push 到 `main` 才更新 `latest` release
-  - `recap.yml`、`ledger.yml`、`ledger-magnet.yml`、`enrecall.yml`、`sweep.yml`、`driveplayer.yml`、`atmos.yml`：push 改到各自資料夾時跑，也可手動
+  - `build.yml`（Toolbox）只忽略 `Screenshots/**`、`Ledger/**`、`LedgerMagnet/**`、`EnRecall/**`、`Sweep/**`、`DrivePlayer/**`、`Atmos/**`、`AIHub/**` 和它們的 workflow，其他改動在**每個分支的每次 push 都會跑**；只有 push 到 `main` 才更新 `latest` release
+  - `recap.yml`、`ledger.yml`、`ledger-magnet.yml`、`enrecall.yml`、`sweep.yml`、`driveplayer.yml`、`atmos.yml`、`aihub.yml`：push 改到各自資料夾時跑，也可手動
   - `screenshots.yml`：只能手動
   - `livecontainer.yml`、`healthmi.yml`：改到 workflow 本身（或 `LiveContainer/**`）時跑，也可手動並指定上游 ref
   - GitHub 的 push 事件偶爾沒觸發，用 workflow_dispatch 手動跑；macOS job 偶爾沒拿到 runner 被取消，重跑即可
-- Recap、Screenshots、Ledger、EnRecall、Sweep 的 workflow 會在模擬器跑單元測試
+- Recap、Screenshots、Ledger、EnRecall、Sweep、AI Hub 的 workflow 會在模擬器跑單元測試（AI Hub 另跑 UI 測試、截圖放 artifact `aihub-screenshots`）
 
 ## 給使用者 IPA 的規則
 
