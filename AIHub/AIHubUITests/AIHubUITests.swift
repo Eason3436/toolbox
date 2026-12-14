@@ -386,6 +386,22 @@ final class AIHubUITests: XCTestCase {
         return byLabel
     }
 
+    /// 往下捲到這段文字出現（列表懶載入，畫面外的列不存在）。`swipeOn` 給 sheet 裡的元素，才不會滑到 sheet 外面。
+    @MainActor
+    @discardableResult
+    private func scrollToText(_ app: XCUIApplication, containing text: String, swipeOn surface: XCUIElement? = nil) -> XCUIElement {
+        let element = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", text))
+            .firstMatch
+        if !element.waitForExistence(timeout: 3) {
+            for _ in 0..<6 where !element.exists {
+                if let surface, surface.exists { surface.swipeUp() } else { app.swipeUp() }
+            }
+        }
+        XCTAssertTrue(element.waitForExistence(timeout: 5), "捲到底也沒有出現：\(text)")
+        return element
+    }
+
     /// 捲到看得到這段文字的列再點。
     @MainActor
     private func tapRow(_ app: XCUIApplication, containing text: String) {
@@ -670,13 +686,16 @@ final class AIHubUITests: XCTestCase {
         _ = waitForText(app, containing: "遺失 1 項")
         snapshot("55-task-handoffs")
         handoff.tap()
-        _ = waitForText(app, containing: "第二章前半筆記")
-        _ = waitForText(app, containing: "沒有傳過去")
+        // 交接詳情是半高 sheet：在 sheet 裡的元素上滑，先展開再往下捲。
+        let firstItem = waitForText(app, containing: "第二章前半筆記")
         sleep(1)
         snapshot("56-handoff-detail")
-        app.swipeUp()
-        _ = waitForText(app, containing: "交接當時的存檔點")
-        snapshot("57-handoff-checkpoint")
+        scrollToText(app, containing: "沒有傳過去", swipeOn: firstItem)
+        sleep(1)
+        snapshot("57-handoff-lost-items")
+        scrollToText(app, containing: "交接當時的存檔點", swipeOn: app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "沒有傳過去")).firstMatch)
+        snapshot("57b-handoff-checkpoint")
         app.buttons["handoffDoneButton"].tap()
 
         // 沒附資料的交接、沒有存檔歷史的任務
@@ -686,10 +705,11 @@ final class AIHubUITests: XCTestCase {
         _ = element(app, "checkpointLatest")
         _ = waitForText(app, containing: "伺服器只提供最新的存檔點")
         element(app, "handoffRow-h3-1").tap()
-        _ = waitForText(app, containing: "這筆交接紀錄沒有附傳遞資料")
-        _ = waitForText(app, containing: "不是交接當時的")
+        let sheetHeader = waitForText(app, containing: "交出")
+        let noPayload = scrollToText(app, containing: "這筆交接紀錄沒有附傳遞資料", swipeOn: sheetHeader)
         sleep(1)
         snapshot("58-handoff-no-payload")
+        scrollToText(app, containing: "不是交接當時的", swipeOn: noPayload)
     }
 
     /// 工作區版本線：第 3 版接在第 1 版後面，第 2 版畫成分支；只能查看與比較。
@@ -716,11 +736,15 @@ final class AIHubUITests: XCTestCase {
         sleep(1)
         snapshot("60-permission-requests")
         request.tap()
-        _ = waitForText(app, containing: "App 不能核准或拒絕")
+        XCTAssertTrue(app.descendants(matching: .any)["permissionRequestDetail"].firstMatch.waitForExistence(timeout: 10)
+            || app.navigationBars["核准要求"].waitForExistence(timeout: 5), "要推進核准要求詳情")
+        sleep(1)
+        snapshot("61-permission-detail")
+        scrollToText(app, containing: "App 不能核准或拒絕這個要求")
         XCTAssertFalse(app.buttons["核准"].exists, "不能有本機核准")
         XCTAssertFalse(app.buttons["拒絕"].exists, "不能有本機拒絕")
         sleep(1)
-        snapshot("61-permission-detail")
+        snapshot("61b-permission-read-only-note")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.descendants(matching: .any)["permissionRequest-fx-perm-1"].waitForExistence(timeout: 5))
     }

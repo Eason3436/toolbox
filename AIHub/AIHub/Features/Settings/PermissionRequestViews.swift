@@ -157,8 +157,9 @@ struct PermissionRequestDetailView: View {
                     }
                 }
                 LabeledContent("狀態", value: expired ? "已過期（等待核准時到期）" : request.state.label)
+                // 用一段 Text 放圖示：LabeledContent 裡放 Label 會多出一行空白、分隔線也會對到標籤文字。
                 LabeledContent("風險") {
-                    Label(request.risk.label, systemImage: request.risk.systemImage)
+                    Text("\(Image(systemName: request.risk.systemImage)) \(request.risk.label)")
                         .foregroundStyle(request.risk.tint)
                 }
                 LabeledContent("範圍", value: request.scope?.label ?? "沒有標示")
