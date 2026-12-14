@@ -18,6 +18,8 @@ public struct OverviewResponse: Decodable, Sendable, Equatable {
     public var agents: [HubAgent]
     public var preferences: ContinuityPreferences?
     public var testGrants: [TestGrant]
+    /// Agent 的核准要求。nil＝伺服器的回應沒有這個欄位（目前 ai-hub-ios 沒提供）；[]＝有欄位但沒有要求。
+    public var permissionRequests: [PermissionRequest]?
     /// 有幾筆子項目格式不符被略過（畫面要提示「部分資料無法顯示」）。
     public var skippedItemCount: Int
 
@@ -63,6 +65,13 @@ public struct OverviewResponse: Decodable, Sendable, Equatable {
             taskCounts = nil
         }
         preferences = try? container.decodeIfPresent(ContinuityPreferences.self, forKey: .preferences)
+        if let root = (try? decoder.singleValueContainer().decode(JSONValue.self)).flatMap(JSONReader.init),
+           let parsed = PermissionRequest.list(from: root) {
+            permissionRequests = parsed.requests
+            skippedItemCount += parsed.skipped
+        } else {
+            permissionRequests = nil
+        }
     }
 
     public init(
@@ -76,6 +85,7 @@ public struct OverviewResponse: Decodable, Sendable, Equatable {
         agents: [HubAgent],
         preferences: ContinuityPreferences?,
         testGrants: [TestGrant],
+        permissionRequests: [PermissionRequest]? = nil,
         skippedItemCount: Int = 0
     ) {
         self.capturedAt = capturedAt
@@ -88,6 +98,7 @@ public struct OverviewResponse: Decodable, Sendable, Equatable {
         self.agents = agents
         self.preferences = preferences
         self.testGrants = testGrants
+        self.permissionRequests = permissionRequests
         self.skippedItemCount = skippedItemCount
     }
 }

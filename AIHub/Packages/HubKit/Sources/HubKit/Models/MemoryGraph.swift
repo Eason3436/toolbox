@@ -104,8 +104,19 @@ public struct MemoryGraphNode: Sendable, Hashable, Identifiable {
     public var revision: Int?
     public var updatedAt: Date?
     public var scope: String?
+    /// 以下都是伺服器有給才有；沒有就不顯示，不推算。
+    /// 原始來源（例如 Notion 頁面）。
+    public var source: MemorySource?
+    /// 寫入或最後修改的 Agent。
+    public var author: String?
+    /// 透過哪個工具寫入（例如 save_memory）。
+    public var tool: String?
+    /// 被讀取／使用的次數。
+    public var useCount: Int?
+    public var lastUsedAt: Date?
 
-    public init(id: String, memoryKey: String? = nil, title: String, visibility: MemoryVisibility?, revision: Int? = nil, updatedAt: Date? = nil, scope: String?) {
+    public init(id: String, memoryKey: String? = nil, title: String, visibility: MemoryVisibility?, revision: Int? = nil, updatedAt: Date? = nil, scope: String?,
+                source: MemorySource? = nil, author: String? = nil, tool: String? = nil, useCount: Int? = nil, lastUsedAt: Date? = nil) {
         self.id = id
         self.memoryKey = memoryKey
         self.title = title
@@ -113,6 +124,11 @@ public struct MemoryGraphNode: Sendable, Hashable, Identifiable {
         self.revision = revision
         self.updatedAt = updatedAt
         self.scope = scope
+        self.source = source
+        self.author = author
+        self.tool = tool
+        self.useCount = useCount
+        self.lastUsedAt = lastUsedAt
     }
 
     init?(reader: JSONReader) {
@@ -124,6 +140,16 @@ public struct MemoryGraphNode: Sendable, Hashable, Identifiable {
         revision = reader.int("revision")
         updatedAt = reader.date("updated_at")
         scope = reader.string("scope", "group", "category")
+        source = MemorySource.parse(reader)
+        author = reader.string("updated_by", "created_by", "last_editor", "actor", "author", "agent")
+        tool = reader.string("via", "tool", "via_tool", "source_tool", "created_via", "written_via")
+        useCount = reader.int("use_count", "uses", "usage_count", "access_count", "read_count")
+        lastUsedAt = reader.date("last_used_at", "last_accessed_at", "last_read_at")
+    }
+
+    /// 伺服器有沒有給來源、作者或工具資訊。
+    public var hasProvenance: Bool {
+        source != nil || author != nil || tool != nil || useCount != nil || lastUsedAt != nil
     }
 
     public var displayTitle: String {
@@ -279,6 +305,36 @@ public struct MemoryGraph: Decodable, Sendable, Equatable {
 
     public func group(scope: String) -> MemoryScopeGroup? {
         groups.first { $0.scope == scope }
+    }
+
+    /// 這份圖譜裡出現的關聯種類（固定順序：App 支援的四種在前）。
+    public var relationKinds: [MemoryRelation] {
+        var seen = Set<String>()
+        var result: [MemoryRelation] = []
+        for relation in MemoryRelation.supported + links.map(\.relation) where links.contains(where: { $0.relation == relation }) {
+            if seen.insert(relation.rawValue).inserted { result.append(relation) }
+        }
+        return result
+    }
+
+    /// 只留指定種類的關聯（節點不變）。nil 代表全部。只影響畫面，不改伺服器資料。
+    public func keepingRelations(_ kinds: Set<String>?) -> MemoryGraph {
+        guard let kinds else { return self }
+        var copy = self
+        copy.links = links.filter { kinds.contains($0.relation.rawValue) }
+        return copy
+    }
+
+    /// 某筆記憶各種關聯的數量。
+    public func relationCounts(for memoryID: String) -> [(relation: MemoryRelation, count: Int)] {
+        var counts: [String: (MemoryRelation, Int)] = [:]
+        var order: [String] = []
+        for link in links where link.involves(memoryID) {
+            let key = link.relation.rawValue
+            if counts[key] == nil { order.append(key) }
+            counts[key, default: (link.relation, 0)].1 += 1
+        }
+        return order.compactMap { counts[$0] }.map { (relation: $0.0, count: $0.1) }
     }
 }
 

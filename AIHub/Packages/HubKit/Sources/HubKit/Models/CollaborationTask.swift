@@ -437,7 +437,8 @@ public struct TaskTimelineEntry: Sendable, Hashable, Identifiable {
     }
 }
 
-/// 一次交接。
+/// 一次交接。除了誰交給誰，伺服器有給的話也帶著當時傳遞的資料（檔案、來源、事實、決定、待辦）
+/// 和交接當時的 checkpoint；沒有給就是空的，畫面要說「這筆交接沒有附傳遞資料」，不拿目前的 checkpoint 冒充。
 public struct TaskHandoff: Sendable, Hashable, Identifiable {
     public var id: String
     public var from: String?
@@ -445,27 +446,187 @@ public struct TaskHandoff: Sendable, Hashable, Identifiable {
     public var at: Date?
     public var note: String?
     public var status: String?
+    /// 交接時傳遞的資料。
+    public var items: [HandoffItem]
+    /// 交接當時的 checkpoint（伺服器有存才有）。
+    public var checkpoint: TaskCheckpoint?
 
-    public init(id: String, from: String?, to: String?, at: Date?, note: String? = nil, status: String? = nil) {
+    public init(id: String, from: String?, to: String?, at: Date?, note: String? = nil, status: String? = nil,
+                items: [HandoffItem] = [], checkpoint: TaskCheckpoint? = nil) {
         self.id = id
         self.from = from
         self.to = to
         self.at = at
         self.note = note
         self.status = status
+        self.items = items
+        self.checkpoint = checkpoint
     }
 
     init?(reader: JSONReader, index: Int) {
         let from = reader.string("from_agent", "from", "source_agent", "handed_off_by")
         let to = reader.string("to_agent", "to", "target_agent", "assigned_to")
         let note = reader.string("note", "summary", "reason", "message", "context")
-        guard from != nil || to != nil || note != nil else { return nil }
+        let items = HandoffItem.parse(reader)
+        guard from != nil || to != nil || note != nil || !items.isEmpty else { return nil }
         id = reader.string("id") ?? "handoff-\(index)"
         self.from = from
         self.to = to
         self.note = note
+        self.items = items
         at = reader.date("created_at", "at", "handed_off_at")
         status = reader.string("status", "state")
+        let snapshot = reader.reader("checkpoint", "checkpoint_snapshot", "snapshot").map(TaskCheckpoint.init(reader:))
+        checkpoint = snapshot?.isEmpty == false ? snapshot : nil
+    }
+
+    /// 有沒有附傳遞資料（項目或當時的 checkpoint）。
+    public var hasCarriedData: Bool {
+        !items.isEmpty || checkpoint != nil
+    }
+
+    /// 交接時遺失（沒傳過去）的項目。
+    public var lostItems: [HandoffItem] { items.filter(\.lost) }
+
+    public var carriedItems: [HandoffItem] { items.filter { !$0.lost } }
+
+    /// 交接已經結束（接受、完成、拒絕、取消）。沒寫狀態的當成還在等。
+    public var isSettled: Bool {
+        guard let status = status?.lowercased() else { return false }
+        return ["accepted", "completed", "done", "rejected", "declined", "cancelled", "canceled", "expired"].contains(status)
+    }
+}
+
+/// 交接時傳遞的一項資料。
+public struct HandoffItem: Sendable, Hashable {
+    public enum Kind: String, Sendable, Hashable, CaseIterable {
+        case file, source, fact, decision, step, note, other
+
+        public var label: String {
+            switch self {
+            case .file: return "檔案"
+            case .source: return "來源"
+            case .fact: return "事實"
+            case .decision: return "決定"
+            case .step: return "待辦"
+            case .note: return "備註"
+            case .other: return "其他"
+            }
+        }
+
+        public var systemImage: String {
+            switch self {
+            case .file: return "doc"
+            case .source: return "link"
+            case .fact: return "lightbulb"
+            case .decision: return "signpost.right"
+            case .step: return "circle.dashed"
+            case .note: return "text.bubble"
+            case .other: return "square.dashed"
+            }
+        }
+
+        init(raw: String?) {
+            switch raw?.lowercased().replacingOccurrences(of: "-", with: "_") {
+            case "file", "files", "artifact", "artifacts", "attachment", "attachments", "document", "doc": self = .file
+            case "source", "sources", "link", "links", "url", "resource", "resources", "reference", "references": self = .source
+            case "fact", "facts", "memory", "memories", "context", "finding", "findings": self = .fact
+            case "decision", "decisions": self = .decision
+            case "step", "steps", "next_step", "next_steps", "todo", "task", "tasks", "remaining": self = .step
+            case "note", "notes", "comment", "comments", "message", "open_issue", "open_issues", "issue", "issues": self = .note
+            default: self = .other
+            }
+        }
+    }
+
+    public var kind: Kind
+    public var text: String
+    public var url: URL?
+    /// 交接時遺失（沒有傳過去）。
+    public var lost: Bool
+    public var lostReason: String?
+
+    public init(kind: Kind, text: String, url: URL? = nil, lost: Bool = false, lostReason: String? = nil) {
+        self.kind = kind
+        self.text = text
+        self.url = url
+        self.lost = lost
+        self.lostReason = lostReason
+    }
+
+    /// 從交接紀錄讀出傳遞資料：items 陣列（每項有 kind）、payload／context 物件裡的分類清單、
+    /// 交接層的 next_steps／decisions／resources，以及 lost_items（遺失的）。
+    static func parse(_ reader: JSONReader) -> [HandoffItem] {
+        var result: [HandoffItem] = []
+        let listKeys = ["items", "carried_items", "handoff_items", "context_items", "payload_items", "carried"]
+        let groupedKeys = ["files", "artifacts", "attachments", "sources", "resources", "facts", "decisions", "next_steps", "open_issues", "notes"]
+        let lostKeys = ["lost_items", "lost", "missing_items", "dropped_items", "missing"]
+
+        func collect(from container: JSONReader) {
+            for key in listKeys {
+                if let array = container.object[key]?.arrayValue {
+                    result += array.compactMap { item(from: $0, defaultKind: nil, lost: false) }
+                }
+            }
+            for key in groupedKeys {
+                if let array = container.object[key]?.arrayValue {
+                    result += array.compactMap { item(from: $0, defaultKind: Kind(raw: key), lost: false) }
+                }
+            }
+            for key in lostKeys {
+                if let array = container.object[key]?.arrayValue {
+                    result += array.compactMap { item(from: $0, defaultKind: nil, lost: true) }
+                }
+            }
+        }
+
+        collect(from: reader)
+        for key in ["payload", "context", "data", "transfer"] {
+            if let nested = reader.reader(key) { collect(from: nested) }
+            if let array = reader.object[key]?.arrayValue {
+                result += array.compactMap { item(from: $0, defaultKind: nil, lost: false) }
+            }
+        }
+        var seen = Set<String>()
+        return result.filter { seen.insert("\($0.kind.rawValue)|\($0.text)|\($0.lost)").inserted }
+    }
+
+    static func item(from value: JSONValue, defaultKind: Kind?, lost: Bool) -> HandoffItem? {
+        if let text = JSONReader.text(value) {
+            return HandoffItem(kind: defaultKind ?? .other, text: text, url: SafeLink.url(from: text), lost: lost)
+        }
+        guard let reader = JSONReader(value) else { return nil }
+        let rawURL = reader.string("url", "href", "link", "path", "source_url")
+        guard let text = reader.string("text", "title", "name", "label", "value", "summary", "description", "content", "decision", "step") ?? rawURL else {
+            return nil
+        }
+        let kind = reader.string("kind", "type", "category").map { Kind(raw: $0) } ?? defaultKind ?? .other
+        let isLost = lost || reader.bool("lost", "missing", "dropped") == true
+        return HandoffItem(
+            kind: kind,
+            text: text,
+            url: rawURL.flatMap(SafeLink.url(from:)),
+            lost: isLost,
+            lostReason: isLost ? reader.string("lost_reason", "reason", "why") : nil
+        )
+    }
+}
+
+/// 交接接力：依時間先後串成 A → B → C（同一個 Agent 連續出現只算一次）。
+public enum HandoffRelay {
+    public static func chain(_ handoffs: [TaskHandoff]) -> [String] {
+        // 詳情裡新的在前；接力要舊的在前。
+        let ordered = CollaborationTaskDetail.sorted(handoffs, by: \.at).reversed()
+        var chain: [String] = []
+        func add(_ agent: String?) {
+            guard let agent = agent?.trimmingCharacters(in: .whitespacesAndNewlines), !agent.isEmpty else { return }
+            if chain.last?.caseInsensitiveCompare(agent) != .orderedSame { chain.append(agent) }
+        }
+        for handoff in ordered {
+            add(handoff.from)
+            add(handoff.to)
+        }
+        return chain
     }
 }
 
@@ -477,12 +638,30 @@ public struct CollaborationTaskDetail: Decodable, Sendable, Equatable {
     public var timeline: [TaskTimelineEntry]
     /// 新的在前。
     public var handoffs: [TaskHandoff]
+    /// 歷次 checkpoint（新的在前）。伺服器沒提供這個欄位時是 nil（只有最新的 checkpoint），不是「沒有歷史」。
+    public var checkpointHistory: [TaskCheckpoint]?
 
-    public init(task: CollaborationTask, checkpoint: TaskCheckpoint?, timeline: [TaskTimelineEntry], handoffs: [TaskHandoff]) {
+    public init(task: CollaborationTask, checkpoint: TaskCheckpoint?, timeline: [TaskTimelineEntry], handoffs: [TaskHandoff],
+                checkpointHistory: [TaskCheckpoint]? = nil) {
         self.task = task
         self.checkpoint = checkpoint
         self.timeline = Self.sorted(timeline, by: \.at)
         self.handoffs = Self.sorted(handoffs, by: \.at)
+        self.checkpointHistory = checkpointHistory.map(Self.newestCheckpointsFirst)
+    }
+
+    /// 依版本號（沒有就依存檔時間）新的在前。
+    static func newestCheckpointsFirst(_ items: [TaskCheckpoint]) -> [TaskCheckpoint] {
+        items.enumerated().sorted { lhs, rhs in
+            let l = lhs.element, r = rhs.element
+            if let a = l.revision, let b = r.revision, a != b { return a > b }
+            switch (l.savedAt, r.savedAt) {
+            case let (a?, b?) where a != b: return a > b
+            case (.some, nil): return true
+            case (nil, .some): return false
+            default: return lhs.offset < rhs.offset
+            }
+        }.map(\.element)
     }
 
     public init(from decoder: any Decoder) throws {
@@ -497,7 +676,11 @@ public struct CollaborationTaskDetail: Decodable, Sendable, Equatable {
         let handoffs = (root.array("handoffs", "handoff_history") ?? []).enumerated().compactMap { index, item in
             JSONReader(item).flatMap { TaskHandoff(reader: $0, index: index) }
         }
-        self.init(task: task, checkpoint: checkpoint, timeline: timeline, handoffs: handoffs)
+        let history = root.array("checkpoints", "checkpoint_history", "checkpoint_versions", "checkpoint_revisions").map { items in
+            items.compactMap { JSONReader($0).map(TaskCheckpoint.init(reader:)) }
+                .filter { !$0.isEmpty || $0.revision != nil || $0.savedAt != nil }
+        }
+        self.init(task: task, checkpoint: checkpoint, timeline: timeline, handoffs: handoffs, checkpointHistory: history)
     }
 
     static func sorted<T>(_ items: [T], by date: KeyPath<T, Date?>) -> [T] {
