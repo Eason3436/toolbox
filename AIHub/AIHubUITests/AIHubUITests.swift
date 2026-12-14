@@ -1,7 +1,7 @@
 import XCTest
 
 /// UI 測試只用 DEBUG 的虛構資料（啟動參數 -AIHubUITestFixtures），不連網、不用真實帳號。
-/// 截圖：CI 設 TEST_RUNNER_SCREENSHOT_DIR，這裡收到的是 SCREENSHOT_DIR，PNG 直接寫到那個資料夾。
+/// 截圖：CI 設 TEST_RUNNER_SCREENSHOT_DIR，這裡收到的是 SCREENSHOT_DIR；ToolboxUITestKit 把 PNG＋元素樹寫到那個資料夾。
 final class AIHubUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -13,11 +13,8 @@ final class AIHubUITests: XCTestCase {
         let raw = name.split(separator: " ").last.map(String.init) ?? "test"
         let testName = raw.trimmingCharacters(in: CharacterSet(charactersIn: "]"))
         // 只把 PNG 資料帶出主執行緒的閉包，不在裡面用 self（Swift 6 會擋）。
-        let png = MainActor.assumeIsolated { XCUIScreen.main.screenshot().pngRepresentation }
-        guard let dir = ProcessInfo.processInfo.environment["SCREENSHOT_DIR"], !dir.isEmpty else { return }
-        let url = URL(fileURLWithPath: dir).appendingPathComponent("zz-failed-\(testName).png")
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? png.write(to: url)
+        // 截圖＋元素樹（ToolboxUITestKit），AI 可以從元素位置判斷失敗原因
+        MainActor.assumeIsolated { ToolboxUITestKit.saveFailure(testName: testName) }
     }
 
     @MainActor
@@ -35,11 +32,8 @@ final class AIHubUITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
-        if let dir = ProcessInfo.processInfo.environment["SCREENSHOT_DIR"], !dir.isEmpty {
-            let url = URL(fileURLWithPath: dir).appendingPathComponent("\(name).png")
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? shot.pngRepresentation.write(to: url)
-        }
+        // PNG＋元素樹寫到 SCREENSHOT_DIR，給共用框架做視覺回歸
+        ToolboxUITestKit.save(shot, name: name)
     }
 
     @MainActor

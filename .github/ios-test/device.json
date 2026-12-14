@@ -1,0 +1,106 @@
+{
+  "$comment": "Toolbox 所有 App 共用的模擬器設定。要改測試裝置只改這裡。不准為了讓測試過而換機型：找不到機型就讓設定步驟失敗並回報。",
+  "device_type": "iPhone 17 Pro Max",
+  "device_type_identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max",
+  "simulator_name": "Toolbox iPhone 17 Pro Max",
+  "runtime": {
+    "preferred": "27.3",
+    "note": "使用者的實機是 iOS 27.3。runner 沒有時用版本最接近的 iOS runtime，並在報告記錄差異。"
+  },
+  "screen_points": {
+    "width": 440,
+    "height": 956,
+    "scale": 3
+  },
+  "language": "zh-Hant-TW",
+  "languages": [
+    "zh-Hant-TW",
+    "en-TW"
+  ],
+  "locale": "zh_TW",
+  "region": "TW",
+  "timezone": "Asia/Taipei",
+  "keyboards": [
+    "en_US@sw=QWERTY;hw=Automatic"
+  ],
+  "keyboard_note": "UI 測試用 typeText 輸入英數字，所以只開英文鍵盤；注音輸入要實機測。",
+  "appearances": [
+    "light",
+    "dark"
+  ],
+  "content_size_default": "large",
+  "status_bar": {
+    "time": "09:41",
+    "dataNetwork": "wifi",
+    "wifiMode": "active",
+    "wifiBars": "3",
+    "cellularMode": "active",
+    "cellularBars": "4",
+    "operatorName": "",
+    "batteryState": "charged",
+    "batteryLevel": "100"
+  },
+  "unsafe_regions_points": {
+    "status_bar": [
+      0,
+      0,
+      440,
+      62
+    ],
+    "dynamic_island": [
+      156,
+      11,
+      128,
+      37
+    ],
+    "home_indicator": [
+      0,
+      922,
+      440,
+      34
+    ]
+  },
+  "visual_masks_points": [
+    {
+      "name": "狀態列（時間、電量、訊號）",
+      "rect": [
+        0,
+        0,
+        440,
+        62
+      ]
+    }
+  ],
+  "visual_thresholds": {
+    "pixel_channel_tolerance": 24,
+    "changed_ratio": 0.0005,
+    "min_region_pixels": 36,
+    "position_tolerance_points": 2.0,
+    "shift_tolerance_px": 2
+  },
+  "needs_real_device": [
+    "相機、掃描、照片權限的真實流程",
+    "磁力計、加速度計、定位等感測器",
+    "耗電、發熱、記憶體壓力與實際效能（模擬器跑在 Mac 的 CPU／GPU 上，數字不能代表 iPhone）",
+    "動畫是否掉幀、ProMotion 120Hz 的流暢度",
+    "觸覺回饋（sensoryFeedback）",
+    "動態島／即時動態的實際顯示（模擬器只能看版面）",
+    "Liquid Glass 的折射與光影質感（模擬器只能做截圖比對）",
+    "注音輸入法、聽寫",
+    "推播、背景執行、BGContinuedProcessingTask 的系統排程",
+    "SideStore／LiveContainer 內的簽名、App Group、Keychain 行為"
+  ],
+  "dynamic_text_patterns": [
+    "[上下]午\\s*\\d{1,2}[:：]\\d{2}",
+    "\\b\\d{1,2}:\\d{2}\\b",
+    "\\d+\\s*(秒|分鐘|分|小時|天|週|個月|年)前",
+    "剛剛",
+    "\\d{4}\\s*年\\s*\\d{1,2}\\s*月\\s*\\d{1,2}\\s*日",
+    "\\d{1,2}\\s*月\\s*\\d{1,2}\\s*日",
+    "(今天|昨天|明天)",
+    "\\d{4}[/-]\\d{1,2}[/-]\\d{1,2}",
+    "\\b\\d+\\s*(sec|min|mins|hr|hrs|hours?|days?)\\s+ago\\b",
+    "\\b(AM|PM)\\b"
+  ],
+  "$comment_dynamic": "dynamic_text_patterns：OCR 認到符合的文字（時間、日期、幾分鐘前）在 Before／After 都遮掉，避免每次跑時間不同就算變化。"
+}

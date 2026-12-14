@@ -1,0 +1,157 @@
+{
+  "$comment": "AI Hub 接入共用測試框架的設定（.github/ios-test/README.md）。只放這個 App 自己的測試清單、畫面對應與特殊設定。",
+  "app": "aihub",
+  "name": "AI Hub",
+  "dir": "AIHub",
+  "project": "AIHub.xcodeproj",
+  "scheme": "AIHub",
+  "xcodegen": true,
+  "version": { "file": "AIHub/project.yml", "key": "MARKETING_VERSION" },
+  "bundle_id": "com.eason3436.aihub",
+
+  "paths": ["AIHub/**", ".github/workflows/aihub.yml"],
+  "shared_paths": [],
+  "test_globs": ["AIHub/AIHubTests/**", "AIHub/Packages/HubKit/Tests/**"],
+  "ui_test_globs": ["AIHub/AIHubUITests/**"],
+  "ui_test_target": "AIHubUITests",
+  "docs_globs": ["AIHub/**/*.md"],
+  "ui_globs": [
+    "AIHub/AIHub/Features/**",
+    "AIHub/AIHub/DesignSystem/**",
+    "AIHub/AIHub/App/**",
+    "AIHub/AIHub/Assets.xcassets/**",
+    "AIHub/AIHub/AppIcon.icon/**"
+  ],
+  "expand_globs": [
+    "AIHub/AIHub/App/**",
+    "AIHub/AIHub/DesignSystem/**",
+    "AIHub/AIHub/Debug/**",
+    "AIHub/AIHub/Core/**",
+    "AIHub/Packages/HubKit/Sources/**",
+    "AIHub/project.yml",
+    "AIHub/Config/**",
+    "AIHub/AIHub/Assets.xcassets/**",
+    ".github/workflows/aihub.yml"
+  ],
+
+  "unit_tests": ["AIHubTests"],
+  "ui_tests": ["AIHubUITests/AIHubUITests"],
+  "gesture_tests": ["AIHubUITests/AIHubGestureUITests"],
+  "smoke_tests": [
+    "AIHubUITests/AIHubUITests/testFiveTabs",
+    "AIHubUITests/AIHubUITests/testLoginFlow"
+  ],
+  "visual_tests": [
+    "AIHubUITests/AIHubUITests/testFiveTabs",
+    "AIHubUITests/AIHubUITests/testWorkspaceDetailAndCompare",
+    "AIHubUITests/AIHubUITests/testMemoryGraphAndTimeline",
+    "AIHubUITests/AIHubUITests/testMemoryEditAndRestore",
+    "AIHubUITests/AIHubUITests/testSharedTaskDetail",
+    "AIHubUITests/AIHubUITests/testAgentNotManageableIsReadOnly",
+    "AIHubUITests/AIHubUITests/testLoginFlow"
+  ],
+  "variants": [
+    { "name": "light", "appearance": "light" },
+    { "name": "dark", "appearance": "dark" },
+    {
+      "name": "xl",
+      "appearance": "light",
+      "content_size": "accessibility-large",
+      "levels": ["release"],
+      "tests": [
+        "AIHubUITests/AIHubUITests/testFiveTabs",
+        "AIHubUITests/AIHubUITests/testSharedTaskDetail"
+      ]
+    }
+  ],
+
+  "features": {
+    "overview": {
+      "paths": ["AIHub/AIHub/Features/Overview/**"],
+      "screens": ["01-overview", "08-overview-dark", "10-overview-large-text", "14-loading", "14b-server-error"],
+      "ui_tests": [
+        "AIHubUITests/AIHubUITests/testFiveTabs",
+        "AIHubUITests/AIHubUITests/testDarkAppearance",
+        "AIHubUITests/AIHubUITests/testAccessibilityTextSize",
+        "AIHubUITests/AIHubUITests/testLoadingSkeletonThenData",
+        "AIHubUITests/AIHubUITests/testServerErrorThenRetry",
+        "AIHubUITests/AIHubGestureUITests/testRapidTabSwitchingSettlesOnLastTab"
+      ]
+    },
+    "workspaces": {
+      "paths": ["AIHub/AIHub/Features/Workspaces/**"],
+      "screens": ["02-workspaces", "06-workspace-detail", "07-compare", "09-detail-dark"],
+      "ui_tests": [
+        "AIHubUITests/AIHubUITests/testWorkspaceDetailAndCompare",
+        "AIHubUITests/AIHubUITests/testDarkAppearance",
+        "AIHubUITests/AIHubUITests/testServerErrorThenRetry"
+      ]
+    },
+    "login": {
+      "paths": ["AIHub/AIHub/Features/Login/**"],
+      "screens": ["12-login", "13-login-error", "16-unconfigured", "17-backend-secret-rejected", "18-login-configured", "14d-session-expired", "15-forbidden"],
+      "ui_tests": [
+        "AIHubUITests/AIHubUITests/testLoginFlow",
+        "AIHubUITests/AIHubUITests/testBackendSetup",
+        "AIHubUITests/AIHubUITests/testSessionExpiredReturnsToLogin",
+        "AIHubUITests/AIHubUITests/testForbiddenIsNotShownAsEmpty",
+        "AIHubUITests/AIHubGestureUITests/testKeyboardShowAndInteractiveDismiss"
+      ]
+    },
+    "agents": {
+      "paths": ["AIHub/AIHub/Features/Agents/**"],
+      "screens": ["19-settings-agents", "20-agent-detail", "21-agent-editing", "22-agent-confirm", "23-agent-saved", "24-agent-conflict", "25-agent-readonly", "26-agent-audit"],
+      "ui_tests": [
+        "AIHubUITests/AIHubUITests/testAgentManagement",
+        "AIHubUITests/AIHubUITests/testAgentConflictReloads",
+        "AIHubUITests/AIHubUITests/testAgentNotManageableIsReadOnly",
+        "AIHubUITests/AIHubUITests/testAgentAuditLog"
+      ]
+    },
+    "settings": {
+      "paths": ["AIHub/AIHub/Features/Settings/**"],
+      "screens": ["05-settings", "05b-settings-more"],
+      "ui_tests": [
+        "AIHubUITests/AIHubUITests/testFiveTabs",
+        "AIHubUITests/AIHubUITests/testAgentAuditLog",
+        "AIHubUITests/AIHubUITests/testAgentManagement"
+      ]
+    },
+    "memories": {
+      "paths": ["AIHub/AIHub/Features/Memories/**"],
+      "screens": ["31-memory-library", "32-memory-detail", "33-memory-editor", "34-memory-saved", "35-memory-versions", "36-memory-version", "37-memory-restored", "38-memory-conflict", "39-memory-create", "40-memory-archive-confirm", "30-memory-timeline"],
+      "ui_tests": [
+        "AIHubUITests/AIHubUITests/testMemoryEditAndRestore",
+        "AIHubUITests/AIHubUITests/testMemoryConflictDoesNotOverwrite",
+        "AIHubUITests/AIHubUITests/testCreateMemory",
+        "AIHubUITests/AIHubUITests/testArchiveNeedsConfirmation",
+        "AIHubUITests/AIHubUITests/testMemoryGraphAndTimeline",
+        "AIHubUITests/AIHubGestureUITests/testScrollPositionPreservedAfterNavigation"
+      ]
+    },
+    "memory_graph": {
+      "paths": ["AIHub/AIHub/Features/MemoryGraph/**"],
+      "screens": ["03-memories", "27-memory-graph", "28-graph-node-list", "29-graph-memory-sheet"],
+      "ui_tests": [
+        "AIHubUITests/AIHubUITests/testMemoryGraphAndTimeline",
+        "AIHubUITests/AIHubGestureUITests/testGraphPinchDragAndInterrupt",
+        "AIHubUITests/AIHubGestureUITests/testSheetDetentsAndDismiss"
+      ]
+    },
+    "tasks": {
+      "paths": ["AIHub/AIHub/Features/Tasks/**"],
+      "screens": ["04-tasks", "04b-recent-tasks", "41-task-center", "42-task-detail", "43-task-detail-outcome", "44-task-detail-timeline", "45-task-waiting", "46-task-requeued"],
+      "ui_tests": [
+        "AIHubUITests/AIHubUITests/testSharedTaskDetail",
+        "AIHubUITests/AIHubUITests/testRequeueWaitingTask",
+        "AIHubUITests/AIHubUITests/testFiveTabs"
+      ]
+    }
+  },
+
+  "mask_identifiers": [],
+  "needs_real_device": [
+    "連真實 AI Hub 後端（CI 只用 DEBUG 虛構資料，不連網）",
+    "Keychain 在 SideStore／LiveContainer 簽名下的行為"
+  ]
+}

@@ -1,0 +1,196 @@
+name: iOS Test (reusable)
+
+# Toolbox 共用的 iOS 模擬器測試（.github/ios-test/README.md）。各 App 的 workflow 用 `uses:` 呼叫，只要給 app。
+# 流程：分流 → 建立 iPhone 17 Pro Max 模擬器（zh-Hant-TW、Asia/Taipei）→ build-for-testing 一次
+#       → 單元測試 → UI 測試（淺色、深色、大字級各一輪）→ 手勢測試（錄影）→ 視覺回歸 → 報告 → 上傳 → 判定
+# 每一步都 if: always()：測試失敗時截圖、錄影、log、報告照樣上傳，最後由 gate 讓 job 失敗。
+on:
+  workflow_call:
+    inputs:
+      app:
+        description: "App 代號（<App>/ios-test.json 的 app）"
+        type: string
+        required: true
+      level:
+        description: "auto／smoke／targeted／ui／animation／full／release"
+        type: string
+        default: auto
+      tests:
+        description: "直接指定測試（逗號分隔，例如 AIHubUITests/AIHubUITests/testFiveTabs）"
+        type: string
+        default: ""
+      app_ref:
+        description: "從另一個 commit／分支取 App 原始碼來測（做 Before／After 對照用）"
+        type: string
+        default: ""
+      app_paths:
+        description: "app_ref 時只換這些路徑（空白分隔，預設整個 App 資料夾）"
+        type: string
+        default: ""
+      before_run:
+        description: "拿這個 run 的截圖當 Before"
+        type: string
+        default: ""
+      publish:
+        description: "把報告 JSON 發佈到 release ios-test-reports"
+        type: boolean
+        default: true
+      runner:
+        type: string
+        default: xcode-27
+      timeout:
+        type: number
+        default: 100
+
+jobs:
+  simulator:
+    name: ${{ inputs.app }}｜iPhone 17 Pro Max 模擬器
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout }}
+    env:
+      APP: ${{ inputs.app }}
+      T: .github/ios-test/scripts/ios_test.py
+      PY: ${{ github.workspace }}/.venv-ios-test/bin/python
+      GH_TOKEN: ${{ github.token }}
+      TOOLBOX_SHA: ${{ github.sha }}
+      TOOLBOX_BRANCH: ${{ github.ref_name }}
+      TOOLBOX_BEFORE: ${{ github.event.before }}
+      TOOLBOX_APP_REF: ${{ inputs.app_ref }}
+      TOOLBOX_BEFORE_RUN: ${{ inputs.before_run }}
+      TOOLBOX_DERIVED_DATA: ${{ github.workspace }}/build-test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 開始時間
+        run: echo "TOOLBOX_JOB_STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+
+      - name: 換成 ${{ inputs.app_ref }} 的 App 原始碼
+        if: inputs.app_ref != ''
+        run: |
+          git fetch origin "${{ inputs.app_ref }}" || true
+          REF=$(git rev-parse --verify -q "origin/${{ inputs.app_ref }}" || git rev-parse "${{ inputs.app_ref }}")
+          PATHS="${{ inputs.app_paths }}"
+          if [ -z "$PATHS" ]; then
+            PATHS=$(python3 -c "import json,glob;print([json.load(open(p))['dir'] for p in glob.glob('*/ios-test.json') if json.load(open(p))['app']=='$APP'][0])")
+          fi
+          echo "從 $REF 取：$PATHS"
+          git checkout "$REF" -- $PATHS
+          echo "TOOLBOX_APP_REF=${{ inputs.app_ref }}@${REF::7}" >> "$GITHUB_ENV"
+
+      - name: Python（Pillow、numpy）與 XcodeGen
+        run: |
+          python3 -m venv .venv-ios-test
+          .venv-ios-test/bin/pip install -q --disable-pip-version-check pillow numpy
+          command -v xcodegen || brew install xcodegen
+
+      - name: 分流（依 git diff 決定測試範圍）
+        id: plan
+        run: $PY $T plan --app "$APP" --level "${{ inputs.level }}" --tests "${{ inputs.tests }}"
+
+      - name: 建立並設定模擬器
+        if: always()
+        run: $PY $T setup
+
+      - name: build-for-testing（只編一次）
+        if: always()
+        run: $PY $T build --app "$APP"
+
+      - name: 單元測試、UI 測試、手勢錄影
+        if: always()
+        run: $PY $T test --app "$APP"
+
+      - name: 錄影關鍵畫面
+        if: always()
+        run: $PY $T media
+
+      - name: 視覺回歸（Before／After／Diff、OCR、版面檢查）
+        if: always()
+        run: $PY $T visual --app "$APP"
+
+      - name: 報告（草稿）
+        if: always()
+        run: $PY $T report --app "$APP" > /dev/null
+
+      - name: 上傳截圖（下次當 Before）
+        id: up_screens
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-${{ inputs.app }}-screens
+          path: ios-test-out/screens
+          retention-days: 60
+          if-no-files-found: ignore
+
+      - name: 上傳視覺比對
+        id: up_visual
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-${{ inputs.app }}-visual
+          path: |
+            ios-test-out/visual
+            ios-test-out/before.json
+            ios-test-out/ocr-*.json
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: 上傳錄影
+        id: up_videos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-${{ inputs.app }}-videos
+          path: |
+            ios-test-out/videos
+            ios-test-out/frames
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: 上傳 log 與 xcresult
+        id: up_logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-${{ inputs.app }}-logs
+          path: |
+            ios-test-out/logs
+            ios-test-out/status
+            ios-test-out/xcresult
+            ios-test-out/env.json
+            ios-test-out/plan.json
+            ios-test-out/timings.json
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: 報告（加上 artifact 連結）
+        if: always()
+        run: |
+          $PY $T artifacts \
+            --add "name=ios-test-${APP}-screens|url=${{ steps.up_screens.outputs.artifact-url }}|retention_days=60|contents=全部截圖＋元素樹（下次的 Before）" \
+            --add "name=ios-test-${APP}-visual|url=${{ steps.up_visual.outputs.artifact-url }}|retention_days=14|contents=Before／After／Diff 對照圖、OCR、visual.json" \
+            --add "name=ios-test-${APP}-videos|url=${{ steps.up_videos.outputs.artifact-url }}|retention_days=14|contents=手勢錄影與關鍵畫面" \
+            --add "name=ios-test-${APP}-logs|url=${{ steps.up_logs.outputs.artifact-url }}|retention_days=14|contents=xcodebuild log、xcresult、狀態檔"
+          $PY $T report --app "$APP" > /dev/null
+
+      - name: 上傳報告
+        id: up_report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-${{ inputs.app }}-report
+          path: ios-test-out/report
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: 發佈報告（summary＋release ios-test-reports）
+        if: always()
+        run: |
+          $PY $T artifacts --add "name=ios-test-${APP}-report|url=${{ steps.up_report.outputs.artifact-url }}|retention_days=30|contents=report.md、report.json、重點圖片（AI 先看這個）"
+          $PY $T report --app "$APP" --summary > /dev/null
+          if [ "${{ inputs.publish }}" = "true" ]; then $PY $T publish --app "$APP" || echo "::warning::報告發佈失敗"; fi
+
+      - name: 判定（編譯／單元／UI／手勢失敗 → job 失敗）
+        if: always()
+        run: $PY $T gate

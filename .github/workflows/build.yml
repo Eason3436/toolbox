@@ -19,6 +19,9 @@ on:
       - ".github/workflows/atmos.yml"
       - "AIHub/**"
       - ".github/workflows/aihub.yml"
+      - ".github/ios-test/**"
+      - ".github/workflows/ios-test.yml"
+      - ".github/workflows/ios-test-app.yml"
   workflow_dispatch:
 
 permissions:

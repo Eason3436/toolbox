@@ -19,3 +19,8 @@ DrivePlayer/Config/Info.plist
 DrivePlayer/Config/Secrets.xcconfig
 DrivePlayer/Packages/Core/.build/
 DrivePlayer/Packages/Core/.swiftpm/
+# 共用 iOS 測試框架的輸出（.github/ios-test）
+ios-test-out/
+.venv-ios-test/
+build-test/
+__pycache__/

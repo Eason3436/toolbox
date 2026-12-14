@@ -1,0 +1,104 @@
+name: iOS Test
+
+# 共用測試框架的中央入口（.github/ios-test/README.md）
+# - push：測試框架本身（.github/ios-test/**、這兩個 workflow）有改時，對所有接入的 App 跑驗證
+#   （同一次 push 也改到某個 App 資料夾的話，那個 App 由它自己的 workflow 跑，這裡不重複）
+# - 手動：任何 App、任何等級（full＝完整測試），也能指定 Before run、換 App 原始碼做對照
+# - 手動 promote_run：把某次 run 的截圖設成使用者核准的視覺基準（只有確認畫面都正確時才做）
+on:
+  push:
+    paths:
+      - ".github/ios-test/**"
+      - ".github/workflows/ios-test.yml"
+      - ".github/workflows/ios-test-app.yml"
+  workflow_dispatch:
+    inputs:
+      app:
+        description: "App 代號（aihub…；all＝全部已接入的 App）"
+        default: all
+      level:
+        description: "測試等級"
+        type: choice
+        options: [auto, smoke, targeted, ui, animation, full, release]
+        default: full
+      tests:
+        description: "只跑這些測試（逗號分隔，可留空）"
+        default: ""
+      app_ref:
+        description: "用另一個 commit／分支的 App 原始碼測（可留空）"
+        default: ""
+      app_paths:
+        description: "app_ref 時只換這些路徑（空白分隔，可留空）"
+        default: ""
+      before_run:
+        description: "拿這個 run 的截圖當 Before（可留空）"
+        default: ""
+      promote_run:
+        description: "【使用者核准】把這個 run 的截圖設成 app 的視覺基準（填了就只做這件事）"
+        default: ""
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: ios-test-${{ github.ref }}-${{ inputs.app || 'push' }}
+  cancel-in-progress: true
+
+jobs:
+  route:
+    if: ${{ !inputs.promote_run }}
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.route.outputs.apps }}
+      any: ${{ steps.route.outputs.any }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 哪些 App 要測
+        id: route
+        env:
+          TOOLBOX_BEFORE: ${{ github.event.before }}
+        run: |
+          python3 .github/ios-test/scripts/ios_test.py plan --repo \
+            --app "${{ inputs.app || '' }}" --exclude-apps-changed-in-own-workflow
+
+  framework-tests:
+    if: ${{ !inputs.promote_run }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 框架自己的單元測試（分流、log 解析、視覺比對）
+        run: |
+          python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q pillow numpy
+          /tmp/venv/bin/python -m unittest discover -s .github/ios-test/scripts/tests -v
+
+  test:
+    needs: route
+    if: needs.route.outputs.any == 'true'
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        app: ${{ fromJson(needs.route.outputs.apps) }}
+    uses: ./.github/workflows/ios-test-app.yml
+    with:
+      app: ${{ matrix.app }}
+      level: ${{ inputs.level || 'auto' }}
+      tests: ${{ inputs.tests || '' }}
+      app_ref: ${{ inputs.app_ref || '' }}
+      app_paths: ${{ inputs.app_paths || '' }}
+      before_run: ${{ inputs.before_run || '' }}
+
+  promote:
+    if: ${{ inputs.promote_run }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 設定核准基準（使用者手動觸發）
+        run: python3 .github/ios-test/scripts/ios_test.py promote --app "${{ inputs.app }}" --run "${{ inputs.promote_run }}"

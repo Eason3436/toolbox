@@ -75,6 +75,9 @@ targets:
     platform: iOS
     sources:
       - path: AIHubUITests
+      # Toolbox 共用 UI 測試工具：截圖＋元素樹、錄影標記（.github/ios-test/README.md）
+      - path: ../.github/ios-test/swift
+        group: ToolboxUITestKit
     dependencies:
       - target: AIHub
     settings:

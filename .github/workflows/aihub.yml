@@ -3,9 +3,29 @@ name: AIHub
 # AI Hub：AI Hub 後端的原生 iOS 管理介面（接已部署的 ai-hub-ios：總覽／工作區、V2 Agent 管理、V3 記憶管理、V4 Memory Graph、V5 共用任務中心）。
 # core-tests：純 Swift 的 HubKit（模型、日期、API Client、登入、版本比較、Markdown、力導向佈局）在 Linux 跑單元測試。
 # build：Xcode 27 編譯 Release 未簽名 IPA，檢查 Release 沒有虛構資料，發佈到 aihub-latest。
-# tests：模擬器跑 App 單元測試與 UI 測試（只用 DEBUG 的虛構資料，不連網），截圖上傳成 artifact。
+# tests：共用測試框架（.github/workflows/ios-test-app.yml）：iPhone 17 Pro Max 模擬器、依 diff 分流，
+#        單元／UI／手勢錄影／視覺回歸，報告與截圖上傳成 artifact。只用 DEBUG 的虛構資料，不連網。
+#        UI 測試失敗會讓這個 job 失敗（以前是 continue-on-error，失敗也顯示綠燈）。build／發佈不受影響。
 on:
   workflow_dispatch:
+    inputs:
+      level:
+        description: "測試等級（auto＝依 diff 分流；full＝全部 UI 測試＋淺深色視覺回歸＋手勢錄影）"
+        type: choice
+        options: [auto, smoke, targeted, ui, animation, full, release]
+        default: auto
+      tests:
+        description: "只跑這些測試（逗號分隔，可留空）"
+        default: ""
+      app_ref:
+        description: "用另一個 commit／分支的 App 原始碼測（Before／After 對照用，可留空）"
+        default: ""
+      app_paths:
+        description: "app_ref 時只換這些路徑（空白分隔，預設整個 AIHub）"
+        default: ""
+      before_run:
+        description: "拿這個 run 的截圖當 Before（可留空）"
+        default: ""
   push:
     paths:
       - "AIHub/**"
@@ -13,6 +33,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: aihub-${{ github.ref }}
@@ -124,88 +145,11 @@ jobs:
             --prerelease
 
   tests:
-    runs-on: xcode-27
-    timeout-minutes: 50
-    defaults:
-      run:
-        working-directory: AIHub
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Generate Xcode project
-        run: |
-          brew install xcodegen
-          xcodegen generate
-
-      - name: Pick simulator
-        id: sim
-        run: |
-          DEST=$(xcrun simctl list devices available -j | python3 -c "
-          import json, sys
-          d = json.load(sys.stdin)['devices']
-          phones = [(k, x) for k, v in d.items() if 'iOS' in k for x in v if 'iPhone' in x['name']]
-          pro = [p for p in phones if 'Pro' in p[1]['name'] and 'Max' not in p[1]['name']]
-          print((pro or phones)[-1][1]['udid'])
-          ")
-          echo "udid=$DEST" >> "$GITHUB_OUTPUT"
-          xcrun simctl list devices available | grep "$DEST"
-
-      - name: Build for testing
-        run: |
-          STATUS=0
-          xcodebuild build-for-testing \
-            -project AIHub.xcodeproj \
-            -scheme AIHub \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath build-test \
-            CODE_SIGNING_ALLOWED=NO > build-test.log 2>&1 || STATUS=$?
-          grep -E "error:" build-test.log | sort -u | head -100 || true
-          tail -3 build-test.log
-          exit $STATUS
-
-      - name: Unit tests
-        run: |
-          STATUS=0
-          xcodebuild test-without-building \
-            -project AIHub.xcodeproj \
-            -scheme AIHub \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath build-test \
-            -only-testing:AIHubTests \
-            CODE_SIGNING_ALLOWED=NO > test.log 2>&1 || STATUS=$?
-          grep -E "(error:|failed|passed|skipped|Executed)" test.log | tail -80 || true
-          exit $STATUS
-
-      - name: UI tests (fixtures + screenshots)
-        continue-on-error: true
-        env:
-          TEST_RUNNER_SCREENSHOT_DIR: ${{ github.workspace }}/AIHub/screenshots
-        run: |
-          mkdir -p screenshots
-          STATUS=0
-          xcodebuild test-without-building \
-            -project AIHub.xcodeproj \
-            -scheme AIHub \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath build-test \
-            -only-testing:AIHubUITests \
-            CODE_SIGNING_ALLOWED=NO > ui-test.log 2>&1 || STATUS=$?
-          grep -E "(error:|failed|passed|Executed)" ui-test.log | tail -80 || true
-          ls -la screenshots || true
-          exit $STATUS
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: aihub-test-logs
-          path: |
-            AIHub/build-test.log
-            AIHub/test.log
-            AIHub/ui-test.log
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: aihub-screenshots
-          path: AIHub/screenshots
-          if-no-files-found: ignore
+    uses: ./.github/workflows/ios-test-app.yml
+    with:
+      app: aihub
+      level: ${{ inputs.level || 'auto' }}
+      tests: ${{ inputs.tests || '' }}
+      app_ref: ${{ inputs.app_ref || '' }}
+      app_paths: ${{ inputs.app_paths || '' }}
+      before_run: ${{ inputs.before_run || '' }}
