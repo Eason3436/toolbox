@@ -112,6 +112,8 @@ struct MemoryGraphView: View {
         let offset = model.offset
         let focus = model.focusSet
         let selected = model.selectedIndex
+        let relationFilter = model.relationFilter
+        let showCategoryLines = model.showCategoryLines
         return Canvas { context, size in
             MemoryGraphRenderer(
                 scene: scene,
@@ -119,7 +121,9 @@ struct MemoryGraphView: View {
                 scale: scale,
                 offset: offset,
                 focus: focus,
-                selected: selected
+                selected: selected,
+                relationFilter: relationFilter,
+                showCategoryLines: showCategoryLines
             )
             .draw(in: &context, size: size)
         }
@@ -242,6 +246,10 @@ struct MemoryGraphView: View {
                         Label("私人已隱藏", systemImage: "lock")
                             .labelStyle(.titleAndIcon)
                     }
+                    if model.isRelationFiltered {
+                        Label("線已篩選", systemImage: "line.3.horizontal.decrease")
+                            .labelStyle(.titleAndIcon)
+                    }
                     if model.isLoading {
                         ProgressView()
                             .controlSize(.mini)
@@ -287,8 +295,24 @@ struct MemoryGraphView: View {
         if let scene = model.scene, !scene.nodes.isEmpty {
             GlassEffectContainer(spacing: HubSpacing.xs) {
                 VStack(spacing: HubSpacing.xs) {
+                    Button {
+                        model.recenter()
+                    } label: {
+                        Text(Double(model.zoomPercent) / 100, format: .percent.precision(.fractionLength(0)))
+                            .font(.caption2.weight(.semibold))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .frame(width: 36, height: 22)
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                    .accessibilityLabel("縮放 \((Double(model.zoomPercent) / 100).formatted(.percent.precision(.fractionLength(0))))")
+                    .accessibilityHint("重新置中")
+                    .accessibilityIdentifier("graphZoomLabel")
                     controlButton("plus.magnifyingglass", label: "放大") { model.zoom(by: 1.35) }
                     controlButton("minus.magnifyingglass", label: "縮小") { model.zoom(by: 1 / 1.35) }
+                    relationFilterMenu
                     controlButton("scope", label: "重新置中", identifier: "graphRecenterButton") { model.recenter() }
                     controlButton("list.bullet", label: "節點清單", identifier: "graphNodeListButton") { sheet = .nodeList }
                     controlButton("info.circle", label: "圖例", identifier: "graphLegendButton") { showingLegend = true }
@@ -300,6 +324,43 @@ struct MemoryGraphView: View {
             }
             .padding(HubSpacing.m)
         }
+    }
+
+    /// 只顯示某幾種關聯、隱藏分類虛線（只影響畫面，節點位置不變）。
+    private var relationFilterMenu: some View {
+        Menu {
+            Section("關聯（實線）") {
+                ForEach(model.relationKinds, id: \.rawValue) { relation in
+                    Toggle(isOn: Binding(
+                        get: { model.showsRelation(relation) },
+                        set: { _ in model.toggleRelation(relation) }
+                    )) {
+                        Label(relation.label, systemImage: relation.systemImage)
+                    }
+                }
+                if model.relationKinds.isEmpty {
+                    Text("圖上沒有關聯")
+                }
+            }
+            Section("分類（虛線，不是關聯）") {
+                Toggle(isOn: Binding(get: { model.showCategoryLines }, set: { model.showCategoryLines = $0 })) {
+                    Label("顯示分類虛線", systemImage: "ellipsis")
+                }
+            }
+            if model.isRelationFiltered {
+                Button("全部顯示", systemImage: "arrow.counterclockwise") {
+                    model.showAllRelations()
+                }
+            }
+        } label: {
+            Image(systemName: model.isRelationFiltered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+                .font(.body.weight(.medium))
+                .frame(width: 22, height: 22)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .accessibilityLabel(model.isRelationFiltered ? "篩選連線（已套用）" : "篩選連線")
+        .accessibilityIdentifier("graphRelationFilter")
     }
 
     private func controlButton(_ systemImage: String, label: String, identifier: String? = nil, action: @escaping () -> Void) -> some View {
@@ -318,42 +379,86 @@ struct MemoryGraphView: View {
     private var focusCard: some View {
         if let index = model.selectedIndex, let scene = model.scene, scene.nodes.indices.contains(index) {
             let node = scene.nodes[index]
-            HStack(spacing: HubSpacing.s) {
-                Circle()
-                    .fill(MemoryPalette.color(node.groupIndex))
-                    .frame(width: 10, height: 10)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(node.label)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                    Text(focusSubtitle(node, index: index, scene: scene))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if let memory = node.memory {
-                    Button("詳情") {
-                        sheet = .memory(MemoryRoute(id: memory.id, title: memory.displayTitle))
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: HubSpacing.s) {
+                    Circle()
+                        .fill(MemoryPalette.color(node.groupIndex))
+                        .frame(width: 10, height: 10)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(node.label)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(2)
+                        Text(focusSubtitle(node, index: index, scene: scene))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    if let memory = node.memory {
+                        Button("詳情") {
+                            sheet = .memory(MemoryRoute(id: memory.id, title: memory.displayTitle))
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.subheadline.weight(.medium))
+                    }
+                    Button {
+                        model.select(nil)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.borderless)
-                    .font(.subheadline.weight(.medium))
+                    .accessibilityLabel("取消聚焦")
                 }
-                Button {
-                    model.select(nil)
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+                if let memory = node.memory {
+                    focusDetails(memory)
                 }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("取消聚焦")
             }
             .padding(.horizontal, HubSpacing.s)
             .padding(.vertical, HubSpacing.xs)
-            .glassEffect(.regular, in: Capsule())
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: HubRadius.inner, style: .continuous))
             .padding(HubSpacing.m)
-            .frame(maxWidth: 320, alignment: .leading)
+            .frame(maxWidth: 360, alignment: .leading)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("graphFocusCard")
+        }
+    }
+
+    /// 聚焦記憶的分享範圍、版本、更新時間、各種關聯數，以及伺服器有給才顯示的來源／作者／工具。
+    @ViewBuilder
+    private func focusDetails(_ memory: MemoryGraphNode) -> some View {
+        let counts = model.relationCounts(for: memory.id)
+        HubFlowLayout(spacing: 6) {
+            MemoryVisibilityBadge(visibility: memory.visibility)
+            if let revision = memory.revision {
+                HubBadge(text: "版本 \(revision)", systemImage: "number")
+            }
+            if let updated = memory.updatedAt {
+                HubBadge(text: HubTime.relative(updated), systemImage: "clock")
+            }
+            ForEach(counts, id: \.relation.rawValue) { item in
+                HubBadge(text: "\(item.relation.label) \(item.count)", systemImage: item.relation.systemImage)
+            }
+        }
+        if memory.hasProvenance {
+            VStack(alignment: .leading, spacing: 2) {
+                if let source = memory.source {
+                    Label("來源：\(source.label)", systemImage: source.isNotion ? "doc.richtext" : "link")
+                }
+                if let author = memory.author {
+                    Label("寫入：\(AgentIdentity(author).displayName)", systemImage: "person.crop.circle")
+                }
+                if let tool = memory.tool {
+                    Label("經由：\(AgentCapability.label(for: tool))", systemImage: "wrench.and.screwdriver")
+                }
+                if let uses = memory.useCount {
+                    Label("使用 \(uses.formatted()) 次\(memory.lastUsedAt.map { "・最後 \(HubTime.relative($0))" } ?? "")", systemImage: "chart.bar")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("graphFocusProvenance")
         }
     }
 
@@ -379,6 +484,8 @@ struct MemoryGraphRenderer {
     let offset: CGSize
     let focus: Set<Int>?
     let selected: Int?
+    var relationFilter: Set<String>? = nil
+    var showCategoryLines = true
 
     private func screen(_ index: Int, in size: CGSize) -> CGPoint {
         let point = positions[index]
@@ -402,7 +509,7 @@ struct MemoryGraphRenderer {
         // 分類連線：虛線、很淡（只表示同分類，不是關聯）。
         var category = Path()
         var categoryFocused = Path()
-        for edge in scene.edges where edge.link == nil {
+        for edge in scene.edges where edge.link == nil && showCategoryLines {
             let a = screen(edge.source, in: size), b = screen(edge.target, in: size)
             if dimmed, inFocus(edge.source), inFocus(edge.target) {
                 categoryFocused.move(to: a)
@@ -419,6 +526,7 @@ struct MemoryGraphRenderer {
         // 關聯：實線，有方向的畫箭頭。
         for edge in scene.edges {
             guard let link = edge.link else { continue }
+            if let relationFilter, !relationFilter.contains(link.relation.rawValue) { continue }
             let a = screen(edge.source, in: size), b = screen(edge.target, in: size)
             let highlighted = dimmed && inFocus(edge.source) && inFocus(edge.target)
             let color: Color = highlighted ? .accentColor : Color.primary.opacity(dimmed ? 0.1 : 0.42)
@@ -562,19 +670,23 @@ struct MemoryGraphLegend: View {
 struct MemoryGraphNodeList: View {
     let model: MemoryGraphModel
     let open: (String, String) -> Void
+    @State private var filter = ""
 
     var body: some View {
         NavigationStack {
             List {
                 if let scene = model.scene {
                     ForEach(scene.groups) { group in
-                        Section {
-                            ForEach(memories(in: group.scope, scene: scene), id: \.index) { item in
-                                row(item.node, index: item.index, scene: scene)
+                        let items = memories(in: group.scope, scene: scene)
+                        if !items.isEmpty {
+                            Section {
+                                ForEach(items, id: \.index) { item in
+                                    row(item.node, index: item.index, scene: scene)
+                                }
+                            } header: {
+                                Label(group.title, systemImage: "circle.fill")
+                                    .foregroundStyle(MemoryPalette.color(group.colorIndex))
                             }
-                        } header: {
-                            Label(group.title, systemImage: "circle.fill")
-                                .foregroundStyle(MemoryPalette.color(group.colorIndex))
                         }
                     }
                     let orphans = memories(in: nil, scene: scene)
@@ -589,13 +701,27 @@ struct MemoryGraphNodeList: View {
             }
             .navigationTitle("節點清單")
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .always), prompt: "在圖上找記憶")
+            .overlay {
+                if let scene = model.scene, !filter.trimmingCharacters(in: .whitespaces).isEmpty,
+                   scene.memoryIndex.values.allSatisfy({ index in scene.nodes[index].memory.map { !matches($0) } ?? true }) {
+                    ContentUnavailableView.search(text: filter)
+                }
+            }
         }
+    }
+
+    /// 只在已經畫出來的節點裡找（標題、key、分類）；要找全部記憶請用上方的搜尋。
+    private func matches(_ node: MemoryGraphNode) -> Bool {
+        let text = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return true }
+        return [node.displayTitle, node.memoryKey ?? "", node.scope ?? ""].contains { $0.localizedCaseInsensitiveContains(text) }
     }
 
     private func memories(in scope: String?, scene: MemoryGraphScene) -> [(index: Int, node: MemoryGraphNode)] {
         scene.memoryIndex.values
             .compactMap { index -> (index: Int, node: MemoryGraphNode)? in
-                guard let node = scene.nodes[index].memory else { return nil }
+                guard let node = scene.nodes[index].memory, matches(node) else { return nil }
                 if let scope {
                     return node.scope == scope ? (index: index, node: node) : nil
                 }

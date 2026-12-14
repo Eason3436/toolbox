@@ -17,6 +17,7 @@ final class FixtureCollabBackend: @unchecked Sendable {
         var checkpoint: TaskCheckpoint?
         var timeline: [TaskTimelineEntry]
         var handoffs: [TaskHandoff]
+        var checkpointHistory: [TaskCheckpoint]?
     }
 
     private let lock = NSLock()
@@ -35,7 +36,9 @@ final class FixtureCollabBackend: @unchecked Sendable {
         }
         links = FixtureCollabData.links
         for seed in FixtureCollabData.tasks(now: now) {
-            tasks[seed.task.id] = StoredTask(task: seed.task, checkpoint: seed.checkpoint, timeline: seed.timeline, handoffs: seed.handoffs)
+            tasks[seed.task.id] = StoredTask(
+                task: seed.task, checkpoint: seed.checkpoint, timeline: seed.timeline, handoffs: seed.handoffs, checkpointHistory: seed.checkpointHistory
+            )
             taskOrder.append(seed.task.id)
         }
     }
@@ -221,9 +224,13 @@ final class FixtureCollabBackend: @unchecked Sendable {
     }
 
     private static func graphNode(_ record: MemoryRecord) -> MemoryGraphNode {
-        MemoryGraphNode(
+        // 只有部分節點帶寫入者／工具／使用次數，用來測「有才顯示」。
+        let provenance = FixtureCollabData.graphProvenance[record.id]
+        return MemoryGraphNode(
             id: record.id, memoryKey: record.memoryKey, title: record.title, visibility: record.visibility,
-            revision: record.revision, updatedAt: record.updatedAt, scope: record.scope
+            revision: record.revision, updatedAt: record.updatedAt, scope: record.scope,
+            source: record.source, author: provenance?.author, tool: provenance?.tool, useCount: provenance?.uses,
+            lastUsedAt: provenance.map { _ in record.updatedAt ?? .now }
         )
     }
 
@@ -273,7 +280,10 @@ final class FixtureCollabBackend: @unchecked Sendable {
     func taskDetail(id: String) throws(HubAPIError) -> CollaborationTaskDetail {
         let result: Result<CollaborationTaskDetail, HubAPIError> = lock.withLock {
             guard let stored = tasks[id] else { return .failure(.forbidden(serverMessage: "task not found")) }
-            return .success(CollaborationTaskDetail(task: stored.task, checkpoint: stored.checkpoint, timeline: stored.timeline, handoffs: stored.handoffs))
+            return .success(CollaborationTaskDetail(
+                task: stored.task, checkpoint: stored.checkpoint, timeline: stored.timeline, handoffs: stored.handoffs,
+                checkpointHistory: stored.checkpointHistory
+            ))
         }
         return try result.get()
     }
@@ -388,7 +398,15 @@ enum FixtureCollabData {
         var checkpoint: TaskCheckpoint?
         var timeline: [TaskTimelineEntry]
         var handoffs: [TaskHandoff]
+        /// nil＝伺服器沒給存檔歷史。
+        var checkpointHistory: [TaskCheckpoint]? = nil
     }
+
+    /// 記憶圖譜節點的寫入者、工具、使用次數（虛構）。
+    static let graphProvenance: [String: (author: String, tool: String, uses: Int)] = [
+        studyPlanID: ("claude", "save_memory", 12),
+        handoffID: ("muse", "handoff_task", 4),
+    ]
 
     static let scopeTitles: [String: String] = [
         "study": "學習",
@@ -483,6 +501,28 @@ enum FixtureCollabData {
         let hour: TimeInterval = 3600
         let calendar = Calendar.current
         let todayEvening = calendar.date(bySettingHour: 21, minute: 0, second: 0, of: now) ?? now.addingTimeInterval(hour * 4)
+        let task1Latest = TaskCheckpoint(
+            category: "學習", summary: "已讀完第二章前半，整理出三個重點。",
+            completedSteps: [TaskChecklistItem(text: "讀完第二章前半", agent: "dot", at: now.addingTimeInterval(-hour * 20)), TaskChecklistItem(text: "列出三個重點", agent: "claude", at: now.addingTimeInterval(-hour * 2))],
+            decisions: [TaskDecision(text: "重點用條列，不用段落", reason: "使用者偏好簡短", agent: "claude", at: now.addingTimeInterval(-hour * 2))],
+            resources: [TaskResource(title: "虛構參考書", url: URL(string: "https://example.com/book"), note: "第二章"), TaskResource(title: "圖書館借的紙本（沒有連結）")],
+            nextSteps: [TaskChecklistItem(text: "補上第二章後半"), TaskChecklistItem(text: "排版成一頁")],
+            submission: SubmissionStatus(raw: "not_submitted"), workspaceID: FixtureData.planID.uuidString,
+            revision: 3, savedAt: now.addingTimeInterval(-hour), agent: "claude"
+        )
+        // 交接當時（dot 交給 claude 前）的存檔點，也是歷史裡的第 2 版。
+        let task1AtHandoff = TaskCheckpoint(
+            category: "學習", summary: "讀完第二章前半，後半還沒讀。",
+            completedSteps: [TaskChecklistItem(text: "讀完第二章前半", agent: "dot", at: now.addingTimeInterval(-hour * 20))],
+            resources: [TaskResource(title: "虛構參考書", url: URL(string: "https://example.com/book"), note: "第二章")],
+            nextSteps: [TaskChecklistItem(text: "列出三個重點"), TaskChecklistItem(text: "補上第二章後半")],
+            revision: 2, savedAt: now.addingTimeInterval(-hour * 3), agent: "dot"
+        )
+        let task1First = TaskCheckpoint(
+            category: "學習", summary: "建立任務，先讀第二章。",
+            nextSteps: [TaskChecklistItem(text: "讀完第二章前半"), TaskChecklistItem(text: "畫重點")],
+            revision: 1, savedAt: now.addingTimeInterval(-hour * 29), agent: "dot"
+        )
         return [
             TaskSeed(
                 task: CollaborationTask(
@@ -492,22 +532,25 @@ enum FixtureCollabData {
                     submission: SubmissionStatus(raw: "not_submitted"), workspaceID: FixtureData.planID.uuidString,
                     createdAt: now.addingTimeInterval(-hour * 30), updatedAt: now.addingTimeInterval(-hour)
                 ),
-                checkpoint: TaskCheckpoint(
-                    category: "學習", summary: "已讀完第二章前半，整理出三個重點。",
-                    completedSteps: [TaskChecklistItem(text: "讀完第二章前半", agent: "dot", at: now.addingTimeInterval(-hour * 20)), TaskChecklistItem(text: "列出三個重點", agent: "claude", at: now.addingTimeInterval(-hour * 2))],
-                    decisions: [TaskDecision(text: "重點用條列，不用段落", reason: "使用者偏好簡短", agent: "claude", at: now.addingTimeInterval(-hour * 2))],
-                    resources: [TaskResource(title: "虛構參考書", url: URL(string: "https://example.com/book"), note: "第二章"), TaskResource(title: "圖書館借的紙本（沒有連結）")],
-                    nextSteps: [TaskChecklistItem(text: "補上第二章後半"), TaskChecklistItem(text: "排版成一頁")],
-                    submission: SubmissionStatus(raw: "not_submitted"), workspaceID: FixtureData.planID.uuidString,
-                    revision: 3, savedAt: now.addingTimeInterval(-hour), agent: "claude"
-                ),
+                checkpoint: task1Latest,
                 timeline: [
                     TaskTimelineEntry(id: "t1-1", at: now.addingTimeInterval(-hour * 30), agent: "dot", kind: "create", text: "發現使用者需要整理筆記，建立任務"),
                     TaskTimelineEntry(id: "t1-2", at: now.addingTimeInterval(-hour * 20), agent: "dot", kind: "progress", text: "讀完第二章前半"),
                     TaskTimelineEntry(id: "t1-3", at: now.addingTimeInterval(-hour * 3), agent: "claude", kind: "claim", text: "認領任務", status: TaskStatus(rawValue: "in_progress")),
                     TaskTimelineEntry(id: "t1-4", at: now.addingTimeInterval(-hour * 2), agent: "claude", kind: "decision", text: "決定重點用條列"),
                 ],
-                handoffs: [TaskHandoff(id: "h1-1", from: "dot", to: "claude", at: now.addingTimeInterval(-hour * 3), note: "前半讀完了，後半交給你。", status: "accepted")]
+                handoffs: [TaskHandoff(
+                    id: "h1-1", from: "dot", to: "claude", at: now.addingTimeInterval(-hour * 3), note: "前半讀完了，後半交給你。", status: "accepted",
+                    items: [
+                        HandoffItem(kind: .file, text: "虛構：第二章前半筆記.md"),
+                        HandoffItem(kind: .source, text: "虛構參考書", url: URL(string: "https://example.com/book")),
+                        HandoffItem(kind: .fact, text: "使用者偏好條列重點"),
+                        HandoffItem(kind: .step, text: "補上第二章後半"),
+                        HandoffItem(kind: .file, text: "虛構：手寫筆記照片", lost: true, lostReason: "照片只在 dot 的對話裡，沒有上傳"),
+                    ],
+                    checkpoint: task1AtHandoff
+                )],
+                checkpointHistory: [task1Latest, task1AtHandoff, task1First]
             ),
             TaskSeed(
                 task: CollaborationTask(
@@ -564,11 +607,12 @@ enum FixtureCollabData {
                 task: CollaborationTask(
                     id: "fx-task-6", title: "虛構任務：整理照片備份", status: TaskStatus(rawValue: "blocked"), revision: 2, category: "生活",
                     dueAt: now.addingTimeInterval(-hour * 26), summary: "等使用者提供雲端資料夾權限。", owner: "muse", discoverer: "muse",
-                    updatedAt: now.addingTimeInterval(-hour * 30)
+                    handoff: TaskHandoffState(status: "pending", toAgent: "gemini", fromAgent: "muse", count: 1, at: now.addingTimeInterval(-hour * 29)),
+                    updatedAt: now.addingTimeInterval(-hour * 29)
                 ),
                 checkpoint: nil,
-                timeline: [],
-                handoffs: []
+                timeline: [TaskTimelineEntry(id: "t6-1", at: now.addingTimeInterval(-hour * 30), agent: "muse", kind: "status", text: "等使用者提供雲端資料夾權限", status: TaskStatus(rawValue: "blocked"))],
+                handoffs: [TaskHandoff(id: "h6-1", from: "muse", to: "gemini", at: now.addingTimeInterval(-hour * 29), note: "拿到權限後請你接手分類。", status: "pending")]
             ),
         ]
     }

@@ -112,7 +112,10 @@ jobs:
           name: AIHub-ipa
           path: AIHub/AIHub.ipa
 
+      # 只有 main 發佈：分支（包括其他 AI 工作階段的分支）的建置不能蓋掉使用者在裝的版本。
+      # 分支的 IPA 在上面的 artifact「AIHub-ipa」。
       - name: Publish to "aihub-latest" release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -120,7 +123,7 @@ jobs:
           gh release create aihub-latest AIHub.ipa \
             --target "$GITHUB_SHA" \
             --title "AI Hub（${GITHUB_SHA::7}）" \
-            --notes "AI Hub 原生 iOS 管理介面（iOS 26 起）。第一次打開在登入頁「輸入後端設定」貼上 Supabase 專案網址和 publishable key，再用自己的帳號登入；總覽、工作區讀取已部署的 ai-hub-ios；記憶分頁有 Graph（關聯圖）／Library／Timeline，可新增、編輯、看歷史版本並還原、封存、建立關聯；任務分頁有跨 AI 共用任務中心（詳情、時間軸、交接、重新開放等待中的任務）；設定 → Agent 管理。寫入前會確認，版本衝突會重新載入不覆蓋。" \
+            --notes "AI Hub 原生 iOS 管理介面（iOS 26 起）。第一次打開在登入頁「輸入後端設定」貼上 Supabase 專案網址和 publishable key，再用自己的帳號登入；總覽、工作區讀取已部署的 ai-hub-ios；記憶分頁有 Graph（關聯圖）／Library／Timeline，可新增、編輯、看歷史版本並還原、封存、建立關聯；任務分頁有跨 AI 共用任務（列表／看板）、Agent 看板、協作動態與最近任務，任務詳情有存檔點比較與交接詳情（只顯示伺服器有的資料）；設定 → Agent 管理、核准要求（唯讀）。寫入前會確認，版本衝突會重新載入不覆蓋。" \
             --prerelease
 
   tests:

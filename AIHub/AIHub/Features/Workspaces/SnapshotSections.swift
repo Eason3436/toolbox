@@ -158,6 +158,8 @@ struct RevisionTimeline: View {
     let select: (Int) -> Void
 
     var body: some View {
+        let lineage = CheckpointLineage(workspaceVersions: detail.versions)
+        let versions = Dictionary(detail.versions.map { ($0.revision, $0) }, uniquingKeysWith: { first, _ in first })
         VStack(alignment: .leading, spacing: HubSpacing.s) {
             HubSectionHeader("版本歷史", systemImage: "clock.arrow.circlepath") {
                 Text("\(detail.versions.count) 版")
@@ -165,26 +167,42 @@ struct RevisionTimeline: View {
                     .foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(detail.versions.enumerated()), id: \.element.id) { index, version in
-                    Button {
-                        select(version.revision)
-                    } label: {
-                        TimelineRow(
-                            version: version,
-                            isShown: version.revision == shownRevision,
-                            isLatest: index == 0,
-                            isLast: index == detail.versions.count - 1
-                        )
+                ForEach(Array(lineage.entries.enumerated()), id: \.element.id) { index, entry in
+                    if let version = versions[entry.revision] {
+                        Button {
+                            select(version.revision)
+                        } label: {
+                            TimelineRow(
+                                version: version,
+                                entry: entry,
+                                laneCount: lineage.laneCount,
+                                isShown: version.revision == shownRevision,
+                                isLatest: index == 0,
+                                isLast: index == lineage.entries.count - 1
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(version.revision == shownRevision ? .isSelected : [])
+                        .accessibilityIdentifier("revisionRow-\(version.revision)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(version.revision == shownRevision ? .isSelected : [])
                 }
             }
-            if isTruncated {
-                Text("只列出最近 \(detail.versions.count) 個版本。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                if lineage.hasBranches {
+                    Label("有版本不是接在最新版的路線上（分支）。分支只依伺服器記錄的「接續哪一版」畫出。", systemImage: "arrow.triangle.branch")
+                        .accessibilityIdentifier("revisionBranchNote")
+                } else if !lineage.hasExplicitParents, detail.versions.count > 1 {
+                    Label("伺服器沒有記錄各版接續哪一版，所以照版本號排成一條線。", systemImage: "info.circle")
+                }
+                if isTruncated {
+                    Label("只列出最近 \(detail.versions.count) 個版本。", systemImage: "ellipsis")
+                }
+                Label("工作區版本只能查看與比較；伺服器沒有提供還原版本的功能。", systemImage: "lock")
+                    .accessibilityIdentifier("revisionReadOnlyNote")
             }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .hubCard()
     }
@@ -192,29 +210,25 @@ struct RevisionTimeline: View {
 
 private struct TimelineRow: View {
     let version: VersionSummary
+    let entry: CheckpointLineage.Entry
+    let laneCount: Int
     let isShown: Bool
     let isLatest: Bool
     let isLast: Bool
 
+    static let laneWidth: CGFloat = 14
+    static let dotY: CGFloat = 11
+
+    private var graphWidth: CGFloat { max(1, CGFloat(laneCount)) * Self.laneWidth }
+
     var body: some View {
         HStack(alignment: .top, spacing: HubSpacing.s) {
-            VStack(spacing: 0) {
-                Circle()
-                    .fill(isShown ? Color.accentColor : Color(uiColor: .systemGray3))
-                    .frame(width: 10, height: 10)
-                    .padding(.top, 6)
-                if !isLast {
-                    Rectangle()
-                        .fill(Color(uiColor: .systemGray4))
-                        .frame(width: 2)
-                        .frame(maxHeight: .infinity)
-                }
-            }
-            .frame(width: 12)
-            .accessibilityHidden(true)
+            Color.clear
+                .frame(width: graphWidth)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: HubSpacing.xs) {
+                HubFlowLayout(spacing: 6) {
                     Text("第 \(version.revision) 版")
                         .font(.subheadline.weight(.semibold))
                     if isLatest {
@@ -222,6 +236,12 @@ private struct TimelineRow: View {
                     }
                     if isShown {
                         HubBadge(text: "正在看", systemImage: "eye", tint: .accentColor)
+                    }
+                    if !entry.isOnHeadPath {
+                        HubBadge(text: "分支", systemImage: "arrow.triangle.branch", tint: .orange)
+                    }
+                    if entry.isBranchPoint {
+                        HubBadge(text: "分岔點", systemImage: "arrow.triangle.split", tint: .purple)
                     }
                 }
                 HStack(spacing: HubSpacing.xs) {
@@ -239,7 +259,7 @@ private struct TimelineRow: View {
                         .lineLimit(3)
                 }
                 if let parent = version.parentRevision {
-                    Text("接續第 \(parent) 版")
+                    Text(entry.parentIsMissing ? "接續第 \(parent) 版（不在這份清單裡）" : "接續第 \(parent) 版")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
@@ -247,8 +267,62 @@ private struct TimelineRow: View {
             .padding(.bottom, isLast ? 0 : HubSpacing.m)
             Spacer(minLength: 0)
         }
+        .background(alignment: .leading) {
+            Canvas { context, size in
+                draw(in: &context, size: size)
+            }
+            .frame(width: graphWidth)
+            .accessibilityHidden(true)
+        }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityHint(isShown ? "" : "切換到這一版")
+    }
+
+    private func x(_ lane: Int) -> CGFloat {
+        CGFloat(lane) * Self.laneWidth + Self.laneWidth / 2
+    }
+
+    static func color(lane: Int) -> Color {
+        lane == 0 ? Color(uiColor: .systemGray3) : MemoryPalette.color(lane)
+    }
+
+    /// 像 git log --graph：上方進來的線、往下延續的線、匯進這一版的分支線，最後畫點。
+    private func draw(in context: inout GraphicsContext, size: CGSize) {
+        let dot = CGPoint(x: x(entry.lane), y: Self.dotY)
+        let style = StrokeStyle(lineWidth: 2, lineCap: .round)
+        for lane in entry.lanesAbove {
+            var path = Path()
+            if lane == entry.lane {
+                path.move(to: CGPoint(x: x(lane), y: 0))
+                path.addLine(to: dot)
+            } else if entry.joiningLanes.contains(lane) {
+                path.move(to: CGPoint(x: x(lane), y: 0))
+                path.addQuadCurve(to: dot, control: CGPoint(x: x(lane), y: dot.y))
+            } else {
+                path.move(to: CGPoint(x: x(lane), y: 0))
+                path.addLine(to: CGPoint(x: x(lane), y: size.height))
+            }
+            context.stroke(path, with: .color(Self.color(lane: lane)), style: style)
+        }
+        if entry.lanesBelow.contains(entry.lane) {
+            var path = Path()
+            path.move(to: dot)
+            path.addLine(to: CGPoint(x: dot.x, y: size.height))
+            context.stroke(path, with: .color(Self.color(lane: entry.lane)), style: style)
+        } else if entry.parentIsMissing {
+            // 上一版不在清單裡：畫一小段虛線表示還有更早的版本。
+            var path = Path()
+            path.move(to: dot)
+            path.addLine(to: CGPoint(x: dot.x, y: min(size.height, dot.y + 18)))
+            context.stroke(path, with: .color(Self.color(lane: entry.lane)), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [2, 4]))
+        }
+        let radius: CGFloat = isShown ? 6 : 5
+        let rect = CGRect(x: dot.x - radius, y: dot.y - radius, width: radius * 2, height: radius * 2)
+        let fill: Color = isShown ? .accentColor : Self.color(lane: entry.lane)
+        context.fill(Path(ellipseIn: rect), with: .color(fill))
+        if isShown {
+            context.stroke(Path(ellipseIn: rect.insetBy(dx: -2, dy: -2)), with: .color(.accentColor.opacity(0.35)), lineWidth: 2)
+        }
     }
 }

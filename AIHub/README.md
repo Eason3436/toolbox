@@ -1,6 +1,6 @@
 # AI Hub（iOS）
 
-AI Hub 後端的原生 iOS 管理介面。依使用者的「AI Hub for iOS 原生應用程式開發規格書 v1.0」（2026-12-13）開發。Phase 1A 完成；0.2.0 起接上已部署的原生 API `ai-hub-ios`（總覽、工作區、任務、設定都是真實資料）；0.3.0 接上 V2 的 Agent 管理（`agents`／`agent_update`）；0.4.0 接上 V3 記憶管理、V4 Memory Graph、V5 共用任務中心。
+AI Hub 後端的原生 iOS 管理介面。依使用者的「AI Hub for iOS 原生應用程式開發規格書 v1.0」（2026-12-13）開發。Phase 1A 完成；0.2.0 起接上已部署的原生 API `ai-hub-ios`（總覽、工作區、任務、設定都是真實資料）；0.3.0 接上 V2 的 Agent 管理（`agents`／`agent_update`）；0.4.0 接上 V3 記憶管理、V4 Memory Graph、V5 共用任務中心；0.5.0 加上八個 Agent 協作元件（記憶圖譜、記憶面板、Agent 收件匣、Agent 看板、交接、存檔點、協作動態、核准要求），全部接現有 API，沒有 API 的部分唯讀或寫「尚未開放」。
 
 - iOS 26 起、Swift 6 語言模式（strict concurrency complete）、SwiftUI＋Liquid Glass
 - Bundle ID `com.eason3436.aihub`，主畫面名稱 `AI Hub`
@@ -20,6 +20,7 @@ AI Hub 後端的原生 iOS 管理介面。依使用者的「AI Hub for iOS 原�
 | 記憶管理（V3） | **已部署**（使用者 2026-12-13 告知；Notion 記憶庫已匯入，105 筆）。`memories`／`memory`／`memory_create`／`memory_update`／`memory_archive`／`memory_restore`。App 0.4.0：記憶分頁的 Library、詳情、編輯、版本、封存 |
 | Memory Graph（V4） | **已部署**（使用者 2026-12-13 告知）。`memory_graph`（最多 500 筆）、`memory_link`／`memory_unlink`。App 0.4.0：記憶分頁預設的 Graph |
 | 共用任務中心（V5） | **已部署**（使用者 2026-12-13 告知）。`collaboration_tasks`／`task_detail`／`task_requeue`。App 0.4.0：任務分頁的「共用任務」 |
+| Agent 協作元件（0.5.0） | 只用上面已部署的 action，**沒有新增後端呼叫**。AI 之間的訊息（通訊中心）、核准／拒絕、工作區還原、任務存檔點還原都沒有 API：App 只顯示說明或唯讀 |
 | 已部署的 V1 `ai-hub-control-center` | 只允許本機網頁 Origin，原生 App 會 403。App 不呼叫、不偽造 Origin；設定成這個名字會被拒絕 |
 
 ## 連線行為（0.2.0）
@@ -86,6 +87,21 @@ AI Hub 後端的原生 iOS 管理介面。依使用者的「AI Hub for iOS 原�
 - **成果完成 ≠ 作業已繳交**：分兩行顯示（例如成果完成但還沒繳交）
 - 重新開放：只有等待中的任務（`TaskStatus.Kind.waiting`，且伺服器沒有說不行）才有按鍵；先確認，`task_requeue` 帶 `expected_revision`；409 重新讀取最新版，不覆蓋
 
+## Agent 協作元件（0.5.0）
+
+參考 affectUI 公開文件的八個元件功能概念，用 SwiftUI 原生元件獨立實作（沒有下載或使用它的程式碼、沒有 WebView）。資料都來自已部署的 action；伺服器沒給的欄位就不顯示，不推算。
+
+| 元件 | 在哪裡 | 資料與限制 |
+|---|---|---|
+| Memory Graph | 記憶 → Graph | 縮放比例（點了重新置中）、關聯種類篩選＋分類虛線開關（只影響繪製，節點位置不跳）、節點清單搜尋；焦點卡顯示分享範圍、版本、關聯數，**伺服器有給才顯示**來源、寫入者、經由的工具、使用次數（`MemoryGraphNode.hasProvenance`） |
+| Memory Panel | 記憶 → Library | 分類標籤（伺服器的分類與筆數、已封存）、沒選分類時依分類分組（「已載入 n／共 m」）、每列顯示來源與版本；往左滑封存／解除封存（先確認，沿用 `MemoryStore.archive`）、往右滑看版本（還原沿用既有的版本頁） |
+| Agent Inbox | 任務 → 共用 | 列表⇄看板（右上角切換，記住選擇）。看板依狀態分欄（待認領、進行中、等待確認、已完成，有失敗／其他才多欄），iPhone 一次一欄左右滑、iPad 三欄；篩選與搜尋跟列表同一套 |
+| Agent Board | 任務 → Agent | Agent 清單來自 overview：**「啟用」是後端設定，不是在線**；最後心跳有才顯示，沒有就寫「沒有心跳紀錄」。各狀態數只算已載入的共用任務（畫面寫筆數）；只出現在任務上的 Agent 標「未登記」；待接手的交接；點「看全部任務」回到共用任務並篩選該 Agent |
+| Agent Handoff | 任務詳情 → 交接 | 接力（舊→新）＋每次交接；點開看傳遞的資料（依檔案、來源、事實、決定、待辦分組）、沒傳過去的項目與原因、交接當時的存檔點。**交接紀錄沒附資料就明說**，任務目前的存檔點另外標「不是交接當時的」 |
+| Agent Checkpoints | 任務詳情 → 存檔點；工作區 → 版本歷史 | 任務：伺服器有給 `checkpoints`／`checkpoint_history` 才列歷史並比較前後差異（`CheckpointDiff`：新完成、新增／拿掉的待辦、新決定、摘要更新）；沒給就只顯示最新、說明看不到差異。工作區：只依 `parent_revision` 畫分支（`CheckpointLineage`），沒有 parent 就照版本號一條線；比較沿用既有的版本比較。**兩者都沒有還原 API，只能查看**（記憶版本的還原是既有功能） |
+| Collaboration Stream | 任務 → 動態 | 通訊中心還沒開放 API：上方說明「AI 之間的訊息尚未開放」，不顯示任何訊息。下面是最近更新的 12 個共用任務的 `task_detail` 時間軸＋交接紀錄合成的動態（依日期分段、可篩 Agent），等你確認的任務列在最上面；部分任務讀不到時照樣顯示讀到的並註明 |
+| Permission Request | 設定 → 核准要求；設定分頁的數字 | 寬鬆讀 overview 的 `permission_requests`／`approval_requests`／`pending_approvals`／`approvals`。欄位不存在＝「伺服器目前沒有提供核准要求」；有就唯讀列出（風險、範圍、狀態、到期、預覽）。**沒有核准／拒絕鍵**，App 不會改任何權限；分頁上的數字＝等待核准且沒過期的筆數 |
+
 ## 結構
 
 ```
@@ -100,7 +116,9 @@ AIHub/
     Networking/              HubConfiguration、HubAPIClient、HubAPIError、HTTPTransport、JSONValue
     Auth/                    AuthSession、GoTrueAuthClient、SessionManager（actor，合併刷新）
                              Memory／MemoryRequests（記憶、版本、寫入參數）、MemoryGraph／MemoryGraphScene（圖譜、關聯、要畫的場景）、
-                             CollaborationTask（共用任務、checkpoint、時間軸、交接、分區）、JSONReader（寬鬆解碼）
+                             CollaborationTask（共用任務、checkpoint、時間軸、交接與傳遞資料、分區）、JSONReader（寬鬆解碼）、
+                             MemoryPanel（依分類分組）、AgentBoard（看板欄位、Agent 看板）、CheckpointLineage（版本分支線）、
+                             CheckpointDiff（存檔點差異）、CollaborationStream（動態）、PermissionRequest（核准要求）
     Networking/HubAPIClient+Memories.swift   MemoryAPI、TaskCenterAPI
     Utilities/               HubDate（ISO 8601 含／不含小數秒）、RevisionDiff（逐段／逐句比較）、Markdown（解析、分天）、ForceLayout（力導向佈局）
   AIHub/
@@ -111,14 +129,15 @@ AIHub/
                              HubNotice（寫入結果提示）、MarkdownView
     Features/                Login、Overview、Workspaces（列表、詳情、版本比較）、Settings、
                              Memories（Library、Timeline、詳情、編輯、版本、關聯）、MemoryGraph（Canvas、佈局模型）、
-                             Tasks（共用任務中心、任務詳情、原本的最近任務）、
+                             Tasks（共用任務列表／看板、Agent 看板、協作動態、任務詳情、交接、存檔點、原本的最近任務）、
                              Agents（設定裡的 Agent 管理、單一 Agent 管理畫面、異動紀錄）
     Debug/FixtureEnvironment.swift、FixtureMemories.swift   只在 DEBUG：UI 測試的虛構資料（記憶、關聯、共用任務照伺服器規則回應）
   AIHubTests/                App 層狀態測試（HubStore、Agent 儲存／409／不確定、WorkspaceDetailModel、SessionStore、Keychain、
                              MemoryStore／任務中心的寫入結果、列表分頁、圖譜聚焦與縮放）
   AIHubUITests/              五個分頁、詳情、比較、深色、大字、登入、後端設定、讀取骨架、錯誤後重試、登入逾期、403、
                              Agent 管理（儲存、409、不能管理、異動紀錄）、記憶（Graph、Timeline、編輯、還原、409、新增、封存）、
-                             共用任務（詳情、重新開放）；截圖
+                             共用任務（詳情、重新開放）、看板、Agent 看板、協作動態、交接與存檔點、工作區分支、核准要求、
+                             記憶面板滑動封存、圖譜關聯篩選；截圖
 ```
 
 ## 設定
@@ -167,6 +186,8 @@ App 裡輸入的優先。兩種都沒有時，登入頁只會請你輸入後端�
 - `memory_link` 對同一組記憶已有關聯、`memory_unlink` 找不到關聯時伺服器回什麼：App 都當成錯誤顯示伺服器訊息，成功與否以重新讀取為準
 - `task_requeue` 對不是等待中的任務回 409 還是 400：App 不會對非等待中的任務送出
 - 105 筆記憶時圖譜的效能（模擬器只用 12 筆虛構資料；佈局在背景先算，畫面上限 500 筆）
+- 0.5.0 讀的選用欄位伺服器目前有沒有給：記憶圖譜節點的來源／寫入者／工具／使用次數、交接紀錄的傳遞資料（items／payload／lost_items／checkpoint）、`task_detail` 的存檔歷史、overview 的核准要求。沒有給時畫面照實說明，不會壞；欄位名稱是常見寫法的猜測，伺服器開始提供後要比對一次
+- Agent 看板與協作動態只算已載入的任務（看板可讀更多；動態最多讀 12 個任務的詳情）
 - 實機（只有 CI 模擬器測試）；VoiceOver、Reduce Transparency 只靠程式檢查和截圖
 
 ## 測試

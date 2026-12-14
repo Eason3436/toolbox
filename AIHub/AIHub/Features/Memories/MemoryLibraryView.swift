@@ -1,33 +1,53 @@
 import SwiftUI
 import HubKit
 
-/// Library：搜尋結果與篩選後的記憶列表，捲到底自動讀下一頁。
+/// Library（記憶面板）：分類標籤＋依分類分組的列表，捲到底自動讀下一頁。
+/// 每列有分享範圍、分類、版本、來源；往左滑封存或解除封存（先確認，經過 MemoryStore），往右滑看歷史版本（可還原）。
 struct MemoryLibraryView: View {
     let model: MemoryLibraryModel
     let searchText: String
 
     @Environment(MemoryStore.self) private var store
+    @Environment(AppRouter.self) private var router
+    @Environment(\.openURL) private var openURL
+    @State private var archiveTarget: ArchiveTarget?
+    @State private var notice: HubNotice?
+
+    struct ArchiveTarget: Identifiable {
+        let memory: MemoryRecord
+        let archive: Bool
+        var id: String { memory.id }
+    }
 
     var body: some View {
         List {
+            Section {
+                MemoryScopeChips(model: model)
+                    .listRowInsets(EdgeInsets(top: HubSpacing.xs, leading: 0, bottom: HubSpacing.xs, trailing: 0))
+                    .listRowBackground(Color.clear)
+            }
+            .listSectionSpacing(.compact)
+
             MemoryListStatusSection(model: model, searchText: searchText)
 
             if !model.items.isEmpty {
-                Section {
-                    ForEach(model.items) { memory in
-                        NavigationLink(value: MemoryRoute(id: memory.id, title: memory.displayTitle)) {
-                            MemoryRow(memory: memory, scopeTitle: model.scopeTitle(memory.scope))
+                ForEach(sections) { section in
+                    Section {
+                        ForEach(section.memories) { memory in
+                            row(memory)
                         }
-                        .onAppear {
-                            if memory.id == model.items.last?.id {
-                                Task { await model.loadMore(store: store) }
-                            }
-                        }
+                    } header: {
+                        sectionHeader(section)
                     }
-                } header: {
-                    Text(model.countText)
+                }
+                Section {
+                    EmptyView()
                 } footer: {
-                    MemoryPageFooter(model: model)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(model.countText)
+                        MemoryPageFooter(model: model)
+                        Text("往左滑可以封存或解除封存（不會永久刪除），往右滑看歷史版本並還原。")
+                    }
                 }
             }
         }
@@ -36,7 +56,179 @@ struct MemoryLibraryView: View {
         .refreshable { await model.load(store: store, query: searchText) }
         .memoryListLoading(model: model, searchText: searchText)
         .hubAnimation(value: model.items.map(\.id))
+        .confirmationDialog(
+            archiveTarget?.archive == true ? "封存這筆記憶？" : "解除封存？",
+            isPresented: Binding(get: { archiveTarget != nil }, set: { if !$0 { archiveTarget = nil } }),
+            titleVisibility: .visible,
+            presenting: archiveTarget
+        ) { target in
+            Button(target.archive ? "封存" : "解除封存", role: target.archive ? ButtonRole.destructive : nil) {
+                Task { await setArchived(target) }
+            }
+            .accessibilityIdentifier("confirmArchiveButton")
+            Button("取消", role: .cancel) {}
+        } message: { target in
+            Text(target.archive
+                 ? "「\(target.memory.displayTitle)」封存後不會出現在一般列表與圖譜，可以在「已封存」找到並解除封存。不會永久刪除。"
+                 : "「\(target.memory.displayTitle)」會回到一般列表與圖譜。")
+        }
+        .hubNotice($notice)
         .accessibilityIdentifier("memoryLibrary")
+    }
+
+    /// 沒選分類時依分類分組（伺服器的分類順序）；選了分類就是一組。
+    private var sections: [MemoryPanelSection] {
+        if let scope = model.filters.scope {
+            return [MemoryPanelSection(scope: scope, title: model.scopeTitle(scope) ?? scope, memories: model.items)]
+        }
+        return MemoryPanel.sections(model.items, groups: model.knownSources) { scope in
+            model.knownSources.title(for: scope) ?? scope
+        }
+    }
+
+    private func sectionHeader(_ section: MemoryPanelSection) -> some View {
+        HStack(spacing: HubSpacing.xs) {
+            Text(section.title)
+            Spacer(minLength: 0)
+            Group {
+                if let total = section.serverCount, total != section.memories.count {
+                    Text("已載入 \(section.memories.count.formatted())／共 \(total.formatted())")
+                } else {
+                    Text(section.memories.count.formatted())
+                }
+            }
+            .monospacedDigit()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func row(_ memory: MemoryRecord) -> some View {
+        NavigationLink(value: MemoryRoute(id: memory.id, title: memory.displayTitle)) {
+            MemoryRow(memory: memory, scopeTitle: model.filters.scope == nil ? nil : model.scopeTitle(memory.scope))
+        }
+        .onAppear {
+            if memory.id == model.items.last?.id {
+                Task { await model.loadMore(store: store) }
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if canArchive(memory) {
+                if memory.archived {
+                    Button("解除封存", systemImage: "tray.and.arrow.up") {
+                        archiveTarget = ArchiveTarget(memory: memory, archive: false)
+                    }
+                    .tint(.green)
+                } else {
+                    Button("封存", systemImage: "archivebox") {
+                        archiveTarget = ArchiveTarget(memory: memory, archive: true)
+                    }
+                    .tint(.orange)
+                    .accessibilityIdentifier("swipeArchiveButton")
+                }
+            }
+        }
+        .swipeActions(edge: .leading) {
+            Button("版本", systemImage: "clock.arrow.circlepath") {
+                router.memoriesPath.append(MemoryVersionsRoute(memoryID: memory.id))
+            }
+            .tint(.indigo)
+        }
+        .contextMenu {
+            Button("歷史版本", systemImage: "clock.arrow.circlepath") {
+                router.memoriesPath.append(MemoryVersionsRoute(memoryID: memory.id))
+            }
+            if let url = memory.source?.url {
+                Button(memory.source?.isNotion == true ? "在 Notion 開啟" : "開啟原始來源", systemImage: "arrow.up.forward.square") {
+                    openURL(url)
+                }
+            }
+            if canArchive(memory) {
+                Divider()
+                if memory.archived {
+                    Button("解除封存", systemImage: "tray.and.arrow.up") {
+                        archiveTarget = ArchiveTarget(memory: memory, archive: false)
+                    }
+                } else {
+                    Button("封存", systemImage: "archivebox", role: .destructive) {
+                        archiveTarget = ArchiveTarget(memory: memory, archive: true)
+                    }
+                }
+            }
+        }
+    }
+
+    /// 跟詳情頁同一個規則：伺服器沒說不能改、而且有版本號（用來擋衝突）。
+    private func canArchive(_ memory: MemoryRecord) -> Bool {
+        memory.editable != false && memory.revision != nil && !store.isWriting
+    }
+
+    private func setArchived(_ target: ArchiveTarget) async {
+        guard let revision = target.memory.revision else { return }
+        let outcome = await store.archive(MemoryArchiveRequest(memoryID: target.memory.id, expectedRevision: revision, archived: target.archive))
+        notice = HubNotice.from(
+            outcome,
+            success: target.archive ? "已封存" : "已解除封存",
+            successMessage: target.archive ? "這筆記憶已移到「已封存」，可以隨時解除封存。" : "這筆記憶已回到一般列表與圖譜。",
+            subject: "記憶"
+        )
+    }
+}
+
+/// 記憶面板上方的分類標籤：全部、各分類（伺服器有給數量就顯示）、已封存。
+/// 點了就是伺服器端的分類篩選，跟左上角的篩選選單同一個條件。
+private struct MemoryScopeChips: View {
+    let model: MemoryLibraryModel
+
+    var body: some View {
+        let chips = MemoryPanel.chips(groups: model.knownSources, loaded: model.filters.scope == nil ? model.items : [])
+        ScrollView(.horizontal) {
+            HStack(spacing: HubSpacing.xs) {
+                chip(title: "全部", count: nil, systemImage: "square.grid.2x2", selected: model.filters.scope == nil, identifier: "memoryScopeChip-all") {
+                    model.filters.scope = nil
+                }
+                ForEach(chips) { group in
+                    let selected = model.filters.scope == group.scope
+                    chip(title: group.displayTitle, count: group.count, systemImage: nil, selected: selected, identifier: "memoryScopeChip-\(group.scope)") {
+                        model.filters.scope = selected ? nil : group.scope
+                    }
+                }
+                Divider()
+                    .frame(height: 20)
+                chip(title: "已封存", count: nil, systemImage: "archivebox", selected: model.filters.archived, identifier: "memoryArchivedChip") {
+                    model.filters.archived.toggle()
+                }
+            }
+            .padding(.horizontal, HubSpacing.m)
+        }
+        .scrollIndicators(.hidden)
+        .sensoryFeedback(.selection, trigger: model.filters)
+    }
+
+    private func chip(title: String, count: Int?, systemImage: String?, selected: Bool, identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if let systemImage {
+                    Image(systemName: systemImage)
+                        .accessibilityHidden(true)
+                }
+                Text(title)
+                    .lineLimit(1)
+                if let count {
+                    Text(count.formatted())
+                        .monospacedDigit()
+                        .foregroundStyle(selected ? Color.white.opacity(0.85) : Color.secondary)
+                }
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(selected ? Color.white : Color.primary)
+            .padding(.horizontal, HubSpacing.s)
+            .padding(.vertical, 6)
+            .background(selected ? Color.accentColor : Color.hubCard, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(count.map { "\(title)，\($0) 筆" } ?? title)
+        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+        .accessibilityIdentifier(identifier)
     }
 }
 
