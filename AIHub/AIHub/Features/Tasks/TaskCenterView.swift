@@ -135,7 +135,7 @@ struct SharedTasksView: View {
     private var listContent: some View {
         let now = Date.now
         let visible = model.filtered(now: now)
-        List {
+        return List {
             Section {
                 SectionSummaryBar(model: model, now: now)
                     .listRowInsets(EdgeInsets(top: HubSpacing.xs, leading: 0, bottom: HubSpacing.xs, trailing: 0))
