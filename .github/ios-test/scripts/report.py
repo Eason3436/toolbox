@@ -318,6 +318,8 @@ def render_md(r: dict) -> str:
         src = b.get("source") or {}
         L.append(f"- Before：{src.get('kind', '無')}" + (f"（run {src.get('run_id')}，{src.get('branch')} `{src.get('commit')}`）" if src.get("run_id") else "")
                  + (f"　{b.get('reason')}" if b.get("reason") else ""))
+        if b.get("skipped") and b.get("comparable"):
+            L.append(f"- 跳過的候選：{'；'.join(b['skipped'])}")
         L.append("- 遮掉的區域：狀態列（時間、電量）。比對門檻與遮罩在 `.github/ios-test/device.json`")
         for s in vis.get("screens", [])[:40]:
             if s["status"] == "changed":

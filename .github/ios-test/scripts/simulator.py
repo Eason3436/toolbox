@@ -57,6 +57,10 @@ def pick_runtime(runtimes: list[dict], preferred: str) -> tuple[dict, bool]:
     return rank_runtimes(runtimes, preferred)[0]
 
 
+def runtime_label(r: dict) -> str:
+    return f'{r.get("name")}（{r.get("buildversion")}，{r.get("identifier", "").rsplit(".", 1)[-1]}）'
+
+
 def supported_iphones(runtime: dict) -> list[str] | None:
     supported = runtime.get("supportedDeviceTypes")
     if supported is None:
@@ -104,6 +108,23 @@ def boot(udid: str, timeout=600):
         raise SetupError(f"模擬器開機失敗：{res.stderr.strip() or res.stdout.strip()}")
 
 
+def device_prefs_dir(udid: str) -> Path:
+    return Path.home() / "Library/Developer/CoreSimulator/Devices" / udid / "data/Library/Preferences"
+
+
+def preseed_prefs(udid: str, global_prefs: dict, pref_prefs: dict):
+    d = device_prefs_dir(udid)
+    d.mkdir(parents=True, exist_ok=True)
+    for name, prefs in ((".GlobalPreferences", global_prefs), ("com.apple.Preferences", pref_prefs)):
+        for k, v in prefs.items():
+            run(["defaults", "write", str(d / name), k, *v])
+
+
+def applied_languages(udid: str) -> list[str]:
+    out = run(["xcrun", "simctl", "spawn", udid, "defaults", "read", "-g", "AppleLanguages"]).stdout
+    return re.findall(r'"?([A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*)"?\s*,?\s*\n', out)
+
+
 def shutdown(udid: str):
     run(["xcrun", "simctl", "shutdown", udid])
 
@@ -141,7 +162,7 @@ def setup(out_dir: Path) -> dict:
     env["available_runtimes"] = [f'{r.get("name")} ({r.get("buildversion")}, {r.get("identifier")})'
                                  for r in runtimes if r.get("isAvailable", True)]
     env["available_iphones"] = [f'{t["name"]} ({t.get("identifier")})' for t in types if "iPhone" in t.get("name", "")]
-    env["runtime_support"] = {r.get("name"): supported_iphones(r) for r in ios_runtimes(runtimes)}
+    env["runtime_support"] = {runtime_label(r): supported_iphones(r) for r in ios_runtimes(runtimes)}
     save_json(out_dir / "env.json", env)  # 先存一份：後面失敗也看得到 runner 有什麼
 
     dtype = find_device_type(types, cfg["device_type"], cfg["device_type_identifier"])
@@ -155,8 +176,8 @@ def setup(out_dir: Path) -> dict:
         chosen = ranked[0]
     runtime, exact = chosen
     if chosen != ranked[0]:
-        env["runtime_skipped"] = (f"{ranked[0][0]['name']} 沒有列出 {dtype['name']}，"
-                                  f"改用支援這個機型、版本最接近的 {runtime['name']}")
+        env["runtime_skipped"] = (f"{runtime_label(ranked[0][0])} 沒有列出 {dtype['name']}（多半是只給特定新機型的 runtime），"
+                                  f"改用支援這個機型、版本最接近的 {runtime_label(runtime)}")
         gh_annotation("warning", env["runtime_skipped"])
     env["device"] = {"type": dtype["name"], "type_identifier": dtype["identifier"],
                      "runtime": runtime["name"], "runtime_version": runtime["version"],
@@ -183,26 +204,49 @@ def setup(out_dir: Path) -> dict:
     env["device"]["udid"] = udid
     log(f"建立模擬器 {cfg['simulator_name']}：{dtype['name']} / {runtime['name']} / {udid}")
 
-    boot(udid)
+    steps: list[dict] = []
+    env["setup_steps"] = steps
+
+    def step(name, fn, *a):
+        t0 = time.monotonic()
+        try:
+            return fn(*a)
+        finally:
+            dt = round(time.monotonic() - t0, 1)
+            steps.append({"step": name, "seconds": dt})
+            log(f"  {name}：{dt}s")
+
     langs = cfg["languages"]
-    spawn_defaults(udid, "-g", "AppleLanguages", "-array", *langs)
-    spawn_defaults(udid, "-g", "AppleLocale", "-string", cfg["locale"])
-    spawn_defaults(udid, "-g", "AppleKeyboards", "-array", *cfg["keyboards"])
-    spawn_defaults(udid, "-g", "AppleKeyboardsExpanded", "-int", "1")
-    for key in ("KeyboardAutocorrection", "KeyboardPrediction", "KeyboardCheckSpelling"):
-        spawn_defaults(udid, "com.apple.Preferences", key, "-bool", "NO")
-    spawn_defaults(udid, "com.apple.Preferences", "DidShowContinuousPathIntroduction", "-bool", "YES")
-    spawn_defaults(udid, "com.apple.Preferences", "KeyboardDidShowProductivityTutorial", "-bool", "YES")
-    # 語言要重開機才生效
-    shutdown(udid)
-    boot(udid)
+    global_prefs = {"AppleLanguages": ("-array", *langs), "AppleLocale": ("-string", cfg["locale"]),
+                    "AppleKeyboards": ("-array", *cfg["keyboards"]), "AppleKeyboardsExpanded": ("-int", "1")}
+    pref_prefs = {k: ("-bool", "NO") for k in ("KeyboardAutocorrection", "KeyboardPrediction", "KeyboardCheckSpelling")}
+    pref_prefs.update({"DidShowContinuousPathIntroduction": ("-bool", "YES"),
+                       "KeyboardDidShowProductivityTutorial": ("-bool", "YES")})
+
+    # 開機前直接寫進裝置的偏好設定檔，第一次開機就是繁中／台灣，省一次重開機（約數分鐘）
+    step("開機前寫入語言與鍵盤設定", preseed_prefs, udid, global_prefs, pref_prefs)
+    step("開機", boot, udid)
+    if applied_languages(udid)[:1] == langs[:1]:
+        env["preferences_method"] = "開機前寫入（一次開機）"
+    else:
+        # 沒生效（模擬器第一次開機蓋掉了）：開機後再寫一次，重開機
+        env["preferences_method"] = "開機後寫入並重開機"
+        for k, v in global_prefs.items():
+            spawn_defaults(udid, "-g", k, *v)
+        for k, v in pref_prefs.items():
+            spawn_defaults(udid, "com.apple.Preferences", k, *v)
+        step("關機", shutdown, udid)
+        step("重開機（語言生效）", boot, udid)
+    log(f"  語言設定方式：{env['preferences_method']}")
+    t0 = time.monotonic()
     set_appearance(udid, "light")
     set_content_size(udid, cfg.get("content_size_default", "large"))
     override_status_bar(udid, cfg["status_bar"])
+    steps.append({"step": "外觀、字級、狀態列", "seconds": round(time.monotonic() - t0, 1)})
 
     check = run(["xcrun", "simctl", "spawn", udid, "defaults", "read", "-g", "AppleLanguages"]).stdout
     env["applied"] = {
-        "AppleLanguages": re.findall(r'"?([\w-]+)"?,?\n', check) or check.strip(),
+        "AppleLanguages": applied_languages(udid) or check.strip(),
         "AppleLocale": run(["xcrun", "simctl", "spawn", udid, "defaults", "read", "-g", "AppleLocale"]).stdout.strip(),
         "appearance": "light（各變體會切換）",
         "content_size": cfg.get("content_size_default", "large"),

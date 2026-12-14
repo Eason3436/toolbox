@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
 import os
 import subprocess
 import zipfile
@@ -73,12 +74,42 @@ def device_key(env: dict) -> dict:
     return {"type": d.get("type"), "runtime_version": d.get("runtime_version")}
 
 
+def describe_device(k: dict) -> str:
+    if not k.get("type"):
+        return "沒有裝置資訊（那次模擬器沒有設定成功、沒有截圖）"
+    return f"{k['type']} / iOS {k.get('runtime_version')}"
+
+
+def _usable(dest: Path, want: dict) -> tuple[bool, str, dict]:
+    """這份 Before 能不能比：要有截圖、裝置和 runtime 要一樣。"""
+    meta = load_json(dest / "meta.json", {})
+    have = device_key(meta.get("env") or {"device": meta.get("device") or {}})
+    if not any(dest.rglob("*.png")):
+        return False, "沒有截圖", meta
+    if have != want:
+        return False, f"裝置 {describe_device(have)} 和這次 {describe_device(want)} 不同", meta
+    return True, "", meta
+
+
 def fetch_before(app: str, dest: Path, env: dict, *, branch: str, sha: str, run_id: str | None,
-                 before_run_id: str | None = None, base_branch="main") -> dict:
-    """找 Before：1. 指定 run；2. 使用者核准的基準（release）；3. main 上最近一次；4. 這個分支上一次（不同 commit）。"""
-    info = {"source": None, "comparable": False, "reason": None, "path": str(dest)}
+                 before_run_id: str | None = None, base_branch="main", max_candidates=6) -> dict:
+    """找 Before：1. 指定 run；2. 使用者核准的基準（release）；3. main 上最近幾次；4. 這個分支之前的 run（不同 commit）。
+    3、4 依時間由新到舊試，沒截圖或裝置不同的跳過（記在 skipped）。"""
+    info = {"source": None, "comparable": False, "reason": None, "path": str(dest), "skipped": []}
     want = device_key(env)
     name = f"ios-test-{app}-screens"
+
+    def finish(meta, source):
+        info["source"] = source
+        info["meta"] = {k: meta.get(k) for k in ("commit", "branch", "run_id", "version", "created_at", "approved", "device")}
+        info["comparable"] = True
+        return info
+
+    def reset():
+        if dest.exists():
+            shutil.rmtree(dest)
+
+    reset()
     try:
         if before_run_id:
             arts = [a for a in run_artifacts(before_run_id) if a["name"] == name and not a.get("expired")]
@@ -86,37 +117,42 @@ def fetch_before(app: str, dest: Path, env: dict, *, branch: str, sha: str, run_
                 info["reason"] = f"run {before_run_id} 沒有 {name}"
                 return info
             download_artifact(arts[0]["id"], dest)
-            info["source"] = {"kind": "指定的 run", "run_id": before_run_id}
-        else:
-            data = release_asset(BASELINE_TAG, f"{app}.zip")
-            if data:
-                extract_zip(data, dest)
-                info["source"] = {"kind": "使用者核准的基準", "release": BASELINE_TAG}
-            else:
-                arts = [a for a in artifacts_named(name) if str(a["workflow_run"]["id"]) != str(run_id)]
-                main = [a for a in arts if a["workflow_run"].get("head_branch") == base_branch]
-                same = [a for a in arts if a["workflow_run"].get("head_branch") == branch
-                        and a["workflow_run"].get("head_sha") != sha]
-                pick = (main or same or [None])[0]
-                if pick is None:
-                    info["reason"] = "還沒有任何可比較的截圖（沒有核准基準，也沒有之前的 run）"
-                    return info
-                download_artifact(pick["id"], dest)
-                wr = pick["workflow_run"]
-                info["source"] = {"kind": f"{'main' if pick in main else '這個分支'}上一次 run 的截圖（未經人工核准）",
-                                  "run_id": wr["id"], "branch": wr.get("head_branch"),
-                                  "commit": (wr.get("head_sha") or "")[:7], "created_at": pick["created_at"]}
+            ok, why, meta = _usable(dest, want)
+            if not ok:
+                info["reason"] = f"指定的 run {before_run_id} 不能比：{why}，依規定不比對"
+                return info
+            return finish(meta, {"kind": "指定的 run", "run_id": before_run_id})
+
+        data = release_asset(BASELINE_TAG, f"{app}.zip")
+        if data:
+            extract_zip(data, dest)
+            ok, why, meta = _usable(dest, want)
+            if ok:
+                return finish(meta, {"kind": "使用者核准的基準", "release": BASELINE_TAG})
+            info["skipped"].append(f"核准基準（release {BASELINE_TAG}）：{why}")
+            reset()
+
+        arts = [a for a in artifacts_named(name) if str(a["workflow_run"]["id"]) != str(run_id)]
+        main = [a for a in arts if a["workflow_run"].get("head_branch") == base_branch]
+        same = [a for a in arts if a["workflow_run"].get("head_branch") == branch
+                and a["workflow_run"].get("head_sha") != sha]
+        for pick in (main + same)[:max_candidates]:
+            wr = pick["workflow_run"]
+            download_artifact(pick["id"], dest)
+            ok, why, meta = _usable(dest, want)
+            label = f"run {wr['id']}（{wr.get('head_branch')} {(wr.get('head_sha') or '')[:7]}）"
+            if ok:
+                return finish(meta, {"kind": f"{'main' if pick in main else '這個分支'}之前 run 的截圖（未經人工核准）",
+                                     "run_id": wr["id"], "branch": wr.get("head_branch"),
+                                     "commit": (wr.get("head_sha") or "")[:7], "created_at": pick["created_at"]})
+            info["skipped"].append(f"{label}：{why}")
+            reset()
+        info["reason"] = ("還沒有可比較的截圖（沒有核准基準，之前的 run 也沒有同裝置的截圖）"
+                          + (f"；跳過：{'；'.join(info['skipped'])}" if info["skipped"] else ""))
+        return info
     except RuntimeError as exc:
         info["reason"] = f"下載 Before 失敗：{exc}"
         return info
-    meta = load_json(dest / "meta.json", {})
-    info["meta"] = {k: meta.get(k) for k in ("commit", "branch", "run_id", "version", "created_at", "approved", "device")}
-    have = device_key(meta.get("env") or {"device": meta.get("device") or {}})
-    if have != want:
-        info["reason"] = f"Before 的裝置 {have} 和這次 {want} 不同，依規定不比對"
-        return info
-    info["comparable"] = True
-    return info
 
 
 def publish_report(app: str, report: dict, md: str, out_dir: Path, keep=60):

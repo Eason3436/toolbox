@@ -80,9 +80,10 @@ def file_diff(base: str, head: str, path: str) -> str:
 
 
 def commit_messages(base: str | None, head: str) -> str:
+    """只取每個 commit 的標題行：內文常提到「修正循環」之類的字，會誤判成 Bug 修正。"""
     if not base:
-        return git("log", "-1", "--format=%B", head, check=False)
-    return git("log", "--format=%B", f"{base}..{head}", check=False)
+        return git("log", "-1", "--format=%s", head, check=False)
+    return git("log", "--format=%s", f"{base}..{head}", check=False)
 
 
 def file_at(rev: str, path: str) -> str | None:

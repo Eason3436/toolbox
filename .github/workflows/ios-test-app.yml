@@ -197,7 +197,10 @@ jobs:
         run: |
           $PY $T artifacts --add "name=ios-test-${APP}-report|url=${{ steps.up_report.outputs.artifact-url }}|retention_days=30|contents=report.md、report.json、重點圖片（AI 先看這個）"
           $PY $T report --app "$APP" --summary > /dev/null
-          if [ "$IN_PUBLISH" = "true" ]; then $PY $T publish --app "$APP" || echo "::warning::報告發佈失敗"; fi
+          # 用 app_ref 換別的版本跑的對照測試不發佈（不是這個 commit 的狀態，不能蓋掉「最新」報告）
+          if [ "$IN_PUBLISH" = "true" ] && [ -z "$TOOLBOX_APP_REF" ]; then
+            $PY $T publish --app "$APP" || echo "::warning::報告發佈失敗"
+          fi
 
       - name: 判定（編譯／單元／UI／手勢失敗 → job 失敗）
         if: always()
