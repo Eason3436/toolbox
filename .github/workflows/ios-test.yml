@@ -82,7 +82,7 @@ jobs:
     if: needs.route.outputs.any == 'true'
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1   # macOS job 同時排隊容易拿不到 runner（README「費用與時間」）
       matrix:
         app: ${{ fromJson(needs.route.outputs.apps) }}
     uses: ./.github/workflows/ios-test-app.yml

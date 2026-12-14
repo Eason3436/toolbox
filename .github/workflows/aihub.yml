@@ -145,6 +145,10 @@ jobs:
             --prerelease
 
   tests:
+    # 等 build 結束再排隊：同一個 run 的兩個 xcode-27 job 同時排隊時，常常有一個拿不到 runner 被取消
+    # （2026-12-14 九次裡四次）。build 失敗（例如發佈 release 出錯）時測試照跑，只有整個 run 被取消才不跑。
+    needs: build
+    if: ${{ !cancelled() }}
     uses: ./.github/workflows/ios-test-app.yml
     with:
       app: aihub

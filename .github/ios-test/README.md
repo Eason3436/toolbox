@@ -172,7 +172,10 @@ python3 .github/ios-test/scripts/ios_test.py fetch --app aihub --run <run_id> --
      contents: write
      actions: read
    jobs:
+     build: ...            # 原本的 job，不動
      tests:
+       needs: build        # 不要跟 build 同時排隊（見下面「費用與時間」）
+       if: ${{ !cancelled() }}
        uses: ./.github/workflows/ios-test-app.yml
        with:
          app: recap
@@ -194,6 +197,7 @@ python3 .github/ios-test/scripts/ios_test.py fetch --app aihub --run <run_id> --
 - repo 是公開的，GitHub 標準 runner（含 macOS）免費；不使用付費服務
 - AI Hub 在舊流程一次約 47 分鐘（UI 測試串行、每次重新編譯）。新流程 build-for-testing 一次，各輪 test-without-building 共用；小改動只跑 smoke／targeted
 - 報告的「各階段時間」記錄每一步實際花多久
+- **macOS job 不要同時排隊**：`xcode-27` runner 同時排兩個以上的 job 時，常常有一個等很久後被取消（「The job was not acquired by Runner」，2026-12-14 九次 run 裡四次）。所以 App workflow 的 tests 用 `needs: build` 排在 build 後面（多花 build 那 2–3 分鐘，換來不用整個重跑），手動觸發也一次一個；中央 `ios-test.yml` 在同一次 push 改到 App 資料夾時會略過那個 App，不重複跑
 
 ## 報告格式（`report.json`）
 
