@@ -3,7 +3,7 @@ import Foundation
 /// Agent 的顯示名稱與種類（畫面用顏色＋圖示＋文字一起辨識，不只靠顏色）。
 public struct AgentIdentity: Sendable, Hashable {
     public enum Kind: String, Sendable, Hashable, CaseIterable {
-        case dot, claude, chatgpt, codex, gemini, muse, cue, user, unknown
+        case dot, claude, chatgpt, codex, gemini, antigravity, muse, cue, user, unknown
     }
 
     public let raw: String
@@ -15,6 +15,9 @@ public struct AgentIdentity: Sendable, Hashable {
         let key = trimmed.lowercased()
         if key.isEmpty {
             kind = .unknown
+        } else if key == "antigravity" {
+            // 只認完全相同的 id（大小寫不分），避免把名字裡剛好有這個字的其他 Agent 誤認。
+            kind = .antigravity
         } else if key.hasPrefix("dot") {
             kind = .dot
         } else if key.contains("claude") {
@@ -43,6 +46,7 @@ public struct AgentIdentity: Sendable, Hashable {
         case .chatgpt: return raw.lowercased() == "chatgpt" ? "ChatGPT" : raw
         case .codex: return raw.lowercased() == "codex" ? "Codex" : raw
         case .gemini: return raw.lowercased() == "gemini" ? "Gemini" : raw
+        case .antigravity: return "Antigravity"
         case .muse: return raw.lowercased() == "muse" ? "Muse" : raw
         case .cue: return raw.lowercased() == "cue" ? "Cue" : raw
         case .user: return "你"

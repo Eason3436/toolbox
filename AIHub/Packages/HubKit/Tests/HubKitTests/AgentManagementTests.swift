@@ -300,3 +300,29 @@ final class AgentAPITests: XCTestCase {
         }
     }
 }
+
+final class AgentIdentityAntigravityTests: XCTestCase {
+    func testAntigravityExactMatchIgnoringCaseAndWhitespace() {
+        for raw in ["antigravity", "Antigravity", "ANTIGRAVITY", "  antigravity\n"] {
+            let identity = AgentIdentity(raw)
+            XCTAssertEqual(identity.kind, .antigravity, raw)
+            XCTAssertEqual(identity.displayName, "Antigravity", raw)
+            XCTAssertTrue(identity.isKnown, raw)
+        }
+    }
+
+    func testOnlyExactAntigravityIDMatches() {
+        for raw in ["antigravity-ide", "google-antigravity", "anti gravity", "antigrav", "antigravity_bot"] {
+            XCTAssertNotEqual(AgentIdentity(raw).kind, .antigravity, raw)
+        }
+        XCTAssertEqual(AgentIdentity("antigravity-ide").displayName, "antigravity-ide")
+    }
+
+    func testGeminiIsUnchanged() {
+        XCTAssertEqual(AgentIdentity("gemini").kind, .gemini)
+        XCTAssertEqual(AgentIdentity("gemini").displayName, "Gemini")
+        XCTAssertEqual(AgentIdentity("gemini-cli").kind, .gemini)
+        XCTAssertEqual(AgentIdentity("gemini-cli").displayName, "gemini-cli")
+        XCTAssertEqual(AgentIdentity("gemini-antigravity").kind, .gemini, "名字裡有 antigravity 但不是完全相同，維持原本判斷")
+    }
+}
