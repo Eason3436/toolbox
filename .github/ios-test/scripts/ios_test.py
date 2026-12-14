@@ -182,6 +182,7 @@ def cmd_test(args):
     env = load_json(out / "env.json", {})
     save_json(out / "screens" / "meta.json", {
         "app": cfg["app"], "version": plan.get("version"), "commit": os.environ.get("TOOLBOX_SHA") or os.environ.get("GITHUB_SHA"),
+        "app_ref": os.environ.get("TOOLBOX_APP_REF") or None, "event": os.environ.get("GITHUB_EVENT_NAME"),
         "branch": os.environ.get("TOOLBOX_BRANCH") or os.environ.get("GITHUB_REF_NAME"), "run_id": os.environ.get("GITHUB_RUN_ID"),
         "created_at": now_iso(), "approved": False, "device": env.get("device"), "level": plan["level"]})
     return 0

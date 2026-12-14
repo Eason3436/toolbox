@@ -54,6 +54,13 @@ def run_artifacts(run_id: str | int) -> list[dict]:
     return gh_json(f"repos/{REPO}/actions/runs/{run_id}/artifacts?per_page=100").get("artifacts", [])
 
 
+def run_event(run_id) -> str | None:
+    try:
+        return gh_json(f"repos/{REPO}/actions/runs/{run_id}").get("event")
+    except RuntimeError:
+        return None
+
+
 def download_artifact(artifact_id: int, dest: Path):
     extract_zip(gh_bytes(f"repos/{REPO}/actions/artifacts/{artifact_id}/zip", "application/vnd.github+json"), dest)
 
@@ -139,9 +146,16 @@ def fetch_before(app: str, dest: Path, env: dict, *, branch: str, sha: str, run_
                 and a["workflow_run"].get("head_sha") != sha]
         for pick in (main + same)[:max_candidates]:
             wr = pick["workflow_run"]
+            label = f"run {wr['id']}（{wr.get('head_branch')} {(wr.get('head_sha') or '')[:7]}）"
+            # 自動挑的 Before 只用 push 觸發的 run：手動觸發可能用 app_ref 換過別的版本的程式碼
+            event = run_event(wr["id"])
+            if event != "push":
+                info["skipped"].append(f"{label}：{event or '未知'} 觸發（可能換過程式碼版本），要比請用 before_run 指定")
+                continue
             download_artifact(pick["id"], dest)
             ok, why, meta = _usable(dest, want)
-            label = f"run {wr['id']}（{wr.get('head_branch')} {(wr.get('head_sha') or '')[:7]}）"
+            if ok and meta.get("app_ref"):
+                ok, why = False, f"這次 run 用的是 {meta['app_ref']} 的程式碼"
             if ok:
                 return finish(meta, {"kind": f"{'main' if pick in main else '這個分支'}之前 run 的截圖（未經人工核准）",
                                      "run_id": wr["id"], "branch": wr.get("head_branch"),

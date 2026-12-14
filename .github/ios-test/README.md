@@ -101,7 +101,7 @@ python3 .github/ios-test/scripts/ios_test.py fetch --app aihub --run <run_id> --
   3. main 上一次 run 的 `ios-test-<app>-screens`
   4. 同分支上一個不同 commit 的 run
   
-  第 3、4 種是「上一版」不是「核准過的」，報告會註明。機型、runtime、語系不同就不比（報告寫「不可比較」）。
+  第 3、4 種是「上一版」不是「核准過的」，報告會註明；只用 push 觸發的 run（手動觸發可能用 `app_ref` 換過程式碼，要比就用 `before_run` 指定），沒有截圖的 run 會跳過。機型、runtime、語系不同就不比（報告寫「不可比較」）。
 - **AI 不能自己把截圖設成基準**；`promote` 只在使用者手動觸發的 workflow 裡執行。
 - 比對內容：
   - 像素：通道差 > 24 才算、容許 ±2px 位移（Liquid Glass 的次像素抖動）、狀態列遮掉、OCR 找到的時間／日期文字遮掉（`dynamic_text_patterns`）
