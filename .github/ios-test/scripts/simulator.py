@@ -29,23 +29,40 @@ def version_tuple(v: str) -> tuple[int, ...]:
     return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
 
 
-def pick_runtime(runtimes: list[dict], preferred: str) -> tuple[dict, bool]:
-    """回傳 (runtime, 是否完全符合)。只看可用的 iOS runtime；不符合時挑版本差最小的（同距離取較新）。"""
-    ios = [r for r in runtimes if r.get("isAvailable", True) and
-           (r.get("platform") == "iOS" or "iOS" in r.get("name", "") or ".iOS-" in r.get("identifier", ""))]
+def ios_runtimes(runtimes: list[dict]) -> list[dict]:
+    return [r for r in runtimes if r.get("isAvailable", True) and
+            (r.get("platform") == "iOS" or r.get("name", "").startswith("iOS") or ".iOS-" in r.get("identifier", ""))]
+
+
+def rank_runtimes(runtimes: list[dict], preferred: str) -> list[tuple[dict, bool]]:
+    """所有可用的 iOS runtime，依和 preferred 的版本差排序（同距離取較新）。回傳 (runtime, 是否完全符合)。"""
+    ios = ios_runtimes(runtimes)
     if not ios:
         raise SetupError("runner 上沒有任何可用的 iOS 模擬器 runtime")
     want = version_tuple(preferred)
-    for r in ios:
-        if version_tuple(r["version"])[:len(want)] == want:
-            return r, True
+
+    def exact(r):
+        return version_tuple(r["version"])[:len(want)] == want
 
     def distance(r):
         v = version_tuple(r["version"]) + (0, 0, 0)
         w = want + (0, 0, 0)
         score = sum(abs(a - b) * k for a, b, k in zip(v[:3], w[:3], (10000, 100, 1)))
-        return (score, tuple(-x for x in v[:3]))
-    return sorted(ios, key=distance)[0], False
+        return (0 if exact(r) else 1, score, tuple(-x for x in v[:3]))
+    return [(r, exact(r)) for r in sorted(ios, key=distance)]
+
+
+def pick_runtime(runtimes: list[dict], preferred: str) -> tuple[dict, bool]:
+    """回傳 (runtime, 是否完全符合)。不符合時挑版本差最小的（同距離取較新）。"""
+    return rank_runtimes(runtimes, preferred)[0]
+
+
+def supported_iphones(runtime: dict) -> list[str] | None:
+    supported = runtime.get("supportedDeviceTypes")
+    if supported is None:
+        return None
+    return [d.get("name") or d.get("identifier") for d in supported
+            if "iPhone" in (d.get("name") or d.get("identifier") or "")]
 
 
 def find_device_type(types: list[dict], name: str, identifier: str) -> dict:
@@ -61,7 +78,8 @@ def runtime_supports(runtime: dict, device_type: dict) -> bool:
     supported = runtime.get("supportedDeviceTypes")
     if supported is None:
         return True
-    return any(d.get("identifier") == device_type["identifier"] for d in supported)
+    return any(d.get("identifier") == device_type["identifier"] or d.get("name") == device_type.get("name")
+               for d in supported)
 
 
 def set_host_timezone(tz: str) -> str:
@@ -120,13 +138,26 @@ def setup(out_dir: Path) -> dict:
 
     types = simctl_json("devicetypes")["devicetypes"]
     runtimes = simctl_json("runtimes")["runtimes"]
-    env["available_runtimes"] = [f'{r.get("name")} ({r.get("buildversion")})' for r in runtimes
-                                 if r.get("isAvailable", True)]
-    env["available_iphones"] = [t["name"] for t in types if "iPhone" in t.get("name", "")]
+    env["available_runtimes"] = [f'{r.get("name")} ({r.get("buildversion")}, {r.get("identifier")})'
+                                 for r in runtimes if r.get("isAvailable", True)]
+    env["available_iphones"] = [f'{t["name"]} ({t.get("identifier")})' for t in types if "iPhone" in t.get("name", "")]
+    env["runtime_support"] = {r.get("name"): supported_iphones(r) for r in ios_runtimes(runtimes)}
+    save_json(out_dir / "env.json", env)  # 先存一份：後面失敗也看得到 runner 有什麼
+
     dtype = find_device_type(types, cfg["device_type"], cfg["device_type_identifier"])
-    runtime, exact = pick_runtime(runtimes, cfg["runtime"]["preferred"])
-    if not runtime_supports(runtime, dtype):
-        raise SetupError(f"{runtime['name']} 不支援 {dtype['name']}，依規定不改用其他機型")
+    ranked = rank_runtimes(runtimes, cfg["runtime"]["preferred"])
+    # 依版本接近程度，挑第一個列出支援這個機型的 runtime；都沒列出時仍試最接近的，以 simctl create 的結果為準
+    chosen = next(((r, ex) for r, ex in ranked if runtime_supports(r, dtype)), None)
+    if chosen is None:
+        env["runtime_support_note"] = (f"沒有任何 runtime 的 supportedDeviceTypes 列出 {dtype['name']}，"
+                                       f"直接試 simctl create（以它的結果為準）")
+        gh_annotation("warning", env["runtime_support_note"])
+        chosen = ranked[0]
+    runtime, exact = chosen
+    if chosen != ranked[0]:
+        env["runtime_skipped"] = (f"{ranked[0][0]['name']} 沒有列出 {dtype['name']}，"
+                                  f"改用支援這個機型、版本最接近的 {runtime['name']}")
+        gh_annotation("warning", env["runtime_skipped"])
     env["device"] = {"type": dtype["name"], "type_identifier": dtype["identifier"],
                      "runtime": runtime["name"], "runtime_version": runtime["version"],
                      "runtime_build": runtime.get("buildversion"), "runtime_identifier": runtime["identifier"],
@@ -136,6 +167,7 @@ def setup(out_dir: Path) -> dict:
                f"（{runtime.get('buildversion')}）。結果和實機 iOS {cfg['runtime']['preferred']} 可能不同。")
         env["device"]["runtime_difference"] = msg
         gh_annotation("warning", msg)
+    save_json(out_dir / "env.json", env)
 
     # 同名的舊模擬器先刪掉，每次都是乾淨的裝置
     devices = simctl_json("devices")["devices"]
@@ -145,7 +177,8 @@ def setup(out_dir: Path) -> dict:
                 run(["xcrun", "simctl", "delete", d["udid"]])
     res = run(["xcrun", "simctl", "create", cfg["simulator_name"], dtype["identifier"], runtime["identifier"]])
     if res.returncode != 0:
-        raise SetupError(f"simctl create 失敗：{res.stderr.strip()}")
+        raise SetupError(f"simctl create {dtype['name']} / {runtime['name']} 失敗：{res.stderr.strip()}"
+                         f"。依規定不改用其他機型（runner 上的 runtime 與機型見 env.json）")
     udid = res.stdout.strip()
     env["device"]["udid"] = udid
     log(f"建立模擬器 {cfg['simulator_name']}：{dtype['name']} / {runtime['name']} / {udid}")

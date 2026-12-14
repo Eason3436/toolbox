@@ -66,7 +66,7 @@ jobs:
       - name: 開始時間
         run: echo "TOOLBOX_JOB_STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
 
-      - name: 換成 ${{ inputs.app_ref }} 的 App 原始碼
+      - name: 換成指定版本的 App 原始碼（app_ref）
         if: inputs.app_ref != ''
         run: |
           git fetch origin "${{ inputs.app_ref }}" || true

@@ -164,7 +164,8 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
   - `screenshots.yml`：只能手動
   - `livecontainer.yml`、`healthmi.yml`：改到 workflow 本身（或 `LiveContainer/**`）時跑，也可手動並指定上游 ref
   - GitHub 的 push 事件偶爾沒觸發，用 workflow_dispatch 手動跑；macOS job 偶爾沒拿到 runner 被取消，重跑即可
-- Recap、Screenshots、Ledger、EnRecall、Sweep、AI Hub 的 workflow 會在模擬器跑單元測試（AI Hub 另跑 UI 測試、截圖放 artifact `aihub-screenshots`）
+- Recap、Screenshots、Ledger、EnRecall、Sweep 的 workflow 會在模擬器跑單元測試
+- **共用 iOS 測試框架**（2026-12-14，`.github/ios-test/`，說明在 `.github/ios-test/README.md`）：iPhone 17 Pro Max 模擬器（`device.json`：zh-Hant-TW、Asia/Taipei、淺／深色）、依 git diff 分流（smoke→targeted→ui→animation→full→release）、build-for-testing 一次共用、截圖＋元素樹、視覺回歸 Before/After/Diff、手勢錄影、報告 JSON＋Markdown（release `ios-test-reports`）。reusable workflow `ios-test-app.yml`，中央 `ios-test.yml`。目前只有 **AI Hub** 接入（`AIHub/ios-test.json`、`aihub.yml` 的 tests job）；其他 App 照 README「接入一個新 App」。UI 測試失敗會讓 job 失敗（不再 continue-on-error）。看結果：`python3 .github/ios-test/scripts/ios_test.py fetch --app aihub --run <id> --with-visual`。**不准**刪測試、降門檻、自己把截圖設成基準（只有使用者手動 `promote_run`）；模擬器結果不能說成實機結果
 
 ## 給使用者 IPA 的規則
 

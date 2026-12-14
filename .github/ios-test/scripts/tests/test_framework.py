@@ -242,5 +242,24 @@ class VisualTests(unittest.TestCase):
         self.assertFalse(any("總覽" in f["message"] for f in found), "分頁列按鍵不算 Home 指示條問題")
 
 
+class SimulatorTests(unittest.TestCase):
+    def test_runtime_ranking_keeps_device_and_prefers_closest_supported(self):
+        import simulator
+        pm = {"name": "iPhone 17 Pro Max", "identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max"}
+        rts = [
+            {"name": "watchOS 27.3", "version": "27.3", "identifier": "w", "platform": "watchOS"},
+            {"name": "iOS 26.4", "version": "26.4", "identifier": "i264", "supportedDeviceTypes": [pm]},
+            {"name": "iOS 27.2", "version": "27.2", "identifier": "i272", "supportedDeviceTypes": [{"name": "iPhone 18 Pro", "identifier": "x"}]},
+            {"name": "iOS 27.3", "version": "27.3", "identifier": "i273", "isAvailable": False},
+        ]
+        ranked = simulator.rank_runtimes(rts, "27.3")
+        self.assertEqual([r["name"] for r, _ in ranked], ["iOS 27.2", "iOS 26.4"])
+        self.assertFalse(any(ex for _, ex in ranked))
+        supported = [r["name"] for r, _ in ranked if simulator.runtime_supports(r, pm)]
+        self.assertEqual(supported, ["iOS 26.4"])
+        rts.append({"name": "iOS 27.3", "version": "27.3", "identifier": "i273b"})
+        self.assertEqual(simulator.pick_runtime(rts, "27.3"), (rts[-1], True))
+
+
 if __name__ == "__main__":
     unittest.main()
