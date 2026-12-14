@@ -168,11 +168,13 @@ def xcode_base(cfg: dict, derived: Path) -> list[str]:
     return ["xcodebuild", "-project", cfg["project"], "-scheme", cfg["scheme"], "-derivedDataPath", str(derived)]
 
 
-def build_for_testing(cfg: dict, udid: str, out_dir: Path, derived: Path) -> dict:
+def build_for_testing(cfg: dict, out_dir: Path, derived: Path) -> dict:
     log_path = out_dir / "logs" / "build-for-testing.log"
     t0 = time.monotonic()
     cmd = xcode_base(cfg, derived)[:1] + ["build-for-testing"] + xcode_base(cfg, derived)[1:] + [
-        "-destination", f"id={udid}", "CODE_SIGNING_ALLOWED=NO", "COMPILER_INDEX_STORE_ENABLE=NO"]
+        # 通用模擬器目的地＋只編 arm64（runner 是 Apple 晶片），產物給 test-without-building 指定模擬器用
+        "-destination", "generic/platform=iOS Simulator", "ARCHS=arm64", "ONLY_ACTIVE_ARCH=NO",
+        "CODE_SIGNING_ALLOWED=NO", "COMPILER_INDEX_STORE_ENABLE=NO"]
     code = run_logged(cmd, log_path, cwd=ROOT / cfg["dir"], timeout=60 * 40)
     text = log_path.read_text(errors="replace")
     errors = _uniq([strip_log_prefix(l).strip() for l in text.splitlines() if " error: " in l or l.strip().startswith("error:")])
@@ -202,6 +204,10 @@ def run_pass(cfg: dict, spec: dict, udid: str, out_dir: Path, derived: Path, *, 
     build = read_status(out_dir, "build", {})
     if build.get("status") != "passed":
         status.update(status="skipped", reason="編譯失敗，沒有可以測的產物")
+        write_status(out_dir, name, status)
+        return status
+    if not udid:
+        status.update(status="skipped", reason="模擬器沒有設定好（見 setup 狀態與 env.json）")
         write_status(out_dir, name, status)
         return status
 

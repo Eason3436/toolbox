@@ -110,9 +110,7 @@ def cmd_build(args):
     import xctest
     out = out_dir(args)
     cfg = app_config(args.app)
-    if read_status(out, "setup", {}).get("status") != "passed":
-        write_status(out, "build", {"stage": "build", "status": "skipped", "reason": "模擬器沒有設定好"})
-        return 0
+    # 編譯用通用的模擬器目的地，不需要等模擬器開好：workflow 讓兩件事同時進行
     with Timings(out).stage("編譯（build-for-testing）") as st:
         if cfg.get("xcodegen"):
             res = run(["xcodegen", "generate"], cwd=ROOT / cfg["dir"], timeout=600)
@@ -121,7 +119,7 @@ def cmd_build(args):
                                             "errors": [res.stderr[-1500:] or res.stdout[-1500:]]})
                 st["status"] = "failed"
                 return 0
-        status = xctest.build_for_testing(cfg, udid_of(out), out, derived_dir(out))
+        status = xctest.build_for_testing(cfg, out, derived_dir(out))
         st["status"] = status["status"]
     return 0
 

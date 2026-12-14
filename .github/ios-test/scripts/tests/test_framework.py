@@ -241,6 +241,38 @@ class VisualTests(unittest.TestCase):
         self.assertEqual(kinds, {"overflow", "overlap", "dynamic_island", "home_indicator", "keyboard", "truncation"})
         self.assertFalse(any("總覽" in f["message"] for f in found), "分頁列按鍵不算 Home 指示條問題")
 
+    def _bar_tree(self, badge=None, fullscreen_toolbar=False):
+        tab = {"t": "tabBar", "label": "標籤頁列", "frame": [0, 873, 440, 83], "c": [
+            {"t": "button", "id": "gearshape", "label": "設定", "value": badge, "frame": [360, 880, 60, 60]}]}
+        extra = [tab]
+        if fullscreen_toolbar:  # SwiftUI 常把 toolbar 回報成整個螢幕
+            extra.append({"t": "toolbar", "label": "工具列", "frame": [0, 0, 440, 956]})
+        return self.tree([33, 200, 100, 33], extra)
+
+    def _status_of(self, before_boxes, after_boxes, before_tree, after_tree):
+        import visual
+        b, a, out = self.tmp / "gb", self.tmp / "ga", self.tmp / "gv"
+        for d in (b, a, out):
+            if d.exists():
+                import shutil
+                shutil.rmtree(d)
+        self.screen(b, "s", before_boxes, before_tree)
+        self.screen(a, "s", after_boxes, after_tree)
+        res = visual.compare_dirs(b, a, out, self.dev, app_config("aihub"), None, None)
+        return next(s for s in res["screens"] if s["name"] == "light/s")["status"]
+
+    def test_glass_only_needs_real_bar_and_same_bar_contents(self):
+        base = [((100, 600, 400, 700), (0, 120, 255))]
+        jitter = base + [((900, 2700, 960, 2760), (200, 200, 200))]   # 分頁列裡的光影變化（3x 座標）
+        content = base + [((100, 1200, 700, 1300), (255, 0, 0))]       # 內容區的真變化
+        # 只有分頁列裡有差、列上元素一樣 → glass_only
+        self.assertEqual(self._status_of(base, jitter, self._bar_tree(), self._bar_tree()), "glass_only")
+        # 分頁列多了徽章（值改了）→ 真的變化
+        self.assertEqual(self._status_of(base, jitter, self._bar_tree(), self._bar_tree(badge="1個項目")), "changed")
+        # 全螢幕的 toolbar 不能把內容區的變化吞掉
+        self.assertEqual(self._status_of(base, content, self._bar_tree(fullscreen_toolbar=True),
+                                         self._bar_tree(fullscreen_toolbar=True)), "changed")
+
 
 class SimulatorTests(unittest.TestCase):
     def test_runtime_ranking_keeps_device_and_prefers_closest_supported(self):

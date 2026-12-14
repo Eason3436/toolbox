@@ -96,7 +96,8 @@ def build_report(out: Path, cfg: dict) -> dict:
             shot = Path(out / p.get("screens_dir", "")) / f"zz-failed-{method}.png"
             fails = [f for a in rec["attempts"] for f in a["failures"]]
             failures.append({
-                "stage": p["stage"], "test": rec["id"], "status": rec["status"], "category": rec["category"],
+                "stage": p["stage"], "variant": p.get("variant"), "test": rec["id"], "status": rec["status"],
+                "category": rec["category"],
                 "message": "; ".join(f["message"] for f in fails)[:600] or "（log 沒有失敗訊息）",
                 "location": next((f"{f['file']}:{f['line']}" for f in fails if f.get("file")), None),
                 "attempts": len(rec["attempts"]),
@@ -140,6 +141,14 @@ def build_report(out: Path, cfg: dict) -> dict:
 
     timings = load_json(out / "timings.json", [])
     total_s = sum(t["duration_s"] for t in timings)
+    wall_s = None
+    try:
+        from datetime import datetime as _dt
+        spans = [(_dt.fromisoformat(t["started_at"]).timestamp(), t["duration_s"]) for t in timings if t.get("started_at")]
+        if spans:
+            wall_s = max(a + d for a, d in spans) - min(a for a, _ in spans)
+    except (ValueError, TypeError):
+        wall_s = None
     expires = []
     for a in artifacts:
         if a.get("retention_days"):
@@ -182,7 +191,7 @@ def build_report(out: Path, cfg: dict) -> dict:
                     "flaky_tests": flaky, "full_verification": full, "summary": summary},
         "failures": failures,
         "artifacts": expires,
-        "duration": {"stages_total_s": round(total_s, 1),
+        "duration": {"stages_total_s": round(total_s, 1), "wall_s": round(wall_s, 1) if wall_s else None,
                      "cost_note": "公開 repo 用 GitHub 標準 macOS runner 不收費；私人 repo 的 macOS 分鐘數會以 10 倍計算"},
         "needs_real_device": device_config()["needs_real_device"] + cfg.get("needs_real_device", []),
         "simulator_disclaimer": "以上都是 iPhone 17 Pro Max 模擬器的結果，不是實機測試；動畫流暢度、效能、耗電、發熱要在實機確認。",
@@ -265,7 +274,7 @@ def render_md(r: dict) -> str:
     L.append(f"> {v['summary']}")
     L.append("")
     L.append(f"- App：{r['app']['name']} {r['app'].get('version') or ''}　Commit：`{(r['git'].get('commit') or '')[:7]}`　分支：`{r['git'].get('branch')}`"
-             + (f"　App 原始碼取自：`{r['git']['app_ref']}`" if r['git'].get('app_ref') else ""))
+             + (f"　App 原始碼取自：`{r['git']['app_ref']}`（版本號仍讀目前分支的 project.yml）" if r['git'].get('app_ref') else ""))
     L.append(f"- Run：{r['run'].get('url') or '本機'}　產生時間：{r['generated_at_taipei']}（台北）")
     L.append(f"- 分流等級：**{r['plan_level']}**　原因：{'；'.join(r['plan'].get('reasons') or [])}")
     L.append("")
@@ -304,7 +313,8 @@ def render_md(r: dict) -> str:
         L.append("")
         cat_zh = {"code": "程式／測試錯誤", "flaky": "測試不穩定", "environment": "runner 環境錯誤", None: ""}
         for f in r["failures"]:
-            L.append(f"- **{f.get('test') or f['stage']}**（{cat_zh.get(f.get('category'), f.get('category'))}"
+            L.append(f"- **{f.get('test') or f['stage']}**" + (f"［{f['variant']}］" if f.get("variant") else "")
+                     + f"（{cat_zh.get(f.get('category'), f.get('category'))}"
                      + (f"，試了 {f['attempts']} 次" if f.get("attempts") else "") + f"）：{f['message']}")
             extra = [x for x in [f.get("location"), f.get("screenshot"), f.get("element_tree"), f.get("log")] if x]
             if extra:
@@ -366,7 +376,9 @@ def render_md(r: dict) -> str:
     L.append("|---|---|---|")
     for t in r["stages"]:
         L.append(f"| {t['name']} | {t['status']} | {_fmt_s(t['duration_s'])} |")
-    L.append(f"| 合計 | | {_fmt_s(r['duration']['stages_total_s'])} |")
+    L.append(f"| 各階段加總 | | {_fmt_s(r['duration']['stages_total_s'])} |")
+    if r["duration"].get("wall_s"):
+        L.append(f"| 實際經過（模擬器設定與編譯同時進行） | | {_fmt_s(r['duration']['wall_s'])} |")
     L.append("")
     L.append(f"成本：{r['duration']['cost_note']}。")
     L.append("")

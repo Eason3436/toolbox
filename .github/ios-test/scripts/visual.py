@@ -52,6 +52,33 @@ def flatten(tree: dict | None) -> list[dict]:
     return out
 
 
+def glass_bars(elems: list[dict], screen_w: float, screen_h: float) -> list[tuple]:
+    """真的「列」：分頁列／工具列，而且大小像一條列（SwiftUI 的 toolbar 元素常常回報整個螢幕的框，不能算）。"""
+    out = []
+    for e in elems:
+        f = e.get("frame")
+        if e.get("t") not in GLASS_BARS or not f:
+            continue
+        x, y, w, h = f
+        near_edge = y + h <= 220 or y >= screen_h - 220
+        if 0 < h <= 140 and w >= screen_w * 0.5 and near_edge:
+            out.append(rect(f))
+    return out
+
+
+def bar_signature(elems: list[dict], bars: list[tuple]) -> list[tuple]:
+    """列上的元素（類型、文字、值、選取）：徽章、選取狀態改了都算真的變化。"""
+    sig = []
+    for e in elems:
+        f = e.get("frame")
+        if not f or e.get("t") in GLASS_BARS or not any(contains(b, rect(f), slack=4) for b in bars):
+            continue
+        if e.get("label") or e.get("value") or e.get("id"):
+            sig.append((e.get("t") or "", e.get("label") or "", str(e.get("value") or ""),
+                        bool(e.get("selected")), e.get("id") or ""))
+    return sorted(sig)
+
+
 def rect(f):
     return (f[0], f[1], f[0] + f[2], f[1] + f[3]) if f else None
 
@@ -476,15 +503,15 @@ def compare_dirs(before_root: Path | None, after_root: Path, out_root: Path, dev
                 changed = bool(regions)
                 # 浮動的 Liquid Glass 列（分頁列、工具列）會透出後面捲動的內容、光影也會微動：
                 # 變化只在這些列裡、而且列上的按鍵文字沒變 → 標成 glass_only（列出來，但不算畫面變化）
-                glass = [rect(e["frame"]) for e in elems_a if e["t"] in GLASS_BARS and e.get("frame")]
+                sw, sh = device["screen_points"]["width"], device["screen_points"]["height"]
+                glass = glass_bars(elems_a, sw, sh)
                 for r in regions:
                     p = r["points"]
                     r["in_glass_bar"] = any(contains(g, (p[0], p[1], p[0] + p[2], p[1] + p[3]), slack=4) for g in glass)
                 status = "changed" if changed else "unchanged"
                 if changed and glass and all(r["in_glass_bar"] for r in regions):
-                    bar_labels = lambda es: sorted(e.get("label") or "" for e in es  # noqa: E731
-                                                   if any(a in GLASS_BARS for a in e["ancestors"]))
-                    if bar_labels(elems_a) == bar_labels(elems_b):
+                    glass_b = glass_bars(elems_b, sw, sh)
+                    if glass_b and bar_signature(elems_a, glass) == bar_signature(elems_b, glass_b):
                         status = "glass_only"
                 entry.update(status=status, diff_ratio=round(ratio, 5), regions=regions[:20])
                 if changed:

@@ -29,10 +29,11 @@ Workflow：
 ## 一次測試的流程
 
 ```
-plan → setup → build（build-for-testing 一次）→ test（unit → ui-light → ui-dark… → gesture＋錄影，共用同一份編譯產物）
+plan → setup（背景）∥ build（build-for-testing 一次，通用模擬器目的地、arm64）→ 等 setup → test（unit → ui-light → ui-dark… → gesture＋錄影，共用同一份編譯產物）
      → media（章節、拼圖、OCR）→ visual（和前一版比）→ report → 上傳 artifacts → publish 報告 → gate
 ```
 
+- 模擬器第一次開機約 3 分鐘、設定外觀與狀態列約 2 分鐘，和編譯同時進行；報告的「各階段時間」同時列出加總與實際經過時間
 - `plan` 之後的每一步都是 `if: always()`：前面失敗也會上傳截圖、錄影、log、報告。
 - **最後的 `gate` 才決定 job 成敗**：setup／build／unit／UI／手勢任何一個失敗，job 就是紅的（以前 UI 測試 `continue-on-error` 讓失敗看起來是成功，已經拿掉）。視覺有差異、flaky 只出警告，不擋。
 - 單元測試不重試；UI／手勢用 `-retry-tests-on-failure -test-iterations 2`，重試才過的標成 **flaky**（報告另外列，不算「完整驗證」）。

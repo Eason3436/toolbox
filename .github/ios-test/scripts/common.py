@@ -127,10 +127,15 @@ class Timings:
         return load_json(self.path, [])
 
     def record(self, name, started_at, duration, status, detail=None):
-        data = [s for s in self._load() if s["name"] != name]
-        data.append({"name": name, "started_at": started_at, "duration_s": round(duration, 1),
-                     "status": status, "detail": detail})
-        save_json(self.path, data)
+        # 模擬器設定和編譯同時跑，兩個行程會同時寫：用檔案鎖
+        import fcntl
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.path.with_suffix(".lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            data = [s for s in self._load() if s["name"] != name]
+            data.append({"name": name, "started_at": started_at, "duration_s": round(duration, 1),
+                         "status": status, "detail": detail})
+            save_json(self.path, data)
 
     @contextmanager
     def stage(self, name):

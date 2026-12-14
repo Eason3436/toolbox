@@ -121,7 +121,8 @@ def fetch_before(app: str, dest: Path, env: dict, *, branch: str, sha: str, run_
             if not ok:
                 info["reason"] = f"指定的 run {before_run_id} 不能比：{why}，依規定不比對"
                 return info
-            return finish(meta, {"kind": "指定的 run", "run_id": before_run_id})
+            return finish(meta, {"kind": "指定的 run", "run_id": before_run_id,
+                                 "branch": meta.get("branch"), "commit": (meta.get("commit") or "")[:7] or None})
 
         data = release_asset(BASELINE_TAG, f"{app}.zip")
         if data:

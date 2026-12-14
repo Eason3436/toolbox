@@ -1,7 +1,7 @@
 name: iOS Test (reusable)
 
 # Toolbox 共用的 iOS 模擬器測試（.github/ios-test/README.md）。各 App 的 workflow 用 `uses:` 呼叫，只要給 app。
-# 流程：分流 → 建立 iPhone 17 Pro Max 模擬器（zh-Hant-TW、Asia/Taipei）→ build-for-testing 一次
+# 流程：分流 → 建立 iPhone 17 Pro Max 模擬器（zh-Hant-TW、Asia/Taipei，和編譯同時進行）→ build-for-testing 一次
 #       → 單元測試 → UI 測試（淺色、深色、大字級各一輪）→ 手勢測試（錄影）→ 視覺回歸 → 報告 → 上傳 → 判定
 # 每一步都 if: always()：測試失敗時截圖、錄影、log、報告照樣上傳，最後由 gate 讓 job 失敗。
 on:
@@ -80,7 +80,8 @@ jobs:
           fi
           echo "從 $REF 取：$PATHS"
           git checkout "$REF" -- $PATHS
-          echo "TOOLBOX_APP_REF=$IN_REF@${REF::7}" >> "$GITHUB_ENV"
+          case "$REF" in "$IN_REF"*) LABEL="${REF::7}" ;; *) LABEL="$IN_REF@${REF::7}" ;; esac
+          echo "TOOLBOX_APP_REF=$LABEL" >> "$GITHUB_ENV"
 
       - name: Python（Pillow、numpy）與 XcodeGen
         run: |
@@ -95,13 +96,25 @@ jobs:
           IN_TESTS: ${{ inputs.tests }}
         run: $PY $T plan --app "$APP" --level "$IN_LEVEL" --tests "$IN_TESTS"
 
-      - name: 建立並設定模擬器
+      # 模擬器第一次開機要好幾分鐘，跟編譯同時進行（編譯用通用模擬器目的地，不需要開好的模擬器）
+      - name: 建立並設定模擬器（背景，和編譯同時進行）
         if: always()
-        run: $PY $T setup
+        run: |
+          mkdir -p ios-test-out/logs
+          nohup $PY $T setup > ios-test-out/logs/setup.log 2>&1 &
+          echo $! > ios-test-out/setup.pid
 
       - name: build-for-testing（只編一次）
         if: always()
         run: $PY $T build --app "$APP"
+
+      - name: 等模擬器設定完成
+        if: always()
+        timeout-minutes: 20
+        run: |
+          PID=$(cat ios-test-out/setup.pid 2>/dev/null || echo "")
+          while [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; do sleep 5; done
+          cat ios-test-out/logs/setup.log || true
 
       - name: 單元測試、UI 測試、手勢錄影
         if: always()
