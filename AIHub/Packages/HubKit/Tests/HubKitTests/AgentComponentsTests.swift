@@ -426,4 +426,59 @@ final class AgentComponentsTests: XCTestCase {
         """)
         XCTAssertEqual(empty.permissionRequests, [])
     }
+
+    // MARK: - 存檔點差異
+
+    func testCheckpointDiffBetweenRevisions() {
+        let old = TaskCheckpoint(
+            summary: "讀完第一章",
+            completedSteps: [TaskChecklistItem(text: "讀第一章")],
+            decisions: [TaskDecision(text: "用表格整理")],
+            nextSteps: [TaskChecklistItem(text: "讀第二章"), TaskChecklistItem(text: "寫心得 ")],
+            revision: 2
+        )
+        let new = TaskCheckpoint(
+            summary: "讀完第二章",
+            completedSteps: [TaskChecklistItem(text: "讀第一章"), TaskChecklistItem(text: "讀第二章")],
+            decisions: [TaskDecision(text: "用表格整理"), TaskDecision(text: "心得 300 字")],
+            resources: [TaskResource(title: "講義")],
+            nextSteps: [TaskChecklistItem(text: "寫心得"), TaskChecklistItem(text: "交給老師")],
+            revision: 3
+        )
+        let diff = CheckpointDiff(from: old, to: new)
+        XCTAssertFalse(diff.isFirst)
+        XCTAssertTrue(diff.summaryChanged)
+        XCTAssertEqual(diff.newlyCompleted, ["讀第二章"])
+        XCTAssertEqual(diff.addedNextSteps, ["交給老師"], "前後空白不同算同一項")
+        XCTAssertEqual(diff.removedNextSteps, ["讀第二章"])
+        XCTAssertEqual(diff.finishedNextSteps, ["讀第二章"])
+        XCTAssertEqual(diff.droppedNextSteps, [])
+        XCTAssertEqual(diff.addedDecisions, ["心得 300 字"])
+        XCTAssertEqual(diff.addedResources, ["講義"])
+        XCTAssertFalse(diff.isEmpty)
+
+        let same = CheckpointDiff(from: new, to: new)
+        XCTAssertTrue(same.isEmpty)
+
+        let first = CheckpointDiff(from: nil, to: old)
+        XCTAssertTrue(first.isFirst)
+        XCTAssertFalse(first.summaryChanged, "第一個存檔點不算摘要改變")
+        XCTAssertEqual(first.newlyCompleted, ["讀第一章"])
+        XCTAssertEqual(first.removedNextSteps, [])
+    }
+
+    func testCheckpointPreviousLookup() {
+        let v1 = TaskCheckpoint(summary: "一", revision: 1)
+        let v3 = TaskCheckpoint(summary: "三", revision: 3)
+        let v4 = TaskCheckpoint(summary: "四", revision: 4)
+        let history = [v4, v3, v1]
+        XCTAssertEqual(CheckpointDiff.previous(of: v4, in: history), v3)
+        XCTAssertEqual(CheckpointDiff.previous(of: v3, in: history), v1, "中間缺版本就找比它小的最大版本")
+        XCTAssertNil(CheckpointDiff.previous(of: v1, in: history))
+
+        let a = TaskCheckpoint(summary: "a")
+        let b = TaskCheckpoint(summary: "b")
+        XCTAssertEqual(CheckpointDiff.previous(of: a, in: [a, b]), b, "沒有版本號就用清單的下一個")
+        XCTAssertNil(CheckpointDiff.previous(of: b, in: [a, b]))
+    }
 }

@@ -1,28 +1,50 @@
 import SwiftUI
 import HubKit
 
-/// 任務分頁：跨 AI 共用任務中心（新）＋原本的最近任務列表（overview）。
+/// 任務分頁：共用任務（Agent 收件匣：列表⇄看板）、Agent 看板、協作動態，以及原本的最近任務列表（overview）。
 struct TaskCenterView: View {
     enum Mode: String, CaseIterable, Identifiable {
-        case shared, recent
+        case shared, agents, stream, recent
 
         var id: String { rawValue }
 
+        /// 分段控制上的短標題（iPhone 寬度放得下四段）。
         var title: String {
             switch self {
+            case .shared: return "共用"
+            case .agents: return "Agent"
+            case .stream: return "動態"
+            case .recent: return "最近"
+            }
+        }
+
+        var accessibilityTitle: String {
+            switch self {
             case .shared: return "共用任務"
+            case .agents: return "Agent 看板"
+            case .stream: return "協作動態"
             case .recent: return "最近任務"
             }
         }
     }
 
     @State private var mode: Mode = .shared
+    /// 共用任務的列表狀態；Agent 看板點「看任務」時直接套用 Agent 篩選。
+    @State private var sharedModel = TaskCenterModel()
 
     var body: some View {
         Group {
             switch mode {
             case .shared:
-                SharedTasksView()
+                SharedTasksView(model: sharedModel)
+            case .agents:
+                AgentBoardView { agentName in
+                    sharedModel.filters = .init()
+                    sharedModel.filters.agent = agentName
+                    mode = .shared
+                }
+            case .stream:
+                CollaborationStreamView()
             case .recent:
                 TasksView()
             }
@@ -33,7 +55,9 @@ struct TaskCenterView: View {
             ToolbarItem(placement: .principal) {
                 Picker("任務列表", selection: $mode) {
                     ForEach(Mode.allCases) { mode in
-                        Text(mode.title).tag(mode)
+                        Text(mode.title)
+                            .accessibilityLabel(mode.accessibilityTitle)
+                            .tag(mode)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -45,13 +69,70 @@ struct TaskCenterView: View {
     }
 }
 
-/// 共用任務總覽：今日、即將截止、待認領、進行中、等待確認、已完成；可依分類、Agent、狀態、期限篩選。
+/// 共用任務總覽（Agent 收件匣）：今日、即將截止、待認領、進行中、等待確認、已完成；可依分類、Agent、狀態、期限篩選。
+/// 列表或看板（依狀態分欄；iPhone 一次一欄、左右滑換欄）。
 struct SharedTasksView: View {
+    enum Layout: String {
+        case list, board
+    }
+
+    let model: TaskCenterModel
     @Environment(TaskCenterStore.self) private var store
-    @State private var model = TaskCenterModel()
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var searchText = ""
+    @AppStorage("taskInboxLayout") private var layout: Layout = .list
 
     var body: some View {
+        content
+            .searchable(text: $searchText, prompt: "搜尋任務")
+            .refreshable { await model.load(store: store, query: searchText) }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    layoutButton
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    filterMenu
+                }
+            }
+            .task(id: model.key(query: searchText, token: store.changeToken)) {
+                let key = model.key(query: searchText, token: store.changeToken)
+                if model.isCurrent(key) { return }
+                if model.needsDebounce(for: key) {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    if Task.isCancelled { return }
+                }
+                await model.load(store: store, query: searchText)
+            }
+            .hubAnimation(value: model.filters)
+            .hubAnimation(value: layout)
+            .sensoryFeedback(.selection, trigger: layout)
+            .accessibilityIdentifier("sharedTasks")
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch layout {
+        case .list:
+            listContent
+        case .board:
+            TaskBoardView(model: model, searchText: searchText, isCompact: horizontalSizeClass != .regular) {
+                await model.load(store: store, query: searchText)
+            }
+            .overlay { overlay(model.filtered(now: .now)) }
+        }
+    }
+
+    private var layoutButton: some View {
+        Button {
+            layout = layout == .list ? .board : .list
+        } label: {
+            Image(systemName: layout == .list ? "rectangle.split.3x1" : "list.bullet")
+        }
+        .accessibilityLabel(layout == .list ? "改用看板" : "改用列表")
+        .accessibilityIdentifier("taskLayoutToggle")
+    }
+
+    private var listContent: some View {
         let now = Date.now
         let visible = model.filtered(now: now)
         List {
@@ -115,24 +196,6 @@ struct SharedTasksView: View {
         }
         .listStyle(.insetGrouped)
         .overlay { overlay(visible) }
-        .searchable(text: $searchText, prompt: "搜尋任務")
-        .refreshable { await model.load(store: store, query: searchText) }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                filterMenu
-            }
-        }
-        .task(id: model.key(query: searchText, token: store.changeToken)) {
-            let key = model.key(query: searchText, token: store.changeToken)
-            if model.isCurrent(key) { return }
-            if model.needsDebounce(for: key) {
-                try? await Task.sleep(for: .milliseconds(350))
-                if Task.isCancelled { return }
-            }
-            await model.load(store: store, query: searchText)
-        }
-        .hubAnimation(value: model.filters)
-        .accessibilityIdentifier("sharedTasks")
     }
 
     private struct TaskGroup {
@@ -226,28 +289,28 @@ struct SharedTasksView: View {
                 systemImage: "circle.lefthalf.filled",
                 allLabel: "全部狀態",
                 options: model.knownStatuses.map { (value: $0.rawValue, label: $0.label) },
-                selection: $model.filters.status
+                selection: Binding(get: { model.filters.status }, set: { model.filters.status = $0 })
             )
             HubFilterPicker(
                 title: "分類",
                 systemImage: "folder",
                 allLabel: "全部分類",
                 options: model.categories.map { (value: $0, label: $0) },
-                selection: $model.filters.category
+                selection: Binding(get: { model.filters.category }, set: { model.filters.category = $0 })
             )
             HubFilterPicker(
                 title: "負責 Agent",
                 systemImage: "person.crop.circle",
                 allLabel: "全部 Agent",
                 options: model.agents.map { (value: $0, label: $0) },
-                selection: $model.filters.agent
+                selection: Binding(get: { model.filters.agent }, set: { model.filters.agent = $0 })
             )
             HubFilterPicker(
                 title: "期限",
                 systemImage: "calendar",
                 allLabel: "不限期限",
                 options: TaskCenterModel.DueFilter.allCases.map { (value: $0, label: $0.label) },
-                selection: $model.filters.due
+                selection: Binding(get: { model.filters.due }, set: { model.filters.due = $0 })
             )
             if model.filters.isActive {
                 Divider()
@@ -264,7 +327,7 @@ struct SharedTasksView: View {
 }
 
 /// 頂端的分區：今日任務、即將截止、待認領、進行中、等待確認、已完成（數量是已載入的任務）。
-private struct SectionSummaryBar: View {
+struct SectionSummaryBar: View {
     let model: TaskCenterModel
     let now: Date
 

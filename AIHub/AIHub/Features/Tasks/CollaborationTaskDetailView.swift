@@ -12,6 +12,15 @@ struct CollaborationTaskDetailView: View {
     @State private var detail = Loadable<CollaborationTaskDetail>()
     @State private var confirmRequeue = false
     @State private var notice: HubNotice?
+    @State private var selectedHandoff: TaskHandoff?
+    @State private var selectedCheckpoint: CheckpointSelection?
+
+    /// 打開的存檔點（sheet 用）。
+    private struct CheckpointSelection: Identifiable {
+        let checkpoint: TaskCheckpoint
+        let history: [TaskCheckpoint]?
+        let id = UUID()
+    }
 
     var body: some View {
         ScrollView {
@@ -41,6 +50,18 @@ struct CollaborationTaskDetailView: View {
             Text("任務會回到「待認領」（pending），任何 AI 都可以重新認領。已完成的工作、決定和時間軸都會保留。")
         }
         .hubNotice($notice)
+        .sheet(item: $selectedHandoff) { handoff in
+            NavigationStack {
+                HandoffDetailView(handoff: handoff, currentCheckpoint: detail.value?.checkpoint)
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $selectedCheckpoint) { selection in
+            NavigationStack {
+                TaskCheckpointDetailView(checkpoint: selection.checkpoint, history: selection.history)
+            }
+            .presentationDetents([.medium, .large])
+        }
     }
 
     // MARK: - 內容
@@ -68,6 +89,9 @@ struct CollaborationTaskDetailView: View {
             checklistCard("已完成的工作", systemImage: "checkmark.circle", items: checkpoint?.completedSteps ?? [], done: true)
             checklistCard("待完成事項", systemImage: "circle.dashed", items: checkpoint?.nextSteps ?? [], done: false)
             decisionsCard(checkpoint?.decisions ?? [])
+            TaskCheckpointCard(detail: detail) { selected in
+                selectedCheckpoint = CheckpointSelection(checkpoint: selected, history: detail.checkpointHistory)
+            }
             timelineCard(detail.timeline)
             handoffsCard(detail.handoffs)
             workspaceCard(detail.workspaceID)
@@ -336,48 +360,31 @@ struct CollaborationTaskDetailView: View {
         .accessibilityIdentifier("taskTimelineCard")
     }
 
+    /// 交接：接力（舊的在前）＋每次交接（新的在前），點了看傳遞資料。
     private func handoffsCard(_ handoffs: [TaskHandoff]) -> some View {
         VStack(alignment: .leading, spacing: HubSpacing.s) {
-            HubSectionHeader("交接歷史", systemImage: "arrow.triangle.swap")
+            HubSectionHeader("交接", systemImage: "arrow.triangle.swap") {
+                if !handoffs.isEmpty {
+                    Text("\(handoffs.count)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
             if handoffs.isEmpty {
                 emptyLine
             } else {
+                let chain = HandoffRelay.chain(handoffs)
+                if chain.count > 1 {
+                    HandoffRelayView(chain: chain)
+                }
                 ForEach(handoffs) { handoff in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: HubSpacing.xs) {
-                            if let from = handoff.from {
-                                HubAgentLabel(from, style: .compact)
-                            } else {
-                                Text("（未記錄）").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Image(systemName: "arrow.forward")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .accessibilityLabel("交給")
-                            if let to = handoff.to {
-                                HubAgentLabel(to, style: .compact)
-                            } else {
-                                Text("（未記錄）").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 0)
-                            if let at = handoff.at {
-                                Text(HubTime.dateTime(at))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        if let note = handoff.note {
-                            Text(MarkdownView.inline(note))
-                                .font(.subheadline)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        if let status = handoff.status {
-                            Text("狀態：\(status)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                    Button {
+                        selectedHandoff = handoff
+                    } label: {
+                        HandoffRow(handoff: handoff)
                     }
-                    .accessibilityElement(children: .combine)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("handoffRow-\(handoff.id)")
                     if handoff.id != handoffs.last?.id {
                         Divider()
                     }
@@ -385,6 +392,8 @@ struct CollaborationTaskDetailView: View {
             }
         }
         .hubCard()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("taskHandoffsCard")
     }
 
     @ViewBuilder

@@ -49,7 +49,7 @@ final class AIHubUITests: XCTestCase {
         button.tap()
     }
 
-    /// 頂部分段控制（記憶：Graph／Library／Timeline；任務：共用任務／最近任務）。
+    /// 頂部分段控制（記憶：Graph／Library／Timeline；任務：共用／Agent／動態／最近）。
     @MainActor
     private func segment(_ app: XCUIApplication, _ index: Int) {
         let control = app.segmentedControls.firstMatch
@@ -86,8 +86,8 @@ final class AIHubUITests: XCTestCase {
         _ = waitForText(app, containing: "虛構任務")
         snapshot("04-tasks")
 
-        // 原本的任務列表還在（最近任務）
-        segment(app, 1)
+        // 原本的任務列表還在（最近任務；分段：共用、Agent、動態、最近）
+        segment(app, 3)
         _ = waitForText(app, containing: "整理參考資料")
         snapshot("04b-recent-tasks")
         segment(app, 0)
@@ -585,4 +585,177 @@ final class AIHubUITests: XCTestCase {
         sleep(1)
         snapshot("46-task-requeued")
     }
+
+    // MARK: - Agent 協作元件（原生）
+
+    /// 共用任務列表⇄看板（iPhone 一次一欄），Agent 看板（啟用≠在線、未登記、待接手的交接、跳到該 Agent 的任務）。
+    @MainActor
+    func testTaskBoardAndAgentBoard() {
+        let app = launch()
+        tab(app, "任務")
+        XCTAssertTrue(app.descendants(matching: .any)["sharedTaskRow"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["taskLayoutToggle"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["boardCard"].firstMatch.waitForExistence(timeout: 10), "看板要有任務卡")
+        sleep(1)
+        snapshot("47-task-board")
+        app.swipeLeft()
+        sleep(1)
+        snapshot("48-task-board-next-column")
+        app.buttons["taskLayoutToggle"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["sharedTaskRow"].firstMatch.waitForExistence(timeout: 10), "切回列表")
+
+        segment(app, 1)
+        XCTAssertTrue(app.descendants(matching: .any)["agentBoardRow-claude"].waitForExistence(timeout: 10))
+        _ = waitForText(app, containing: "不代表 Agent 現在在線")
+        _ = waitForText(app, containing: "沒有心跳紀錄")
+        sleep(1)
+        snapshot("49-agent-board")
+        _ = element(app, "agentBoardRow-gemini")
+        _ = waitForText(app, containing: "未登記")
+        _ = waitForText(app, containing: "待接手的交接")
+        snapshot("50-agent-board-handoff")
+
+        app.swipeDown()
+        app.swipeDown()
+        let showClaude = app.buttons["agentShowTasks-claude"]
+        for _ in 0..<4 where !showClaude.isHittable { app.swipeUp() }
+        showClaude.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["sharedTaskRow"].firstMatch.waitForExistence(timeout: 10), "回到共用任務")
+        _ = waitForText(app, containing: "整理第二週讀書筆記")
+        XCTAssertFalse(app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "查週末天氣")).firstMatch.exists, "只列 Claude 的任務")
+    }
+
+    /// 協作動態：通訊中心未開放的說明＋任務時間軸與交接紀錄組成的動態，不顯示假訊息。
+    @MainActor
+    func testCollaborationStream() {
+        let app = launch()
+        tab(app, "任務")
+        XCTAssertTrue(app.descendants(matching: .any)["sharedTaskRow"].firstMatch.waitForExistence(timeout: 10))
+        segment(app, 2)
+        _ = waitForText(app, containing: "AI 之間的訊息尚未開放")
+        XCTAssertTrue(app.descendants(matching: .any)["streamEvent"].firstMatch.waitForExistence(timeout: 10), "要有時間軸事件")
+        _ = waitForText(app, containing: "等你確認")
+        sleep(1)
+        snapshot("51-collaboration-stream")
+        app.buttons["streamAgentFilter"].tap()
+        let codex = app.buttons["Codex"].firstMatch
+        XCTAssertTrue(codex.waitForExistence(timeout: 5))
+        codex.tap()
+        _ = waitForText(app, containing: "第一段完成")
+        sleep(1)
+        snapshot("52-collaboration-stream-codex")
+    }
+
+    /// 交接：接力、傳遞資料（依種類）、遺失項目、交接當時的存檔點；沒附資料的交接要明說。存檔點有歷史才比較差異。
+    @MainActor
+    func testHandoffAndCheckpoints() {
+        let app = launch()
+        tab(app, "任務")
+        XCTAssertTrue(app.descendants(matching: .any)["sharedTaskRow"].firstMatch.waitForExistence(timeout: 10))
+        tapRow(app, containing: "整理第二週讀書筆記")
+        XCTAssertTrue(app.descendants(matching: .any)["taskDetailTitle"].waitForExistence(timeout: 10))
+
+        let checkpointRow = element(app, "checkpointRow-3")
+        _ = waitForText(app, containing: "完成 +1")
+        snapshot("53-task-checkpoints")
+        checkpointRow.tap()
+        _ = waitForText(app, containing: "跟第 2 版比較")
+        _ = waitForText(app, containing: "只能查看")
+        sleep(1)
+        snapshot("54-checkpoint-diff")
+        app.buttons["checkpointDoneButton"].tap()
+
+        let handoff = element(app, "handoffRow-h1-1")
+        _ = waitForText(app, containing: "遺失 1 項")
+        snapshot("55-task-handoffs")
+        handoff.tap()
+        _ = waitForText(app, containing: "第二章前半筆記")
+        _ = waitForText(app, containing: "沒有傳過去")
+        sleep(1)
+        snapshot("56-handoff-detail")
+        app.swipeUp()
+        _ = waitForText(app, containing: "交接當時的存檔點")
+        snapshot("57-handoff-checkpoint")
+        app.buttons["handoffDoneButton"].tap()
+
+        // 沒附資料的交接、沒有存檔歷史的任務
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tapRow(app, containing: "英文作文第一段")
+        XCTAssertTrue(app.descendants(matching: .any)["taskDetailTitle"].waitForExistence(timeout: 10))
+        _ = element(app, "checkpointLatest")
+        _ = waitForText(app, containing: "伺服器只提供最新的存檔點")
+        element(app, "handoffRow-h3-1").tap()
+        _ = waitForText(app, containing: "這筆交接紀錄沒有附傳遞資料")
+        _ = waitForText(app, containing: "不是交接當時的")
+        sleep(1)
+        snapshot("58-handoff-no-payload")
+    }
+
+    /// 工作區版本線：第 3 版接在第 1 版後面，第 2 版畫成分支；只能查看與比較。
+    @MainActor
+    func testWorkspaceBranchTimeline() {
+        let app = launch()
+        tab(app, "工作區")
+        tapRow(app, containing: "英文作文草稿")
+        _ = element(app, "revisionRow-2")
+        _ = waitForText(app, containing: "分支")
+        _ = waitForText(app, containing: "沒有提供還原版本的功能")
+        sleep(1)
+        snapshot("59-workspace-branches")
+    }
+
+    /// 核准要求：只顯示伺服器回傳的，沒有核准／拒絕鍵；分頁上顯示等待中的數量。
+    @MainActor
+    func testPermissionRequestsReadOnly() {
+        let app = launch()
+        _ = waitForText(app, containing: "虛構")
+        tab(app, "設定")
+        let request = element(app, "permissionRequest-fx-perm-1")
+        _ = waitForText(app, containing: "等待核准")
+        sleep(1)
+        snapshot("60-permission-requests")
+        request.tap()
+        _ = waitForText(app, containing: "App 不能核准或拒絕")
+        XCTAssertFalse(app.buttons["核准"].exists, "不能有本機核准")
+        XCTAssertFalse(app.buttons["拒絕"].exists, "不能有本機拒絕")
+        sleep(1)
+        snapshot("61-permission-detail")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.descendants(matching: .any)["permissionRequest-fx-perm-1"].waitForExistence(timeout: 5))
+    }
+
+    /// 記憶面板：分類標籤（伺服器筆數）、依分類分組、滑動封存要先確認。圖譜有關聯篩選與縮放比例。
+    @MainActor
+    func testMemoryPanelAndGraphControls() {
+        let app = launch()
+        tab(app, "記憶")
+        XCTAssertTrue(app.descendants(matching: .any)["memoryGraphStats"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["graphZoomLabel"].waitForExistence(timeout: 10))
+        app.buttons["graphRelationFilter"].tap()
+        let dashed = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "顯示分類虛線"))
+            .firstMatch
+        XCTAssertTrue(dashed.waitForExistence(timeout: 5), "關聯篩選選單要能關掉分類虛線")
+        sleep(1)
+        snapshot("62-graph-relation-filter")
+        dashed.tap()
+
+        segment(app, 1)
+        XCTAssertTrue(app.descendants(matching: .any)["memoryRow"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["memoryScopeChip-all"].waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("63-memory-panel")
+        let row = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "作文先寫大綱"))
+            .firstMatch
+        for _ in 0..<6 where !row.isHittable { app.swipeUp() }
+        row.swipeLeft()
+        button(app, "swipeArchiveButton", label: "封存").tap()
+        let confirm = button(app, "confirmArchiveButton", label: "封存")
+        snapshot("64-memory-panel-archive-confirm")
+        confirm.tap()
+        _ = waitForText(app, containing: "已封存")
+    }
 }
+

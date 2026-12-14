@@ -27,6 +27,8 @@ final class MemoryLibraryModel {
     private(set) var nextOffset: Int?
     /// 伺服器回的分類清單；換條件時沿用上一次的（分類選單才不會忽隱忽現）。
     private(set) var sources: [MemoryScopeGroup] = []
+    /// 記憶面板的分類標籤：沒有選分類時以伺服器清單為準，選了分類時只補新的（標籤列才不會縮成一個）。
+    private(set) var knownSources: [MemoryScopeGroup] = []
     private(set) var isLoading = false
     private(set) var isLoadingMore = false
     /// 第一頁讀取失敗。
@@ -87,6 +89,13 @@ final class MemoryLibraryModel {
             total = response.total
             nextOffset = Self.advancing(response.nextOffset, from: 0, received: response.memories.count)
             if !response.sources.isEmpty { sources = response.sources }
+            if key.filters.scope == nil, !key.filters.archived, !response.sources.isEmpty {
+                knownSources = response.sources
+            } else {
+                for group in response.sources where !knownSources.contains(where: { $0.scope == group.scope }) {
+                    knownSources.append(group)
+                }
+            }
             skippedCount = response.skippedItemCount
             fetchedAt = .now
             loadedKey = key

@@ -85,6 +85,8 @@ struct MainTabView: View {
                     SettingsView()
                 }
             }
+            // 伺服器回傳的、還在等核准的要求數（沒提供就不顯示）。
+            .badge(PermissionRequest.awaitingCount(hub.overview.value?.permissionRequests, now: .now))
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         .sensoryFeedback(.selection, trigger: router.selectedTab)

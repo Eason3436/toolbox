@@ -104,8 +104,11 @@ struct MemoryRow: View {
                 if memory.archived {
                     HubBadge(text: "已封存", systemImage: "archivebox", tint: .orange)
                 }
-                if memory.source?.isNotion == true {
-                    HubBadge(text: "Notion", systemImage: "doc.text")
+                if let source = memory.source {
+                    HubBadge(text: source.isNotion ? "Notion" : source.label, systemImage: source.isNotion ? "doc.text" : "link")
+                }
+                if let revision = memory.revision {
+                    HubBadge(text: "第 \(revision) 版", systemImage: "clock.arrow.circlepath")
                 }
             }
             if !memory.tagList.isEmpty {

@@ -71,12 +71,20 @@ actor StubMemoryAPI: MemoryAPI {
 actor StubTaskAPI: TaskCenterAPI {
     var listResults: [Result<CollaborationTaskList, HubAPIError>]
     var requeueResults: [Result<HubWriteResult, HubAPIError>]
+    /// 任務詳情（依 id）；沒列的回 500。
+    var detailResults: [String: Result<CollaborationTaskDetail, HubAPIError>]
     private(set) var listQueries: [TaskListQuery] = []
     private(set) var requeues: [TaskRequeueRequest] = []
+    private(set) var detailIDs: [String] = []
 
-    init(list: [Result<CollaborationTaskList, HubAPIError>] = [], requeue: [Result<HubWriteResult, HubAPIError>] = []) {
+    init(
+        list: [Result<CollaborationTaskList, HubAPIError>] = [],
+        requeue: [Result<HubWriteResult, HubAPIError>] = [],
+        details: [String: Result<CollaborationTaskDetail, HubAPIError>] = [:]
+    ) {
         listResults = list
         requeueResults = requeue
+        detailResults = details
     }
 
     func collaborationTasks(_ query: TaskListQuery) async throws(HubAPIError) -> CollaborationTaskList {
@@ -86,7 +94,8 @@ actor StubTaskAPI: TaskCenterAPI {
     }
 
     func taskDetail(id: String) async throws(HubAPIError) -> CollaborationTaskDetail {
-        throw .server(status: 500)
+        detailIDs.append(id)
+        return try (detailResults[id] ?? .failure(.server(status: 500))).get()
     }
 
     func requeueTask(_ request: TaskRequeueRequest) async throws(HubAPIError) -> HubWriteResult {
@@ -423,3 +432,106 @@ final class HubNoticeTests: XCTestCase {
         XCTAssertNotNil(MemoryEditorView.editBlocker(for: MemoryDetail(memory: CollabSample.memory("c", revision: nil), version: nil, versions: [])))
     }
 }
+
+// MARK: - 協作動態
+
+@MainActor
+final class CollaborationStreamModelTests: XCTestCase {
+    private func task(_ id: String, status: String, hoursAgo: Double) -> CollaborationTask {
+        CollaborationTask(id: id, title: "任務 \(id)", status: TaskStatus(rawValue: status), updatedAt: Date(timeIntervalSinceNow: -hoursAgo * 3600))
+    }
+
+    private func detail(_ task: CollaborationTask, events: [(String, String, Double)]) -> CollaborationTaskDetail {
+        CollaborationTaskDetail(
+            task: task, checkpoint: nil,
+            timeline: events.map { TaskTimelineEntry(id: $0.0, at: Date(timeIntervalSinceNow: -$0.2 * 3600), agent: $0.1, kind: "progress", text: "做了 \($0.0)") },
+            handoffs: []
+        )
+    }
+
+    func testMergesDetailsAndKeepsPartialResults() async {
+        let a = task("a", status: "in_progress", hoursAgo: 1)
+        let b = task("b", status: "awaiting_confirmation", hoursAgo: 2)
+        let c = task("c", status: "pending", hoursAgo: 3)
+        let api = StubTaskAPI(
+            list: [.success(CollaborationTaskList(tasks: [c, a, b], total: 3, nextOffset: nil))],
+            details: [
+                "a": .success(detail(a, events: [("a1", "claude", 1)])),
+                "b": .success(detail(b, events: [("b1", "dot", 0.5), ("b2", "codex", 5)])),
+            ]
+        )
+        let store = TaskCenterStore(api: api)
+        let model = CollaborationStreamModel()
+        await model.load(store: store)
+
+        XCTAssertNil(model.error, "有讀到一部分就不算整個失敗")
+        XCTAssertEqual(model.readTaskCount, 2)
+        XCTAssertEqual(model.failedTaskCount, 1, "c 的詳情讀不到")
+        XCTAssertEqual(model.events.map(\.id), ["b|entry|b1", "a|entry|a1", "b|entry|b2"], "新的在前")
+        XCTAssertEqual(model.waitingTasks.map(\.id), ["b"])
+        XCTAssertEqual(model.agents, ["claude", "codex", "dot"].map { AgentIdentity($0).displayName }.sorted())
+        let requested = await api.detailIDs
+        XCTAssertEqual(Set(requested), ["a", "b", "c"])
+
+        model.agentFilter = AgentIdentity("codex").displayName
+        XCTAssertEqual(model.visibleEvents.map(\.id), ["b|entry|b2"])
+    }
+
+    func testAllDetailsFailingIsAnError() async {
+        let a = task("a", status: "in_progress", hoursAgo: 1)
+        let api = StubTaskAPI(
+            list: [.success(CollaborationTaskList(tasks: [a], total: 1, nextOffset: nil))],
+            details: ["a": .failure(.forbidden(serverMessage: nil))]
+        )
+        let store = TaskCenterStore(api: api)
+        let model = CollaborationStreamModel()
+        await model.load(store: store)
+        XCTAssertEqual(model.error, .forbidden(serverMessage: nil))
+        XCTAssertTrue(model.events.isEmpty)
+        XCTAssertNil(model.fetchedAt)
+    }
+
+    func testReadsOnlyRecentTasksUpToLimit() async {
+        let tasks = (0..<20).map { task("t\($0)", status: "in_progress", hoursAgo: Double($0)) }
+        var details: [String: Result<CollaborationTaskDetail, HubAPIError>] = [:]
+        for item in tasks { details[item.id] = .success(detail(item, events: [])) }
+        let api = StubTaskAPI(list: [.success(CollaborationTaskList(tasks: tasks.reversed(), total: 20, nextOffset: nil))], details: details)
+        let store = TaskCenterStore(api: api)
+        let model = CollaborationStreamModel()
+        await model.load(store: store)
+        let requested = await api.detailIDs
+        XCTAssertEqual(requested.count, CollaborationStreamModel.detailLimit)
+        XCTAssertEqual(Set(requested), Set((0..<CollaborationStreamModel.detailLimit).map { "t\($0)" }), "最近更新的優先")
+        XCTAssertEqual(model.readTaskCount, CollaborationStreamModel.detailLimit)
+    }
+
+    func testDaySectionsKeepUndatedLast() {
+        let calendar = Calendar(identifier: .gregorian)
+        let day1 = Date(timeIntervalSince1970: 1_800_000_000)
+        let day0 = day1.addingTimeInterval(-86_400)
+        func event(_ id: String, _ at: Date?) -> StreamEvent {
+            StreamEvent(id: id, taskID: "t", taskTitle: "t", taskStatus: TaskStatus(rawValue: "pending"), at: at, agent: nil, kind: .other, text: id)
+        }
+        let sections = CollaborationStreamModel.sections([event("1", day1), event("2", day1.addingTimeInterval(-60)), event("3", day0), event("4", nil)], calendar: calendar)
+        XCTAssertEqual(sections.map { $0.events.map(\.id) }, [["1", "2"], ["3"], ["4"]])
+        XCTAssertNil(sections.last?.day)
+    }
+}
+
+// MARK: - 核准要求
+
+final class PermissionRequestDisplayTests: XCTestCase {
+    func testAwaitingCountIgnoresExpiredAndSettled() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let requests = [
+            PermissionRequest(id: "1", agent: "codex", action: "a", state: .pending, expiresAt: now.addingTimeInterval(60)),
+            PermissionRequest(id: "2", agent: "codex", action: "b", state: .pending, expiresAt: now.addingTimeInterval(-60)),
+            PermissionRequest(id: "3", agent: "dot", action: "c", state: .approved),
+            PermissionRequest(id: "4", agent: "dot", action: "d", state: .pending),
+        ]
+        XCTAssertEqual(PermissionRequest.awaitingCount(requests, now: now), 2)
+        XCTAssertEqual(PermissionRequest.awaitingCount(nil, now: now), 0, "伺服器沒提供就是 0，不猜")
+        XCTAssertEqual(PermissionRequest.sortedForDisplay(requests, now: now).prefix(2).map(\.id).sorted(), ["1", "4"], "等待中的在前")
+    }
+}
+

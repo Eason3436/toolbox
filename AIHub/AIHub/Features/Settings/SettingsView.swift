@@ -1,7 +1,7 @@
 import SwiftUI
 import HubKit
 
-/// 設定：帳號與登出、Agent 管理、延續偏好（唯讀）、限時測試授權、連線狀態。
+/// 設定：帳號與登出、Agent 管理、核准要求（唯讀）、延續偏好（唯讀）、限時測試授權、連線狀態。
 struct SettingsView: View {
     @Environment(SessionStore.self) private var session
     @Environment(HubStore.self) private var hub
@@ -19,6 +19,7 @@ struct SettingsView: View {
             accountSection
             AgentManagementSection()
             if case .loaded(let overview) = hub.overview.phase {
+                PermissionRequestsSection(requests: overview.permissionRequests)
                 preferencesSection(overview.preferences)
                 grantsSection(overview.testGrants)
             } else if case .failed(let error) = hub.overview.phase {
@@ -75,6 +76,9 @@ struct SettingsView: View {
         }
         .navigationDestination(for: AgentAuditRoute.self) { route in
             AgentAuditView(agentID: route.agentID)
+        }
+        .navigationDestination(for: PermissionRequest.self) { request in
+            PermissionRequestDetailView(request: request)
         }
         .confirmationDialog("要登出嗎？", isPresented: $confirmingSignOut, titleVisibility: .visible) {
             Button("登出", role: .destructive) {

@@ -35,6 +35,52 @@ final class MemoryGraphModel {
     private(set) var userAdjustedViewport = false
     var reduceMotion = false
 
+    /// 只畫哪幾種關聯（relation 原字串）；nil＝全部。只影響畫面，節點位置不變。
+    var relationFilter: Set<String>?
+    /// 要不要畫分類虛線（前端依 scope 畫的，不是關聯）。
+    var showCategoryLines = true
+
+    /// 圖上的關聯種類。
+    var relationKinds: [MemoryRelation] {
+        graph?.relationKinds ?? []
+    }
+
+    var isRelationFiltered: Bool {
+        relationFilter != nil || !showCategoryLines
+    }
+
+    func showsRelation(_ relation: MemoryRelation) -> Bool {
+        relationFilter?.contains(relation.rawValue) ?? true
+    }
+
+    /// 切換某種關聯；全部都選回來時回到 nil（全部）。
+    func toggleRelation(_ relation: MemoryRelation) {
+        let all = Set(relationKinds.map(\.rawValue))
+        var current = relationFilter ?? all
+        if current.contains(relation.rawValue) {
+            current.remove(relation.rawValue)
+        } else {
+            current.insert(relation.rawValue)
+        }
+        relationFilter = current == all ? nil : current
+    }
+
+    func showAllRelations() {
+        relationFilter = nil
+        showCategoryLines = true
+    }
+
+    /// 聚焦卡用：這筆記憶各種關聯的數量（套用關聯篩選後）。
+    func relationCounts(for memoryID: String) -> [(relation: MemoryRelation, count: Int)] {
+        guard let graph else { return [] }
+        return graph.relationCounts(for: memoryID).filter { showsRelation($0.relation) }
+    }
+
+    /// 縮放比例（百分比，整數）。
+    var zoomPercent: Int {
+        Int((scale * 100).rounded())
+    }
+
     static let minScale: CGFloat = 0.12
     static let maxScale: CGFloat = 4
 

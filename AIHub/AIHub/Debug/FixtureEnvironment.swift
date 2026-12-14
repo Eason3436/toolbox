@@ -30,6 +30,8 @@ enum FixtureEnvironment {
     @MainActor
     static func makeIfRequested(arguments: [String] = ProcessInfo.processInfo.arguments) -> AppEnvironment? {
         guard arguments.contains("-AIHubUITestFixtures") else { return nil }
+        // 每次 UI 測試都從預設畫面開始（共用任務預設列表，不是上一個測試留下的看板）。
+        UserDefaults.standard.removeObject(forKey: "taskInboxLayout")
         let scenario = value(after: "-AIHubFixtureScenario", in: arguments).flatMap(Scenario.init(rawValue:)) ?? .populated
         let signedOut = arguments.contains("-AIHubFixtureSignedOut")
         return make(scenario: scenario, signedOut: signedOut)
@@ -272,7 +274,7 @@ enum FixtureData {
             capturedAt: now.addingTimeInterval(-40),
             workspaces: [
                 WorkspaceSummary(id: planID, title: "虛構：週末讀書計畫", visibility: .private, revision: 3, lastEditor: "claude", lastActivity: now.addingTimeInterval(-60 * 12), syncMode: .milestone, pendingSteps: 2),
-                WorkspaceSummary(id: essayID, title: "虛構：英文作文草稿", visibility: .private, revision: 2, lastEditor: "dot", lastActivity: now.addingTimeInterval(-3600 * 5), syncMode: .manual, pendingSteps: 1),
+                WorkspaceSummary(id: essayID, title: "虛構：英文作文草稿", visibility: .private, revision: 3, lastEditor: "codex", lastActivity: now.addingTimeInterval(-3600 * 2), syncMode: .manual, pendingSteps: 1),
                 WorkspaceSummary(id: tripID, title: "虛構：旅行清單", visibility: .private, revision: 0, lastEditor: nil, lastActivity: now.addingTimeInterval(-3600 * 50), syncMode: .manual, pendingSteps: nil),
             ],
             workspaceCount: 3,
@@ -302,6 +304,18 @@ enum FixtureData {
             ]),
             testGrants: [
                 TestGrant(agent: "claude", title: "虛構：週末讀書計畫", revision: 2, expiresAt: now.addingTimeInterval(3600 * 30), active: true),
+            ],
+            permissionRequests: [
+                PermissionRequest(
+                    id: "fx-perm-1", agent: "codex", action: "memory_archive", target: "虛構：舊的命名規則",
+                    reason: "這筆規則已經被新的取代，想封存避免混淆。", preview: "archive memory: 虛構：舊的命名規則",
+                    risk: .destructive, scope: .once, state: .pending,
+                    requestedAt: now.addingTimeInterval(-60 * 25), expiresAt: now.addingTimeInterval(3600 * 5)
+                ),
+                PermissionRequest(
+                    id: "fx-perm-2", agent: "dot", action: "read_workspace", target: "虛構：週末讀書計畫",
+                    risk: .safe, scope: .always, state: .approved, requestedAt: now.addingTimeInterval(-3600 * 30)
+                ),
             ]
         )
     }
@@ -426,14 +440,22 @@ enum FixtureData {
 
     private static func essay(revision: Int?) -> WorkspaceDetail {
         let now = Date.now
+        // 第 3 版接在第 1 版後面（不是第 2 版）：版本線會畫成分支，第 2 版不在最新版的路線上。
         let versions = [
-            VersionSummary(revision: 1, actor: "chatgpt", parentRevision: nil, createdAt: now.addingTimeInterval(-3600 * 30), summary: "大綱"),
+            VersionSummary(revision: 3, actor: "codex", parentRevision: 1, createdAt: now.addingTimeInterval(-3600 * 2), summary: "從大綱另寫一版第一段"),
             VersionSummary(revision: 2, actor: "dot", parentRevision: 1, createdAt: now.addingTimeInterval(-3600 * 5), summary: "第一段初稿"),
+            VersionSummary(revision: 1, actor: "chatgpt", parentRevision: nil, createdAt: now.addingTimeInterval(-3600 * 30), summary: "大綱"),
         ]
-        let shown = revision ?? 2
-        let snapshot = shown == 1
-            ? WorkspaceSnapshot(draft: "Outline (fictional)\n1. Introduction\n2. Example\n3. Conclusion", requirements: [.string("150–180 words")], summary: "大綱")
-            : WorkspaceSnapshot(draft: "Outline (fictional)\n1. Introduction — why small habits matter.\n2. Example\n3. Conclusion", requirements: [.string("150–180 words"), .string("Use one personal example")], summary: "第一段初稿", nextSteps: [.string("Write paragraph 2")])
+        let shown = revision ?? 3
+        let snapshot: WorkspaceSnapshot
+        switch shown {
+        case 1:
+            snapshot = WorkspaceSnapshot(draft: "Outline (fictional)\n1. Introduction\n2. Example\n3. Conclusion", requirements: [.string("150–180 words")], summary: "大綱")
+        case 2:
+            snapshot = WorkspaceSnapshot(draft: "Outline (fictional)\n1. Introduction — why small habits matter.\n2. Example\n3. Conclusion", requirements: [.string("150–180 words"), .string("Use one personal example")], summary: "第一段初稿", nextSteps: [.string("Write paragraph 2")])
+        default:
+            snapshot = WorkspaceSnapshot(draft: "Outline (fictional)\n1. Introduction — small habits add up over a year.\n2. Example\n3. Conclusion", requirements: [.string("150–180 words"), .string("Use one personal example")], summary: "從大綱另寫一版第一段", nextSteps: [.string("Pick one of the two openings")])
+        }
         return WorkspaceDetail(
             workspace: WorkspaceInfo(id: essayID, title: "虛構：英文作文草稿", visibility: .private, syncMode: .manual),
             versions: versions,
