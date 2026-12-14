@@ -112,7 +112,10 @@ jobs:
           name: AIHub-ipa
           path: AIHub/AIHub.ipa
 
+      # 只有 main 發佈：分支（包括其他 AI 工作階段的分支）的建置不能蓋掉使用者在裝的版本。
+      # 分支的 IPA 在上面的 artifact「AIHub-ipa」。
       - name: Publish to "aihub-latest" release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
