@@ -61,6 +61,8 @@ struct WorkspaceDetailView: View {
                 HistoryBanner(revision: detail.version?.revision) {
                     model.selectedRevision = nil
                 }
+            } else {
+                WorkspaceContinuationCard(continuation: WorkspaceContinuation(detail: detail))
             }
             if let version = detail.version {
                 SnapshotSections(snapshot: version.snapshot)
@@ -99,6 +101,8 @@ struct WorkspaceDetailView: View {
                     .accessibilityIdentifier("compareButton")
                 }
             }
+            WorkspaceRelatedTasksCard(workspaceID: detail.workspace.id)
+            WorkspaceManagementNote()
         }
     }
 
@@ -170,7 +174,7 @@ private struct WorkspaceHeader: View {
                 HStack(spacing: HubSpacing.xs) {
                     HubAgentLabel(version.actor)
                     if let created = version.createdAt {
-                        Text("保存於 \(HubTime.dateTime(created))")
+                        HubTimestampText(created, prefix: "保存於 ")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }

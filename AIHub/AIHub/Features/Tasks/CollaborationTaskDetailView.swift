@@ -14,6 +14,7 @@ struct CollaborationTaskDetailView: View {
     @State private var notice: HubNotice?
     @State private var selectedHandoff: TaskHandoff?
     @State private var selectedCheckpoint: CheckpointSelection?
+    @State private var showsFullTimeline = false
 
     /// 打開的存檔點（sheet 用）。
     private struct CheckpointSelection: Identifiable {
@@ -39,7 +40,8 @@ struct CollaborationTaskDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task(id: store.changeToken) { await load() }
-        .safeAreaInset(edge: .bottom) { requeueBar }
+        // safeAreaBar（iOS 26）：內容捲到底時會停在按鈕上方，按鈕後面有系統的捲動邊緣效果，不會蓋住交接與工作區卡片。
+        .safeAreaBar(edge: .bottom) { requeueBar }
         .confirmationDialog("重新開放給 AI 認領？", isPresented: $confirmRequeue, titleVisibility: .visible) {
             Button("重新開放") {
                 Task { await requeue() }
@@ -93,11 +95,11 @@ struct CollaborationTaskDetailView: View {
                 selectedCheckpoint = CheckpointSelection(checkpoint: selected, history: detail.checkpointHistory)
             }
             timelineCard(detail.timeline)
-            handoffsCard(detail.handoffs)
+            handoffsCard(detail.handoffs, timelineHandoffs: TaskTimeline.handoffEvents(detail.timeline))
             workspaceCard(detail.workspaceID)
             resourcesCard(checkpoint?.resources ?? [])
             if let fetchedAt = self.detail.fetchedAt {
-                Text("這台 iPhone 取得於 \(HubTime.relative(fetchedAt))")
+                HubTimestampText(fetchedAt, prefix: "這台 iPhone 取得於 ")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -312,56 +314,45 @@ struct CollaborationTaskDetailView: View {
     }
 
     private func timelineCard(_ entries: [TaskTimelineEntry]) -> some View {
-        VStack(alignment: .leading, spacing: HubSpacing.s) {
-            HubSectionHeader("進度時間軸", systemImage: "clock")
+        let changed = TaskTimeline.changedSummaries(entries)
+        let visible = showsFullTimeline ? entries : Array(entries.prefix(Self.timelinePreviewCount))
+        return VStack(alignment: .leading, spacing: HubSpacing.s) {
+            HubSectionHeader("進度時間軸", systemImage: "clock") {
+                if !entries.isEmpty {
+                    Text("\(entries.count.formatted()) 筆")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
             if entries.isEmpty {
                 emptyLine
             } else {
-                ForEach(entries) { entry in
-                    HStack(alignment: .top, spacing: HubSpacing.s) {
-                        VStack(spacing: 0) {
-                            Circle()
-                                .fill(entry.status?.tint ?? AgentIdentity(entry.agent).tint)
-                                .frame(width: 9, height: 9)
-                                .padding(.top, 5)
-                            if entry.id != entries.last?.id {
-                                Rectangle()
-                                    .fill(Color.hubSeparator)
-                                    .frame(width: 1.5)
-                                    .frame(maxHeight: .infinity)
-                            }
-                        }
-                        .frame(width: 12)
-                        .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: HubSpacing.xs) {
-                                if let agent = entry.agent {
-                                    HubAgentLabel(agent, style: .compact)
-                                }
-                                Spacer(minLength: 0)
-                                Text(entry.at.map { HubTime.dateTime($0) } ?? "沒有時間紀錄")
-                                    .font(.caption)
-                                    .foregroundStyle(entry.at == nil ? HierarchicalShapeStyle.tertiary : HierarchicalShapeStyle.secondary)
-                            }
-                            Text(MarkdownView.inline(entry.text))
-                                .font(.subheadline)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if let status = entry.status {
-                                HubStatusLabel(status: status)
-                            }
-                        }
-                        .padding(.bottom, HubSpacing.s)
+                ForEach(visible) { entry in
+                    TaskTimelineRow(entry: entry, summaryChanged: changed[entry.id], isLast: entry.id == visible.last?.id)
+                }
+                if entries.count > Self.timelinePreviewCount {
+                    Button {
+                        showsFullTimeline.toggle()
+                    } label: {
+                        Label(showsFullTimeline ? "收起" : "展開完整紀錄（共 \(entries.count.formatted()) 筆）",
+                              systemImage: showsFullTimeline ? "chevron.up" : "chevron.down")
+                            .font(.subheadline.weight(.medium))
                     }
-                    .accessibilityElement(children: .combine)
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("timelineExpandButton")
                 }
             }
         }
         .hubCard()
+        .hubAnimation(.snappy(duration: 0.24), value: showsFullTimeline)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("taskTimelineCard")
     }
 
+    static let timelinePreviewCount = 6
+
     /// 交接：接力（舊的在前）＋每次交接（新的在前），點了看傳遞資料。
-    private func handoffsCard(_ handoffs: [TaskHandoff]) -> some View {
+    private func handoffsCard(_ handoffs: [TaskHandoff], timelineHandoffs: [TaskTimelineEntry]) -> some View {
         VStack(alignment: .leading, spacing: HubSpacing.s) {
             HubSectionHeader("交接", systemImage: "arrow.triangle.swap") {
                 if !handoffs.isEmpty {
@@ -370,7 +361,53 @@ struct CollaborationTaskDetailView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            if handoffs.isEmpty {
+            if handoffs.isEmpty, !timelineHandoffs.isEmpty {
+                // 伺服器的交接紀錄是空的，只有時間軸上的交接事件：標明來源，不推測接手者。
+                Label("交接紀錄沒有資料，以下 \(timelineHandoffs.count.formatted()) 筆來自任務時間軸的交接事件。", systemImage: "info.circle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(timelineHandoffs) { entry in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: HubSpacing.xs) {
+                            if let agent = entry.agent {
+                                HubAgentLabel(agent, style: .compact)
+                            } else {
+                                Text("交出者未記錄")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Image(systemName: "arrow.forward")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .flipsForRightToLeftLayoutDirection(true)
+                                .accessibilityLabel("交給")
+                            if let target = entry.target {
+                                HubAgentLabel(target, style: .compact)
+                            } else {
+                                Text("接手者未記錄")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                            HubTimestampText(entry.at)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let revision = entry.revision {
+                            Text("來源：時間軸・第 \(revision.formatted()) 版")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        } else {
+                            Text("來源：時間軸")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("timelineHandoff-\(entry.id)")
+                }
+            } else if handoffs.isEmpty {
                 emptyLine
             } else {
                 let chain = HandoffRelay.chain(handoffs)
@@ -402,12 +439,33 @@ struct CollaborationTaskDetailView: View {
             HubSectionHeader("相關工作區", systemImage: "folder")
             if let workspaceID {
                 if let uuid = UUID(uuidString: workspaceID) {
-                    let title = hub.overview.value?.workspaces.first(where: { $0.id == uuid })?.title
+                    let summary = hub.overview.value?.workspaces.first(where: { $0.id == uuid })
+                    let title = summary?.title
                     NavigationLink(value: WorkspaceRoute(id: uuid, title: title ?? "工作區")) {
                         HStack {
-                            VStack(alignment: .leading, spacing: 2) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text(title ?? "打開工作區")
                                     .font(.body.weight(.medium))
+                                if let summary {
+                                    // 工作區的最新版本與進度（總覽讀到的；沒有的欄位不顯示）。
+                                    HubFlowLayout(spacing: 6) {
+                                        HubBadge(text: summary.revision > 0 ? "第 \(summary.revision.formatted()) 版" : "無版本", systemImage: "number")
+                                        HubBadge(text: summary.syncMode.label, systemImage: summary.syncMode.systemImage)
+                                        if let pending = summary.pendingSteps, pending > 0 {
+                                            HubBadge(text: "\(pending.formatted()) 項待辦", systemImage: "list.bullet")
+                                        }
+                                    }
+                                    HStack(spacing: HubSpacing.xs) {
+                                        if let editor = summary.lastEditor {
+                                            HubAgentLabel(editor, style: .compact)
+                                        }
+                                        if let activity = summary.lastActivity {
+                                            HubTimestampText(activity)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
                                 if title == nil {
                                     Text(workspaceID)
                                         .font(.caption.monospaced())
@@ -502,7 +560,7 @@ struct CollaborationTaskDetailView: View {
                     HubAgentLabel(agent, style: .compact)
                 }
                 if let at {
-                    Text(HubTime.dateTime(at))
+                    HubTimestampText(at)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -568,5 +626,107 @@ struct CollaborationTaskDetailView: View {
             successMessage: "任務回到「待認領」，AI 可以重新認領。",
             subject: "任務"
         )
+    }
+}
+
+/// 時間軸的一列：事件圖示、Agent、事件種類、時間（自適應）、版本、摘要；狀態標籤只在「狀態變更」時當輔助。
+/// 摘要跟上一版一樣時不重複顯示，寫「摘要沒有變化」。等待原因只有伺服器有明確欄位才分類。
+struct TaskTimelineRow: View {
+    let entry: TaskTimelineEntry
+    let summaryChanged: Bool?
+    let isLast: Bool
+
+    var body: some View {
+        let kind = entry.eventKind
+        HStack(alignment: .top, spacing: HubSpacing.s) {
+            VStack(spacing: 0) {
+                Image(systemName: kind.systemImage)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(kind.tint)
+                    .frame(width: 20, height: 20)
+                    .background(kind.tint.opacity(0.12), in: Circle())
+                if !isLast {
+                    Rectangle()
+                        .fill(Color.hubSeparator)
+                        .frame(width: 1.5)
+                        .frame(maxHeight: .infinity)
+                }
+            }
+            .frame(width: 20)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: HubSpacing.xs) {
+                    if let agent = entry.agent {
+                        HubAgentLabel(agent, style: .compact)
+                    }
+                    Text(kind.label)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(kind.tint)
+                    Spacer(minLength: 0)
+                    HubTimestampText(entry.at)
+                        .font(.caption)
+                        .foregroundStyle(entry.at == nil ? HierarchicalShapeStyle.tertiary : HierarchicalShapeStyle.secondary)
+                }
+                if let note = entry.note {
+                    Text(MarkdownView.inline(note))
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let summary = entry.summary, summary != entry.note {
+                    if summaryChanged == false {
+                        Text("摘要沒有變化")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    } else {
+                        Text(MarkdownView.inline(summary))
+                            .font(entry.note == nil ? .subheadline : .caption)
+                            .foregroundStyle(entry.note == nil ? HierarchicalShapeStyle.primary : HierarchicalShapeStyle.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else if entry.note == nil, entry.summary == nil {
+                    Text(MarkdownView.inline(entry.text))
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 6) {
+                    if let revision = entry.revision {
+                        HubBadge(text: "第 \(revision.formatted()) 版", systemImage: "number")
+                    }
+                    if kind == .waiting {
+                        HubBadge(text: entry.waitingReason?.label ?? "等待中", systemImage: "hourglass", tint: .orange)
+                    }
+                    if kind == .handoff, let target = entry.target {
+                        HStack(spacing: 4) {
+                            Text("交給")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            HubAgentLabel(target, style: .compact)
+                        }
+                    }
+                    if kind == .status, let status = entry.status {
+                        HubStatusLabel(status: status)
+                    }
+                }
+            }
+            .padding(.bottom, isLast ? 0 : HubSpacing.s)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("timelineEntry-\(entry.id)")
+    }
+}
+
+extension TaskEventKind {
+    var tint: Color {
+        switch self {
+        case .created: return .blue
+        case .claimed: return .indigo
+        case .progress, .checkpoint: return .accentColor
+        case .decision: return .teal
+        case .handoff: return .purple
+        case .waiting: return .orange
+        case .completed: return .green
+        case .requeue: return .mint
+        case .status, .comment, .other: return .secondary
+        }
     }
 }

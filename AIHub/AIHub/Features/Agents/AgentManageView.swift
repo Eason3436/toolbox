@@ -284,7 +284,7 @@ struct AgentManageView: View {
             }
             LabeledContent("綁定", value: agent.bindingEnabled.map { $0 ? "已開啟" : "已關閉" } ?? "—")
             LabeledContent("有效連線", value: agent.validSessions.map { "\($0.formatted()) 個" } ?? "—")
-            LabeledContent("最後心跳", value: agent.lastSeen.map(HubTime.dateTime) ?? "尚無心跳紀錄")
+            LabeledContent("最後心跳", value: agent.lastSeen.map { HubTime.dateTime($0) } ?? "尚無心跳紀錄")
             LabeledContent("設定版本") {
                 Text(agent.configVersion?.displayText ?? "—")
                     .font(.body.monospaced())

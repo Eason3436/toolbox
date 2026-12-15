@@ -6,6 +6,29 @@ struct WorkspaceListView: View {
     @Environment(HubStore.self) private var hub
     @State private var query = ""
     @State private var sort: SortOrder = .recent
+    @State private var modeFilter: ModeFilter = .all
+    /// 最後編輯的 Agent（顯示名稱，Agent Registry 分組後的品牌）。
+    @State private var agentFilter: String?
+
+    enum ModeFilter: String, CaseIterable, Identifiable {
+        case all, manual, milestone
+        var id: Self { self }
+        var label: String {
+            switch self {
+            case .all: return "全部保存模式"
+            case .manual: return SyncMode.manual.label
+            case .milestone: return SyncMode.milestone.label
+            }
+        }
+
+        func matches(_ mode: SyncMode) -> Bool {
+            switch self {
+            case .all: return true
+            case .manual: return mode == .manual
+            case .milestone: return mode == .milestone
+            }
+        }
+    }
 
     enum SortOrder: String, CaseIterable, Identifiable {
         case recent, title
@@ -55,6 +78,8 @@ struct WorkspaceListView: View {
                     HubEmptyState(title: "還沒有工作區", systemImage: "folder", message: "AI 透過 MCP 建立並保存工作區後，會出現在這裡。")
                 } else if !query.isEmpty, filtered(overview.workspaces).isEmpty {
                     ContentUnavailableView.search(text: query)
+                } else if isFiltering, filtered(overview.workspaces).isEmpty {
+                    HubEmptyState(title: "沒有符合篩選的工作區", systemImage: "line.3.horizontal.decrease.circle", message: "換個保存模式或 AI 試試。")
                 }
             }
         }
@@ -72,19 +97,45 @@ struct WorkspaceListView: View {
                             Text(order.label).tag(order)
                         }
                     }
+                    Picker("保存模式", selection: $modeFilter) {
+                        ForEach(ModeFilter.allCases) { filter in
+                            Text(filter.label).tag(filter)
+                        }
+                    }
+                    Picker("最後編輯", selection: $agentFilter) {
+                        Text("全部 AI").tag(String?.none)
+                        ForEach(editorNames, id: \.self) { name in
+                            Text(name).tag(String?.some(name))
+                        }
+                    }
                 } label: {
-                    Label("排序", systemImage: "arrow.up.arrow.down")
+                    Label("排序與篩選", systemImage: isFiltering ? "line.3.horizontal.decrease.circle.fill" : "arrow.up.arrow.down")
                 }
+                .accessibilityIdentifier("workspaceSortFilter")
             }
         }
         .hubAnimation(value: sort)
+        .hubAnimation(value: modeFilter)
+        .hubAnimation(value: agentFilter)
+    }
+
+    private var isFiltering: Bool { modeFilter != .all || agentFilter != nil }
+
+    private var editorNames: [String] {
+        let names = (hub.overview.value?.workspaces ?? []).compactMap { $0.lastEditor.map { AgentIdentity($0).displayName } }
+        return Array(Set(names)).sorted()
     }
 
     private func filtered(_ workspaces: [WorkspaceSummary]) -> [WorkspaceSummary] {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
-        let matching = trimmed.isEmpty
+        let matching = (trimmed.isEmpty
             ? workspaces
-            : workspaces.filter { $0.displayTitle.localizedStandardContains(trimmed) }
+            : workspaces.filter { $0.displayTitle.localizedStandardContains(trimmed) })
+            .filter { modeFilter.matches($0.syncMode) }
+            .filter { workspace in
+                guard let agentFilter else { return true }
+                return workspace.lastEditor.map { AgentIdentity($0).displayName } == agentFilter
+            }
         switch sort {
         case .recent:
             return matching // 伺服器已依近期活動排序
@@ -95,6 +146,14 @@ struct WorkspaceListView: View {
 
     @ViewBuilder
     private func footer(for overview: OverviewResponse, shown: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            countFooter(for: overview, shown: shown)
+            WorkspaceManagementNote()
+        }
+    }
+
+    @ViewBuilder
+    private func countFooter(for overview: OverviewResponse, shown: Int) -> some View {
         if overview.isWorkspaceListTruncated {
             if let total = overview.workspaceCount {
                 Text("列表只包含最近 \(overview.workspaces.count) 個工作區，共有 \(total.formatted()) 個。")
@@ -102,7 +161,7 @@ struct WorkspaceListView: View {
                 Text("列表只包含最近 \(overview.workspaces.count) 個工作區，伺服器沒有提供總數。")
             }
         } else if let total = overview.workspaceCount {
-            Text(query.isEmpty ? "共 \(total.formatted()) 個工作區" : "符合 \(shown) 個")
+            Text(query.isEmpty && !isFiltering ? "共 \(total.formatted()) 個工作區" : "符合 \(shown) 個")
         }
     }
 }
@@ -141,7 +200,7 @@ struct WorkspaceRow: View {
                         .foregroundStyle(.secondary)
                 }
                 if let activity = workspace.lastActivity {
-                    Text(HubTime.relative(activity))
+                    HubTimestampText(activity)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

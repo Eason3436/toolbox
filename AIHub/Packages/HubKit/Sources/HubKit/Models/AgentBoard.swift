@@ -91,22 +91,26 @@ public enum TaskBoard {
     }
 }
 
-/// Agent 看板的一列。
+/// Agent 看板的一列：一個品牌（Claude 的 claude／claude_code／duet 是同一列）或一個不認得的完整 ID。
 public struct AgentBoardRow: Sendable, Hashable, Identifiable {
-    /// 顯示用的 Agent 原字串（後端登記的 id，或任務上寫的名字）。
+    /// 顯示用的 Agent 原字串（群組裡最短的登記 ID，或任務上寫的名字）。
     public var agent: String
-    /// 後端登記的 Agent（overview 的 agents）；nil＝只出現在任務上、沒有登記。
+    /// 後端登記的 Agent（overview 的 agents）；同品牌有多個連線時是代表的那一個。nil＝只出現在任務上、沒有登記。
     public var registered: HubAgent?
+    /// 同一個品牌底下所有登記的連線（各自的啟用狀態、權限不合併）。
+    public var members: [HubAgent]
     /// 目前負責的任務（已載入的）。
     public var tasks: [CollaborationTask]
     /// 交接給這個 Agent、還沒接手的任務。
     public var incomingHandoffs: [CollaborationTask]
 
-    public var id: String { agent.lowercased() }
+    public var id: String { AgentIdentity(agent).canonicalKey }
 
-    public init(agent: String, registered: HubAgent?, tasks: [CollaborationTask], incomingHandoffs: [CollaborationTask] = []) {
+    public init(agent: String, registered: HubAgent?, members: [HubAgent]? = nil, tasks: [CollaborationTask],
+                incomingHandoffs: [CollaborationTask] = []) {
         self.agent = agent
         self.registered = registered
+        self.members = members ?? registered.map { [$0] } ?? []
         self.tasks = tasks
         self.incomingHandoffs = incomingHandoffs
     }
@@ -114,6 +118,9 @@ public struct AgentBoardRow: Sendable, Hashable, Identifiable {
     public func count(_ column: TaskBoardColumn) -> Int {
         tasks.filter { TaskBoardColumn.column(for: $0.status) == column }.count
     }
+
+    /// 有任何一個連線是啟用的（啟用≠在線）。
+    public var anyEnabled: Bool { members.contains(where: \.enabled) }
 
     /// 還在手上的（進行中、等待確認），依期限與更新時間排序。
     public var openTasks: [CollaborationTask] {
@@ -137,50 +144,47 @@ public struct AgentBoard: Sendable, Hashable {
     /// 算進來的任務數（已載入的共用任務）。
     public var taskCount: Int
 
-    /// 後端登記的 Agent 依原本順序在前，只出現在任務上的 Agent 依名稱排在後面。
+    /// 後端登記的 Agent 依原本順序（同品牌併成一列）在前，只出現在任務上的 Agent 依名稱排在後面。
+    /// 分組用 Agent Registry 的 `canonicalKey`：品牌相同才同一列，不認得的只認完整 ID。
     public static func build(agents: [HubAgent], tasks: [CollaborationTask]) -> AgentBoard {
         var registeredRows: [String: AgentBoardRow] = [:]
-        for agent in agents where registeredRows[agent.id.lowercased()] == nil {
-            registeredRows[agent.id.lowercased()] = AgentBoardRow(agent: agent.id, registered: agent, tasks: [])
+        var order: [String] = []
+        for group in AgentGroup.group(agents, id: \.id) {
+            let primary = group.members.first { $0.id == group.identity.raw } ?? group.members[0]
+            registeredRows[group.id] = AgentBoardRow(agent: primary.id, registered: primary, members: group.members, tasks: [])
+            order.append(group.id)
         }
         var extraRows: [String: AgentBoardRow] = [:]
         var unassigned: [CollaborationTask] = []
         var seen = Set<String>()
 
-        func key(for raw: String) -> (key: String, registered: Bool) {
-            if let match = matchingAgent(raw, in: agents) { return (match.id.lowercased(), true) }
-            return (raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), false)
+        func key(for raw: String) -> String { AgentIdentity(raw).canonicalKey }
+
+        func add(_ task: CollaborationTask, to raw: String, incoming: Bool) {
+            let rowKey = key(for: raw)
+            if registeredRows[rowKey] != nil {
+                if incoming { registeredRows[rowKey]?.incomingHandoffs.append(task) } else { registeredRows[rowKey]?.tasks.append(task) }
+            } else {
+                var row = extraRows[rowKey] ?? AgentBoardRow(agent: raw, registered: nil, tasks: [])
+                if incoming { row.incomingHandoffs.append(task) } else { row.tasks.append(task) }
+                extraRows[rowKey] = row
+            }
         }
 
         for task in tasks where seen.insert(task.id).inserted {
             if let owner = task.owner?.trimmingCharacters(in: .whitespacesAndNewlines), !owner.isEmpty {
-                let (rowKey, isRegistered) = key(for: owner)
-                if isRegistered {
-                    registeredRows[rowKey]?.tasks.append(task)
-                } else {
-                    extraRows[rowKey, default: AgentBoardRow(agent: owner, registered: nil, tasks: [])].tasks.append(task)
-                }
+                add(task, to: owner, incoming: false)
             } else {
                 unassigned.append(task)
             }
             // 交接給別人、對方還沒接手（負責人已經是對方時就算在對方的任務裡，不重複列）。
-            if let handoff = task.handoff, isPending(handoff), let to = handoff.toAgent, !to.isEmpty,
-               task.owner.map({ key(for: $0).key }) != key(for: to).key {
-                let (rowKey, isRegistered) = key(for: to)
-                if isRegistered {
-                    registeredRows[rowKey]?.incomingHandoffs.append(task)
-                } else {
-                    extraRows[rowKey, default: AgentBoardRow(agent: to, registered: nil, tasks: [])].incomingHandoffs.append(task)
-                }
+            if let handoff = task.handoff, isPending(handoff), let to = handoff.toAgent?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !to.isEmpty, task.owner.map({ key(for: $0) }) != key(for: to) {
+                add(task, to: to, incoming: true)
             }
         }
 
-        var rows: [AgentBoardRow] = []
-        var added = Set<String>()
-        for agent in agents {
-            let rowKey = agent.id.lowercased()
-            if added.insert(rowKey).inserted, let row = registeredRows[rowKey] { rows.append(row) }
-        }
+        var rows = order.compactMap { registeredRows[$0] }
         rows += extraRows.keys.sorted().compactMap { extraRows[$0] }
         return AgentBoard(rows: rows, unassigned: TaskBoard.sorted(unassigned), taskCount: seen.count)
     }

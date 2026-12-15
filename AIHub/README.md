@@ -1,6 +1,6 @@
 # AI Hub（iOS）
 
-AI Hub 後端的原生 iOS 管理介面。依使用者的「AI Hub for iOS 原生應用程式開發規格書 v1.0」（2026-12-13）開發。Phase 1A 完成；0.2.0 起接上已部署的原生 API `ai-hub-ios`（總覽、工作區、任務、設定都是真實資料）；0.3.0 接上 V2 的 Agent 管理（`agents`／`agent_update`）；0.4.0 接上 V3 記憶管理、V4 Memory Graph、V5 共用任務中心；0.5.0 加上八個 Agent 協作元件（記憶圖譜、記憶面板、Agent 收件匣、Agent 看板、交接、存檔點、協作動態、核准要求），全部接現有 API，沒有 API 的部分唯讀或寫「尚未開放」。
+AI Hub 後端的原生 iOS 管理介面。依使用者的「AI Hub for iOS 原生應用程式開發規格書 v1.0」（2026-12-13）開發。Phase 1A 完成；0.2.0 起接上已部署的原生 API `ai-hub-ios`（總覽、工作區、任務、設定都是真實資料）；0.3.0 接上 V2 的 Agent 管理（`agents`／`agent_update`）；0.4.0 接上 V3 記憶管理、V4 Memory Graph、V5 共用任務中心；0.5.0 加上八個 Agent 協作元件（記憶圖譜、記憶面板、Agent 收件匣、Agent 看板、交接、存檔點、協作動態、核准要求），全部接現有 API，沒有 API 的部分唯讀或寫「尚未開放」；0.6.0 統一 Agent 身分（Registry＋官方標誌）、時間格式、時間軸、任務頁分頁列，加上工作區續作提示。
 
 - iOS 26 起、Swift 6 語言模式（strict concurrency complete）、SwiftUI＋Liquid Glass
 - Bundle ID `com.eason3436.aihub`，主畫面名稱 `AI Hub`
@@ -102,6 +102,65 @@ AI Hub 後端的原生 iOS 管理介面。依使用者的「AI Hub for iOS 原�
 | Collaboration Stream | 任務 → 動態 | 通訊中心還沒開放 API：上方說明「AI 之間的訊息尚未開放」，不顯示任何訊息。下面是最近更新的 12 個共用任務的 `task_detail` 時間軸＋交接紀錄合成的動態（依日期分段、可篩 Agent），等你確認的任務列在最上面；部分任務讀不到時照樣顯示讀到的並註明 |
 | Permission Request | 設定 → 核准要求；設定分頁的數字 | 寬鬆讀 overview 的 `permission_requests`／`approval_requests`／`pending_approvals`／`approvals`。欄位不存在＝「伺服器目前沒有提供核准要求」；有就唯讀列出（風險、範圍、狀態、到期、預覽）。**沒有核准／拒絕鍵**，App 不會改任何權限；分頁上的數字＝等待核准且沒過期的筆數 |
 
+## 0.6.0（2026-12-15）
+
+AI Hub 上 Dot 交給 Claude Code 的五項任務：Agent 身分、官方標誌、時間格式與時間軸、任務頁分頁列、工作區 2.0。**沒有新增後端呼叫**。
+
+### Agent Registry（`HubKit/Models/AgentIdentity.swift`）
+
+- 全 App 共用一份：設定、任務、動態、交接、工作區、記憶、異動紀錄都經過 `AgentIdentity`＋`HubAgentLabel`／`HubAgentMark`
+- 用完整 ID 解析：第一段必須正好是品牌，其餘每段都要是連線描述（oauth、read、cloud、code、cli、chat…或版本號），否則就是不認得的 Agent，顯示原 ID（伺服器有 `display_name`／`name`／`label` 就用它）、中性問號圖示。所以 `dot_cloud_oauth_read`＝Dot、`chatgpt_oauth_read`＝ChatGPT，`dotnet_helper`、`museum`、`openai` 都不是
+- Claude Chat、Claude Code（`claude_code`、`cc`）、Duet 都顯示 Claude；來源 client 放在 `client`（`detailedName`＝「Claude・Claude Code」），只用在稽核
+- **只在畫面上分組**：Agent 管理依品牌收成一列（`AgentGroup`），展開才看到每個連線自己的 ID、權限模式、啟用、到期；「n 個有效」＝已啟用且沒過期，舊的停用紀錄不影響。ID、權限、期限、OAuth 都沒有合併或修改，管理時還是一個一個改
+- Agent 看板也依品牌分組（`AgentBoard.build` 用 `canonicalKey`）
+
+### Agent 標誌（Assets.xcassets）
+
+只用官方來源的原圖，不重新著色、不拉伸（PNG 只裁掉透明邊；Blossom 的 SVG 只把 viewBox 收到圖形範圍）。外框統一是同大小的圓角方塊、中性底色。
+
+| Agent | Asset | 來源 | 授權條件（摘要） |
+|---|---|---|---|
+| Claude（含 Claude Code、Duet） | `ClaudeMark`（SVG） | Anthropic 新聞頁的 Media assets 壓縮包（`anthropic.com/press-kit`），Claude Spark（Clay 色） | anthropic.com/legal/trademark-guidelines：要事先核准、不能改色或比例、不能暗示背書 |
+| ChatGPT | `ChatGPTMark`（SVG，淺色黑、深色白） | openai.com/brand 的 logos 壓縮包：OpenAI Blossom。ChatGPT 沒有自己的標誌，chatgpt.com 用的就是 Blossom | openai.com/brand#usage-terms：只用在跟 OpenAI 服務直接相關的地方、照原樣、不能暗示背書 |
+| Codex | `CodexMark`（PNG） | 官方 macOS 安裝檔裡的 Codex App 圖示（`icon-codex.bundle`）。OpenAI 沒有提供 Codex 標誌下載 | 同 OpenAI |
+| Gemini | `GeminiMark`（PNG） | gemini.google.com 網頁的 spark 圖示（gstatic.com） | Google Partner Marketing Hub：使用產品圖示要先申請核准 |
+| Cue（Cue by Manus） | `CueMark`（PNG） | cue.im 的網站圖示 | cue.im/terms：未經許可不得使用 |
+| Antigravity | `AntigravityMark`（0.5.0 已有） | — | — |
+| Dot | 沿用原本的圖示（任務指定） | — | — |
+| Muse（Meta 的個人 AI 助理，使用者 2026-12-15 確認） | `MuseMark`（PNG） | Meta 官方 Muse 介紹頁（ai.meta.com/muse）的分享圖，把中間的「M」（Jessica Hische 設計）去背裁出來，沒有改形狀、顏色。Meta 沒有提供 Muse 標誌下載 | Meta 品牌資源：使用 Meta 的商標要照品牌指南、不能暗示背書，一般用途要先取得許可 |
+
+五家的條款都要求事先許可或不得未經許可使用；這是自用 App、只拿來標示是哪個服務，但**沒有取得正式許可**，要不要保留由使用者決定（要移除就刪 asset，`AgentIdentity.markAsset` 回傳 nil 會退回原本的圖示）。
+
+### 時間（`HubKit/Utilities/AdaptiveTime.swift`、`DesignSystem/HubTimestamp.swift`）
+
+- 0–59 秒「剛剛」、1–59 分鐘「N 分鐘前」（跨午夜也一樣）、同一天「上午／下午 h:mm」、同年「M 月 d 日 上午 h:mm」、跨年加「yyyy 年」；裝置時區、12 小時制，正午「下午 12:00」、午夜「上午 12:00」
+- `HubTimestampText`：讀 `HubClock.shared.now`，每個整分更新、回到前景立刻更新；沒有時間顯示「沒有時間紀錄」，不拿現在時間代替
+- 期限（「3 天後到期」）不是事件時間，用 `HubTime.countdown`；限時授權的完整到期時間照舊用台北時間
+
+### 時間軸與動態
+
+- `TaskTimelineEntry` 讀 `recorded_at`（含小數秒、`+00`、`+08:00`）、`event_type`、`revision`、`checkpoint.summary`、`waiting_reason` 等；之前沒讀 `recorded_at` 才會全部顯示「沒有時間紀錄」
+- 事件種類 `TaskEventKind`：建立、認領、進度、決定、存檔、交接、等待、完成、重新開放、狀態、備註；認不得才看狀態
+- 每筆用自己那一版的摘要；跟上一版一樣就寫「摘要沒有變化」，不當成新成果（`TaskTimeline.changedSummaries`）
+- 等待原因只有伺服器有結構化欄位才分類，否則「等待中」
+- 交接：`handoffs` 是空的但時間軸有交接事件時，交接卡列出事件並標「來源：時間軸」、接手者沒寫就寫「未記錄」
+- 任務詳情時間軸：事件圖示、Agent、事件、自適應時間、「第 N 版」，前 6 筆，「展開完整紀錄」看全部；都有版本號時依版本排序
+- 動態頁精簡列：標誌＋名稱（→ 接手者）、時間、「事件・第 N 版」、摘要、關聯任務；同列不再重複狀態標籤。同任務＋同 Agent（完整 ID）連續的一般事件收成一組可展開；不同 Agent、重大事件（建立、交接、等待、完成、重新開放）一定各自一列
+- 任務詳情底部「重新開放給 AI 認領」改用 `safeAreaBar`：捲到底時內容停在按鈕上方，不會蓋住交接與工作區卡片
+
+### 任務頁分頁列
+
+- 根因：分段控制放在導覽列 `principal`；共用頁有兩個 trailing 按鈕＋`.searchable`，系統把 principal 擠到左邊，其他頁沒有就置中；而且 `switch mode` 每次重建子頁面，導覽列跟著重建、捲動位置也丟了
+- 修法：分頁列移出導覽列，改成 `TaskModeBar`（`safeAreaBar(edge: .top)`，固定靠 leading、每段 64pt、高 36pt、玻璃），選取底色 `matchedGeometryEffect`＋`.snappy(duration: 0.24)`，減少動態效果時直接換；四頁去過就留在 `ZStack`（隱藏的不接收點擊、VoiceOver 看不到），捲動位置與狀態都保留；各頁的按鈕放在導覽列 trailing，只有顯示中的那頁放（`isActive`）；共用頁搜尋改成頁內搜尋欄
+- UI 測試用 `taskMode-<shared|agents|stream|recent>` 點分頁
+
+### 工作區 2.0（App 部分）
+
+- 詳情（看最新版時）：「跨 AI 續作」卡：上一位 AI、最新版本、保存時間、摘要、未完成事項、「複製續作指令」（`WorkspaceContinuation.prompt`：find_workspace → resume_workspace → get_continuity_policy → save_checkpoint 帶 expected_revision 與新的 request_key；不含 token；依保存模式寫明要不要同意）
+- 詳情：「相關任務」：最近 100 筆共用任務裡 `workspace_id` 指到這個工作區的（不用標題猜）；任務詳情的工作區卡顯示最新版本、保存模式、待辦數、最後編輯與時間
+- 列表：作者品牌標誌、版本、保存模式、自適應時間、待辦；可依保存模式、最後編輯的 AI 篩選
+- 建立、重新命名、封存／取消封存、切換保存模式、還原成新版本、任務關聯寫入**都沒有 API**：畫面只寫明「要等 API」，規格在 `docs/WORKSPACE-2.0-BACKEND.md`，交給有後端權限的 AI
+
 ## 結構
 
 ```
@@ -189,6 +248,7 @@ App 裡輸入的優先。兩種都沒有時，登入頁只會請你輸入後端�
 - 0.5.0 讀的選用欄位伺服器目前有沒有給：記憶圖譜節點的來源／寫入者／工具／使用次數、交接紀錄的傳遞資料（items／payload／lost_items／checkpoint）、`task_detail` 的存檔歷史、overview 的核准要求。沒有給時畫面照實說明，不會壞；欄位名稱是常見寫法的猜測，伺服器開始提供後要比對一次
 - Agent 看板與協作動態只算已載入的任務（看板可讀更多；動態最多讀 12 個任務的詳情）
 - 實機（只有 CI 模擬器測試）；VoiceOver、Reduce Transparency 只靠程式檢查和截圖
+- 0.6.0：通訊中心任務 e896ec54 的七筆真實 revision（`recorded_at`、`event_type`、`checkpoint.summary` 的實際欄位名稱）：解碼照使用者描述的欄位寫、測試用同形狀的資料，沒有拿真實回應比對過；真實 Agent ID 的完整清單（claude_code、duet 的實際 ID 寫法）也沒看過
 
 ## 測試
 

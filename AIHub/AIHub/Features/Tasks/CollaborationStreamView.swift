@@ -4,8 +4,12 @@ import HubKit
 /// 協作動態：最近更新的共用任務的時間軸與交接紀錄，新的在前，依日期分段。
 /// AI 之間的訊息要等通訊中心開放 API；在那之前只顯示說明，不從任務推測訊息。
 struct CollaborationStreamView: View {
+    /// 顯示中才放導覽列的按鈕（任務頁四個分頁同時存在）。
+    var isActive = true
     @Environment(TaskCenterStore.self) private var store
     @State private var model = CollaborationStreamModel()
+    /// 展開的分組（同任務、同 Agent 連續的一般事件）。
+    @State private var expandedGroups: Set<String> = []
 
     var body: some View {
         List {
@@ -44,11 +48,35 @@ struct CollaborationStreamView: View {
 
             ForEach(CollaborationStreamModel.sections(model.visibleEvents)) { section in
                 Section {
-                    ForEach(section.events) { event in
-                        NavigationLink(value: TaskRoute(id: event.taskID, title: event.taskTitle)) {
-                            StreamEventRow(event: event)
+                    // 同任務＋同 Agent 連續的一般事件收成一列，可以展開；不同 Agent 或重大事件（建立、交接、等待、完成、重新開放）一定各自一列。
+                    ForEach(CollaborationStream.grouped(section.events)) { group in
+                        NavigationLink(value: TaskRoute(id: group.lead.taskID, title: group.lead.taskTitle)) {
+                            StreamEventRow(event: group.lead, groupedCount: group.events.count - 1)
                         }
                         .accessibilityIdentifier("streamEvent")
+                        if group.isGroup {
+                            if expandedGroups.contains(group.id) {
+                                ForEach(group.events.dropFirst()) { event in
+                                    NavigationLink(value: TaskRoute(id: event.taskID, title: event.taskTitle)) {
+                                        StreamEventRow(event: event, isNested: true)
+                                    }
+                                    .accessibilityIdentifier("streamEventNested")
+                                }
+                            }
+                            Button {
+                                if expandedGroups.contains(group.id) {
+                                    expandedGroups.remove(group.id)
+                                } else {
+                                    expandedGroups.insert(group.id)
+                                }
+                            } label: {
+                                Label(expandedGroups.contains(group.id) ? "收起" : "展開另外 \((group.events.count - 1).formatted()) 筆",
+                                      systemImage: expandedGroups.contains(group.id) ? "chevron.up" : "chevron.down")
+                                    .font(.footnote.weight(.medium))
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityIdentifier("streamGroupToggle")
+                        }
                     }
                 } header: {
                     if let day = section.day {
@@ -66,7 +94,7 @@ struct CollaborationStreamView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("只讀最近更新的 \(model.readTaskCount.formatted()) 個任務的時間軸與交接紀錄（最多 \(CollaborationStreamModel.detailLimit) 個）。")
                         if let fetchedAt = model.fetchedAt {
-                            Text("取得於 \(HubTime.relative(fetchedAt))")
+                            HubTimestampText(fetchedAt, prefix: "取得於 ")
                         }
                     }
                 }
@@ -76,8 +104,10 @@ struct CollaborationStreamView: View {
         .overlay { overlay }
         .refreshable { await model.load(store: store) }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                agentMenu
+            if isActive {
+                ToolbarItem(placement: .topBarTrailing) {
+                    agentMenu
+                }
             }
         }
         .task(id: store.changeToken) {
@@ -85,6 +115,7 @@ struct CollaborationStreamView: View {
             await model.load(store: store)
         }
         .hubAnimation(value: model.agentFilter)
+        .hubAnimation(.snappy(duration: 0.24), value: expandedGroups)
         .sensoryFeedback(.selection, trigger: model.agentFilter)
         .accessibilityIdentifier("collaborationStream")
     }
@@ -152,68 +183,82 @@ private struct MessagingUnavailableCard: View {
     }
 }
 
-/// 一筆動態：誰（→ 交給誰）、做了什麼、哪個任務、什麼時候。
+/// 一筆動態（精簡列）：標誌＋名稱（→ 接手者）、時間、事件・版本、摘要、關聯任務。
+/// 同一列不重複狀態文字（事件種類已經說了）；狀態只在「狀態變更」事件當輔助。
 private struct StreamEventRow: View {
     let event: StreamEvent
+    var groupedCount = 0
+    var isNested = false
 
     var body: some View {
         HStack(alignment: .top, spacing: HubSpacing.s) {
             Image(systemName: event.kind.systemImage)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(tint)
-                .frame(width: 28, height: 28)
-                .background(tint.opacity(0.12), in: Circle())
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(event.kind.tint)
+                .frame(width: 24, height: 24)
+                .background(event.kind.tint.opacity(0.12), in: Circle())
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
-                    if let agent = event.agent {
+                    if !isNested, let agent = event.agent {
                         HubAgentLabel(agent, style: .compact)
                     }
                     if let target = event.target {
                         Image(systemName: "arrow.forward")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+                            .flipsForRightToLeftLayoutDirection(true)
                             .accessibilityLabel("交給")
                         HubAgentLabel(target, style: .compact)
                     }
                     Spacer(minLength: 0)
-                    if let at = event.at {
-                        Text(at, format: .dateTime.hour().minute())
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
+                    HubTimestampText(event.at)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                HStack(spacing: 6) {
-                    Text(event.kind.label)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(tint)
-                    if let status = event.status {
-                        HubStatusLabel(status: status)
-                    }
+                Text(eventLine)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(event.kind.tint)
+                if event.summaryChanged == false {
+                    Text(event.text)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                } else {
+                    Text(event.text)
+                        .font(.subheadline)
+                        .lineLimit(isNested ? 2 : 3)
                 }
-                Text(event.text)
-                    .font(.subheadline)
-                    .lineLimit(4)
-                Text(event.taskTitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if !isNested {
+                    Text(event.taskTitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 1)
+        .padding(.leading, isNested ? HubSpacing.l : 0)
         .accessibilityElement(children: .combine)
+        .accessibilityHint(groupedCount > 0 ? "另有 \(groupedCount) 筆同一位 Agent 的更新" : "")
     }
 
-    private var tint: Color {
-        switch event.kind {
-        case .handoff: return .purple
-        case .claimed: return .blue
-        case .decision: return .indigo
-        case .checkpoint: return .teal
-        case .requeue: return .orange
-        case .status: return event.status?.tint ?? .secondary
-        default: return .secondary
+    /// 「交接・第 6 版・時間軸」「等待中（等待使用者確認）」。
+    private var eventLine: String {
+        var parts: [String] = []
+        if event.kind == .waiting {
+            parts.append(event.waitingReason?.label ?? "等待中")
+        } else if event.kind == .status, let status = event.status {
+            parts.append("狀態改為「\(status.label)」")
+        } else {
+            parts.append(event.kind.label)
         }
+        if let revision = event.revision {
+            parts.append("第 \(revision.formatted()) 版")
+        }
+        if event.kind == .handoff, event.source == .timeline {
+            parts.append("來源：時間軸")
+        }
+        return parts.joined(separator: "・")
     }
 }

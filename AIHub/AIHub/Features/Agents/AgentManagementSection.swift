@@ -6,6 +6,8 @@ import HubKit
 struct AgentManagementSection: View {
     @Environment(HubStore.self) private var hub
     @Environment(SessionStore.self) private var session
+    /// 展開的品牌（Claude 有 claude／claude_code／duet 等多個連線時）。
+    @State private var expandedGroups: Set<String> = []
 
     private static let skeletonWidths: [CGFloat] = [88, 72, 104]
 
@@ -62,11 +64,28 @@ struct AgentManagementSection: View {
                     Text("伺服器沒有回傳 Agent。")
                         .foregroundStyle(.secondary)
                 }
-                ForEach(response.agents) { agent in
-                    NavigationLink(value: AgentRoute(id: agent.id)) {
-                        ManagedAgentRow(agent: agent, response: response)
+                // 依品牌分組（Agent Registry）：同一個品牌的多個連線收在一列，展開才看到各自的權限、到期與啟用狀態。
+                // 只是畫面分組：每個連線的 ID、權限、期限都不合併，管理時還是一個一個改。
+                ForEach(AgentGroup.group(response.agents, id: \.id)) { group in
+                    if group.members.count == 1, let agent = group.members.first {
+                        NavigationLink(value: AgentRoute(id: agent.id)) {
+                            ManagedAgentRow(agent: agent, response: response)
+                        }
+                        .accessibilityIdentifier("agentRow-\(agent.id)")
+                    } else {
+                        DisclosureGroup(isExpanded: expansion(for: group.id)) {
+                            ForEach(group.members) { agent in
+                                NavigationLink(value: AgentRoute(id: agent.id)) {
+                                    ManagedAgentRow(agent: agent, response: response, showsConnection: true)
+                                }
+                                .accessibilityIdentifier("agentRow-\(agent.id)")
+                            }
+                        } label: {
+                            // 識別碼放在 label：放在整個 DisclosureGroup 會蓋掉裡面每個連線自己的 agentRow-*。
+                            AgentGroupRow(group: group)
+                                .accessibilityIdentifier("agentGroup-\(group.id)")
+                        }
                     }
-                    .accessibilityIdentifier("agentRow-\(agent.id)")
                 }
                 NavigationLink(value: AgentAuditRoute(agentID: nil)) {
                     LabeledContent {
@@ -88,24 +107,80 @@ struct AgentManagementSection: View {
                     if response.skippedItemCount > 0 {
                         Text("有 \(response.skippedItemCount) 筆資料格式不符，沒有顯示。")
                     }
-                    Text("哪些 Agent 能在 App 裡管理由伺服器決定（目前 \(response.manageableCount) 個）。「已啟用」是後端設定，不代表 Agent 正在線上。")
+                    Text("哪些 Agent 能在 App 裡管理由伺服器決定（目前 \(response.manageableCount) 個）。「已啟用」是後端設定，不代表 Agent 正在線上。同一個品牌的多個連線（例如 Claude Chat、Claude Code、Duet）收在同一列，權限與期限仍各自分開。")
                 }
             }
         }
     }
 }
 
+extension AgentManagementSection {
+    private func expansion(for id: String) -> Binding<Bool> {
+        Binding(
+            get: { expandedGroups.contains(id) },
+            set: { isExpanded in
+                if isExpanded { expandedGroups.insert(id) } else { expandedGroups.remove(id) }
+            }
+        )
+    }
+}
+
+/// 品牌分組的標題列：品牌標誌＋名稱、幾個連線、幾個有效。
+/// 「有效」＝伺服器說已啟用、而且沒過期；舊的停用紀錄不影響有效的連線。
+struct AgentGroupRow: View {
+    let group: AgentGroup<ManagedAgent>
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let valid = group.members.filter { agent in
+                agent.enabled == true && (agent.expiresAt.map { $0 > context.date } ?? true)
+            }.count
+            HStack(alignment: .center, spacing: HubSpacing.s) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HubAgentLabel(group.identity.raw)
+                    HStack(spacing: 6) {
+                        Text("\(group.members.count.formatted()) 個連線")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if group.members.contains(where: \.identityScope.isSharedAccount) {
+                            HubBadge(text: "含共用帳號", systemImage: "person.2", tint: .orange)
+                        }
+                    }
+                }
+                Spacer(minLength: HubSpacing.xs)
+                Label(valid > 0 ? "\(valid.formatted()) 個有效" : "沒有有效連線",
+                      systemImage: valid > 0 ? "checkmark.circle" : "pause.circle")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(valid > 0 ? Color.green : Color.secondary)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
 /// 列表的一列：名稱、權限模式、狀態、期限；不能管理的加鎖。
+/// 在品牌分組裡（`showsConnection`）改顯示連線名稱（Claude Code、Duet…）和原始 ID。
 struct ManagedAgentRow: View {
     let agent: ManagedAgent
     let response: AgentsResponse?
+    var showsConnection = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let tone = AgentText.expiryTone(agent.expiresAt, now: context.date)
             HStack(alignment: .center, spacing: HubSpacing.s) {
                 VStack(alignment: .leading, spacing: 4) {
-                    HubAgentLabel(agent.id)
+                    if showsConnection {
+                        let identity = AgentIdentity(agent.id, registeredName: agent.displayName)
+                        Text(identity.client ?? (agent.id.lowercased() == identity.kind.rawValue ? "主要連線" : identity.displayName))
+                            .font(.subheadline)
+                        Text(agent.id)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.tertiary)
+                            .textSelection(.enabled)
+                    } else {
+                        HubAgentLabel(agent.id)
+                    }
                     HStack(spacing: 6) {
                         Text(AgentText.profile(agent.profile, in: response))
                             .font(.caption)

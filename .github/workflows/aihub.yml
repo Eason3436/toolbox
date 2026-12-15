@@ -147,8 +147,10 @@ jobs:
           import json, sys
           d = json.load(sys.stdin)['devices']
           phones = [(k, x) for k, v in d.items() if 'iOS' in k for x in v if 'iPhone' in x['name']]
-          pro = [p for p in phones if 'Pro' in p[1]['name'] and 'Max' not in p[1]['name']]
-          print((pro or phones)[-1][1]['udid'])
+          # 使用者指定用 iPhone 17 Pro Max 測（2026-12-15）；沒有就挑最新的 Pro Max，再沒有才用其他 iPhone。
+          exact = [p for p in phones if p[1]['name'] == 'iPhone 17 Pro Max']
+          max_ = [p for p in phones if 'Pro Max' in p[1]['name']]
+          print((exact or max_ or phones)[-1][1]['udid'])
           ")
           echo "udid=$DEST" >> "$GITHUB_OUTPUT"
           xcrun simctl list devices available | grep "$DEST"

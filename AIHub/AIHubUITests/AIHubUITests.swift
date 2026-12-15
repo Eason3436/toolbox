@@ -57,6 +57,15 @@ final class AIHubUITests: XCTestCase {
         control.buttons.element(boundBy: index).tap()
     }
 
+    /// 任務頁的分頁列（共用／Agent／動態／最近）：自訂的固定分頁列，不是系統分段控制。
+    @MainActor
+    private func taskMode(_ app: XCUIApplication, _ index: Int) {
+        let modes = ["shared", "agents", "stream", "recent"]
+        let button = app.buttons["taskMode-\(modes[index])"]
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "找不到任務分頁列")
+        button.tap()
+    }
+
     @MainActor
     private func waitForText(_ app: XCUIApplication, containing text: String, timeout: TimeInterval = 10) -> XCUIElement {
         let element = app.descendants(matching: .any)
@@ -87,10 +96,10 @@ final class AIHubUITests: XCTestCase {
         snapshot("04-tasks")
 
         // 原本的任務列表還在（最近任務；分段：共用、Agent、動態、最近）
-        segment(app, 3)
+        taskMode(app, 3)
         _ = waitForText(app, containing: "整理參考資料")
         snapshot("04b-recent-tasks")
-        segment(app, 0)
+        taskMode(app, 0)
 
         tab(app, "設定")
         _ = waitForText(app, containing: "fi•")
@@ -273,6 +282,11 @@ final class AIHubUITests: XCTestCase {
     private func openAgent(_ app: XCUIApplication, _ id: String) {
         tab(app, "設定")
         let row = app.descendants(matching: .any)["agentRow-\(id)"]
+        // 同品牌有多個連線時收在群組裡（Agent Registry），先展開。
+        let group = app.descendants(matching: .any)["agentGroup-\(id)"]
+        if !row.waitForExistence(timeout: 5), group.exists {
+            group.tap()
+        }
         XCTAssertTrue(row.waitForExistence(timeout: 10), "設定頁要列出 Agent \(id)")
         row.tap()
     }
@@ -629,7 +643,7 @@ final class AIHubUITests: XCTestCase {
         app.buttons["taskLayoutToggle"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["sharedTaskRow"].firstMatch.waitForExistence(timeout: 10), "切回列表")
 
-        segment(app, 1)
+        taskMode(app, 1)
         XCTAssertTrue(app.descendants(matching: .any)["agentBoardRow-claude"].waitForExistence(timeout: 10))
         _ = waitForText(app, containing: "不代表 Agent 現在在線")
         _ = waitForText(app, containing: "沒有心跳紀錄")
@@ -647,8 +661,10 @@ final class AIHubUITests: XCTestCase {
         showClaude.tap()
         XCTAssertTrue(app.descendants(matching: .any)["sharedTaskRow"].firstMatch.waitForExistence(timeout: 10), "回到共用任務")
         _ = waitForText(app, containing: "整理第二週讀書筆記")
+        // 只看共用任務列：Agent 看板留在背後（不重建、已隱藏），它自己的任務清單不算。
         XCTAssertFalse(app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", "查週末天氣")).firstMatch.exists, "只列 Claude 的任務")
+            .matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "sharedTaskRow", "查週末天氣")).firstMatch.exists,
+            "只列 Claude 的任務")
     }
 
     /// 協作動態：通訊中心未開放的說明＋任務時間軸與交接紀錄組成的動態，不顯示假訊息。
@@ -657,7 +673,7 @@ final class AIHubUITests: XCTestCase {
         let app = launch()
         tab(app, "任務")
         XCTAssertTrue(app.descendants(matching: .any)["sharedTaskRow"].firstMatch.waitForExistence(timeout: 10))
-        segment(app, 2)
+        taskMode(app, 2)
         _ = waitForText(app, containing: "AI 之間的訊息尚未開放")
         XCTAssertTrue(app.descendants(matching: .any)["streamEvent"].firstMatch.waitForExistence(timeout: 10), "要有時間軸事件")
         _ = waitForText(app, containing: "等你確認")
@@ -789,5 +805,77 @@ final class AIHubUITests: XCTestCase {
         confirm.tap()
         _ = waitForText(app, containing: "已封存")
     }
-}
 
+    // MARK: - 0.6.0
+
+    /// 任務頁分頁列：四頁來回、快速連點，分頁列的位置與大小都不變（之前共用頁靠左、其他頁置中）。
+    @MainActor
+    func testTaskModeBarStaysPut() {
+        let app = launch()
+        tab(app, "任務")
+        let shared = app.buttons["taskMode-shared"]
+        XCTAssertTrue(shared.waitForExistence(timeout: 10))
+        let origin = shared.frame
+        for index in [1, 2, 3, 0, 2, 1, 3, 0] {
+            taskMode(app, index)
+            XCTAssertEqual(shared.frame.minX, origin.minX, accuracy: 0.5, "分頁列不能跳位置")
+            XCTAssertEqual(shared.frame.height, origin.height, accuracy: 0.5, "分頁列高度不變")
+        }
+        // 快速連點
+        for _ in 0..<3 {
+            app.buttons["taskMode-stream"].tap()
+            app.buttons["taskMode-recent"].tap()
+            app.buttons["taskMode-shared"].tap()
+        }
+        XCTAssertEqual(shared.frame.minX, origin.minX, accuracy: 0.5)
+        XCTAssertTrue(app.buttons["taskLayoutToggle"].waitForExistence(timeout: 5), "回到共用頁，右上角按鈕要回來")
+        snapshot("70-task-mode-bar-shared")
+        taskMode(app, 2)
+        XCTAssertFalse(app.buttons["taskLayoutToggle"].exists, "其他頁不放共用頁的按鈕")
+        sleep(1)
+        snapshot("71-task-mode-bar-stream")
+    }
+
+    /// Agent 管理依品牌分組：Claude 一列，展開看到 claude／claude_code／duet 各自的狀態；dot_cloud_oauth_read 顯示 Dot。
+    @MainActor
+    func testAgentGroupsExpand() {
+        let app = launch()
+        tab(app, "設定")
+        let group = app.descendants(matching: .any)["agentGroup-claude"]
+        XCTAssertTrue(group.waitForExistence(timeout: 10), "Claude 家族要收成一列")
+        XCTAssertFalse(app.descendants(matching: .any)["agentRow-claude_code"].exists, "收起時看不到子連線")
+        snapshot("72-agent-groups")
+        group.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["agentRow-claude_code"].waitForExistence(timeout: 5), "展開看到 Claude Code 連線")
+        XCTAssertTrue(app.descendants(matching: .any)["agentRow-duet"].exists)
+        sleep(1)
+        snapshot("73-agent-group-expanded")
+        XCTAssertTrue(app.descendants(matching: .any)["agentGroup-dot"].exists, "dot_cloud_oauth_read 跟 dot 同一組")
+    }
+
+    /// 任務詳情時間軸：事件、版本、展開完整紀錄；工作區的續作卡與相關任務；深色。
+    @MainActor
+    func testTimelineAndContinuationDark() {
+        let app = launch(["-AIHubFixtureDark"])
+        tab(app, "任務")
+        XCTAssertTrue(app.descendants(matching: .any)["sharedTaskRow"].firstMatch.waitForExistence(timeout: 10))
+        tapRow(app, containing: "整理第二週讀書筆記")
+        let timeline = element(app, "taskTimelineCard")
+        timeline.swipeUp()
+        sleep(1)
+        snapshot("74-timeline-dark")
+        let expand = app.buttons["timelineExpandButton"]
+        if expand.waitForExistence(timeout: 3) {
+            expand.tap()
+            sleep(1)
+            snapshot("75-timeline-expanded-dark")
+        }
+
+        tab(app, "工作區")
+        waitForText(app, containing: "週末讀書計畫").tap()
+        XCTAssertTrue(app.descendants(matching: .any)["workspaceContinuationCard"].waitForExistence(timeout: 10), "最新版要有續作卡")
+        XCTAssertTrue(app.buttons["copyResumePrompt"].exists)
+        sleep(1)
+        snapshot("76-workspace-continuation-dark")
+    }
+}

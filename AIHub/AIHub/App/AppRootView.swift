@@ -6,6 +6,7 @@ struct AppRootView: View {
     @Environment(SessionStore.self) private var session
     @Environment(ConnectivityMonitor.self) private var connectivity
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var rootScenePhase
 
     var body: some View {
         Group {
@@ -25,8 +26,13 @@ struct AppRootView: View {
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: session.phase)
         .privacyShielded()
         .task {
+            HubClock.shared.start()
             connectivity.start()
             await session.restore()
+        }
+        // 回到前景時相對時間立刻更新（背景時整分計時器停住）。
+        .onChange(of: rootScenePhase) { _, phase in
+            if phase == .active { HubClock.shared.refresh() }
         }
     }
 }
@@ -58,12 +64,15 @@ struct MainTabView: View {
                 NavigationStack(path: $router.overviewPath) {
                     OverviewView()
                         .workspaceDestinations()
+                        .taskDestinations()
                 }
             }
             Tab("工作區", systemImage: "folder", value: AppTab.workspaces) {
                 NavigationStack(path: $router.workspacesPath) {
                     WorkspaceListView()
                         .workspaceDestinations()
+                        // 工作區詳情的「相關任務」（任務⇄工作區雙向關聯）。
+                        .taskDestinations()
                 }
             }
             Tab("記憶", systemImage: "brain", value: AppTab.memories) {

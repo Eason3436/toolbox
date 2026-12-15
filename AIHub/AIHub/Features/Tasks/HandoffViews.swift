@@ -44,7 +44,7 @@ struct HandoffRow: View {
                     agent(handoff.to)
                     Spacer(minLength: 0)
                     if let at = handoff.at {
-                        Text(HubTime.relative(at))
+                        HubTimestampText(at)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

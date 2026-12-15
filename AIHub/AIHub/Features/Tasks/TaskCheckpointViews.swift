@@ -105,7 +105,7 @@ private struct CheckpointHistoryRow: View {
                     }
                     Spacer(minLength: 0)
                     if let saved = checkpoint.savedAt {
-                        Text(HubTime.relative(saved))
+                        HubTimestampText(saved)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

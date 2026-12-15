@@ -9,11 +9,14 @@ public struct HubAgent: Decodable, Sendable, Equatable, Identifiable, Hashable {
     /// 最後心跳；nil 顯示「尚無心跳紀錄」。
     public var lastSeen: Date?
     public var capabilities: [String]
+    /// 伺服器登記的顯示名稱（有才有）。只用在 Registry 不認得的 Agent。
+    public var displayName: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, enabled, capabilities
+        case id, enabled, capabilities, name, label
         case identityScope = "identity_scope"
         case lastSeen = "last_seen"
+        case displayName = "display_name"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -27,9 +30,13 @@ public struct HubAgent: Decodable, Sendable, Equatable, Identifiable, Hashable {
         lastSeen = container.lossyDate(forKey: .lastSeen)
         let rawCapabilities = (try? container.decodeIfPresent([JSONValue].self, forKey: .capabilities)) ?? nil
         capabilities = (rawCapabilities ?? []).compactMap(\.stringValue)
+        displayName = [CodingKeys.displayName, .name, .label].lazy
+            .compactMap { container.lossyString(forKey: $0)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
     }
 
-    public init(id: String, enabled: Bool, identityScope: IdentityScope, lastSeen: Date?, capabilities: [String]) {
+    public init(id: String, enabled: Bool, identityScope: IdentityScope, lastSeen: Date?, capabilities: [String], displayName: String? = nil) {
+        self.displayName = displayName
         self.id = id
         self.enabled = enabled
         self.identityScope = identityScope

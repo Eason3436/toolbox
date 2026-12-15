@@ -101,7 +101,7 @@ struct PermissionRequestRow: View {
                     HubBadge(text: expired ? "已過期" : request.state.label, systemImage: stateImage(expired: expired), tint: stateTint(expired: expired))
                     HubBadge(text: request.risk.label, tint: request.risk.tint)
                     if let at = request.requestedAt {
-                        Text(HubTime.relative(at))
+                        HubTimestampText(at)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
