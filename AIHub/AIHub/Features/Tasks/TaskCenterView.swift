@@ -29,43 +29,112 @@ struct TaskCenterView: View {
     }
 
     @State private var mode: Mode = .shared
+    /// 去過的分頁：留著不重建，捲動位置、展開狀態、已讀到的資料都保留；切換只換顯示。
+    @State private var visited: Set<Mode> = [.shared]
     /// 共用任務的列表狀態；Agent 看板點「看任務」時直接套用 Agent 篩選。
     @State private var sharedModel = TaskCenterModel()
 
+    // 分頁列原本放在導覽列的 principal：共用頁右邊有兩個按鈕＋搜尋時系統把它擠到左邊，其他頁沒有按鈕就置中，
+    // 所以切換時會跳位置，子頁面各自的 toolbar／searchable 也讓導覽列每次重建。
+    // 現在分頁列是自己的固定列（safeAreaBar，固定靠 leading、固定寬高），不在導覽列裡；
+    // 各頁的按鈕放在導覽列 trailing，只有顯示中的那頁會放（isActive），不影響分頁列位置。
     var body: some View {
-        Group {
-            switch mode {
-            case .shared:
-                SharedTasksView(model: sharedModel)
-            case .agents:
-                AgentBoardView { agentName in
-                    sharedModel.filters = .init()
-                    sharedModel.filters.agent = agentName
-                    mode = .shared
+        ZStack {
+            ForEach(Mode.allCases) { item in
+                if visited.contains(item) {
+                    page(item)
+                        .opacity(mode == item ? 1 : 0)
+                        .allowsHitTesting(mode == item)
+                        .accessibilityHidden(mode != item)
+                        .zIndex(mode == item ? 1 : 0)
                 }
-            case .stream:
-                CollaborationStreamView()
-            case .recent:
-                TasksView()
             }
+        }
+        .safeAreaBar(edge: .top) {
+            TaskModeBar(selection: $mode)
         }
         .navigationTitle("任務")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("任務列表", selection: $mode) {
-                    ForEach(Mode.allCases) { mode in
-                        Text(mode.title)
-                            .accessibilityLabel(mode.accessibilityTitle)
-                            .tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                .accessibilityIdentifier("taskModePicker")
-            }
+        .onChange(of: mode) { _, newValue in
+            visited.insert(newValue)
         }
         .sensoryFeedback(.selection, trigger: mode)
+    }
+
+    @ViewBuilder
+    private func page(_ item: Mode) -> some View {
+        switch item {
+        case .shared:
+            SharedTasksView(model: sharedModel, isActive: mode == .shared)
+        case .agents:
+            AgentBoardView { agentName in
+                sharedModel.filters = .init()
+                sharedModel.filters.agent = agentName
+                mode = .shared
+            }
+        case .stream:
+            CollaborationStreamView(isActive: mode == .stream)
+        case .recent:
+            TasksView(isActive: mode == .recent)
+        }
+    }
+}
+
+/// 任務頁的分頁列：固定靠 leading、每段固定寬度、高度不變；選取底色用 matchedGeometryEffect 移動（約 0.24 秒、可中斷），
+/// 減少動態效果時直接換。是控制層，所以用玻璃。
+struct TaskModeBar: View {
+    @Binding var selection: TaskCenterView.Mode
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var namespace
+
+    static let segmentWidth: CGFloat = 64
+    static let height: CGFloat = 36
+
+    var body: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 0) {
+                ForEach(TaskCenterView.Mode.allCases) { item in
+                    let isSelected = selection == item
+                    Button {
+                        guard selection != item else { return }
+                        if reduceMotion {
+                            selection = item
+                        } else {
+                            withAnimation(.snappy(duration: 0.24)) { selection = item }
+                        }
+                    } label: {
+                        Text(item.title)
+                            .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .frame(width: Self.segmentWidth, height: Self.height - 6)
+                            .background {
+                                if isSelected {
+                                    Capsule()
+                                        .fill(Color.hubCard)
+                                        .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+                                        .matchedGeometryEffect(id: "selection", in: namespace)
+                                }
+                            }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(item.accessibilityTitle)
+                    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                    .accessibilityIdentifier("taskMode-\(item.rawValue)")
+                }
+            }
+            .padding(3)
+            .frame(height: Self.height)
+            .glassEffect(.regular, in: Capsule())
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, HubSpacing.m)
+        .padding(.vertical, HubSpacing.xxs)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("任務列表")
+        .accessibilityIdentifier("taskModeBar")
     }
 }
 
@@ -77,6 +146,8 @@ struct SharedTasksView: View {
     }
 
     let model: TaskCenterModel
+    /// 顯示中才放導覽列的按鈕（任務頁四個分頁同時存在）。
+    var isActive = true
     @Environment(TaskCenterStore.self) private var store
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var searchText = ""
@@ -84,14 +155,15 @@ struct SharedTasksView: View {
 
     var body: some View {
         content
-            .searchable(text: $searchText, prompt: "搜尋任務")
             .refreshable { await model.load(store: store, query: searchText) }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    layoutButton
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    filterMenu
+                if isActive {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        layoutButton
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        filterMenu
+                    }
                 }
             }
             .task(id: model.key(query: searchText, token: store.changeToken)) {
@@ -115,10 +187,15 @@ struct SharedTasksView: View {
         case .list:
             listContent
         case .board:
-            TaskBoardView(model: model, searchText: searchText, isCompact: horizontalSizeClass != .regular) {
-                await model.load(store: store, query: searchText)
+            VStack(spacing: 0) {
+                HubSearchField(text: $searchText, prompt: "搜尋任務")
+                    .padding(.horizontal, HubSpacing.m)
+                    .padding(.vertical, HubSpacing.xs)
+                TaskBoardView(model: model, searchText: searchText, isCompact: horizontalSizeClass != .regular) {
+                    await model.load(store: store, query: searchText)
+                }
+                .overlay { overlay(model.filtered(now: .now)) }
             }
-            .overlay { overlay(model.filtered(now: .now)) }
         }
     }
 
@@ -136,6 +213,14 @@ struct SharedTasksView: View {
         let now = Date.now
         let visible = model.filtered(now: now)
         return List {
+            // 頁內搜尋（不用 .searchable：它會把搜尋列放進導覽列，切換分頁時導覽列跟著變）。
+            Section {
+                HubSearchField(text: $searchText, prompt: "搜尋任務")
+                    .listRowInsets(EdgeInsets(top: HubSpacing.xxs, leading: 0, bottom: 0, trailing: 0))
+                    .listRowBackground(Color.clear)
+            }
+            .listSectionSpacing(.compact)
+
             Section {
                 SectionSummaryBar(model: model, now: now)
                     .listRowInsets(EdgeInsets(top: HubSpacing.xs, leading: 0, bottom: HubSpacing.xs, trailing: 0))
@@ -259,7 +344,7 @@ struct SharedTasksView: View {
             Button("讀取更多") { Task { await model.loadMore(store: store) } }
                 .buttonStyle(.borderless)
         } else if let fetchedAt = model.fetchedAt {
-            Text("已全部載入・\(HubTime.relative(fetchedAt))更新")
+            HubTimestampText(fetchedAt, prefix: "已全部載入・", suffix: "更新")
         }
     }
 

@@ -358,6 +358,8 @@ public struct TaskCheckpoint: Sendable, Hashable {
     public var revision: Int?
     public var savedAt: Date?
     public var agent: String?
+    /// 等待原因（checkpoint 有結構化欄位才有）。
+    public var waitingReason: WaitingReason?
 
     public init(
         category: String? = nil, dueAt: Date? = nil, summary: String? = nil, completedSteps: [TaskChecklistItem] = [],
@@ -394,6 +396,7 @@ public struct TaskCheckpoint: Sendable, Hashable {
         revision = reader.int("revision", "checkpoint_revision")
         savedAt = reader.date("created_at", "saved_at", "updated_at")
         agent = reader.string("agent", "actor", "saved_by", "created_by")
+        waitingReason = WaitingReason(reader: inner) ?? WaitingReason(reader: reader)
     }
 
     /// 什麼都沒填。
@@ -403,37 +406,263 @@ public struct TaskCheckpoint: Sendable, Hashable {
     }
 }
 
-/// 時間軸上的一筆（進度、決定、狀態變化）。
+/// 等待的原因。只有伺服器有明確的結構化欄位（`waiting_reason` 等）才分類；沒有就是 nil＝「等待中」，
+/// 不假設是在等使用者核准。
+public enum WaitingReason: Sendable, Hashable {
+    case user
+    case resource
+    case agent
+    case other(String)
+
+    public init?(raw: String?) {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        switch raw.lowercased().replacingOccurrences(of: "-", with: "_") {
+        case "user", "owner", "human", "user_confirmation", "user_confirm", "confirmation", "needs_user", "approval",
+             "user_approval", "owner_action", "user_action", "等待使用者確認":
+            self = .user
+        case "resource", "resources", "permission", "permissions", "access", "credential", "credentials", "quota",
+             "auth", "authorization", "等待資源", "等待權限":
+            self = .resource
+        case "agent", "ai", "other_agent", "another_agent", "other_ai", "handoff", "等待其他 ai":
+            self = .agent
+        default:
+            self = .other(raw)
+        }
+    }
+
+    public var label: String {
+        switch self {
+        case .user: return "等待使用者確認"
+        case .resource: return "等待資源或權限"
+        case .agent: return "等待其他 AI"
+        case .other(let raw): return "等待中（\(raw)）"
+        }
+    }
+
+    static let keys = ["waiting_reason", "wait_reason", "waiting_for", "waiting_on", "blocked_reason", "blocked_on"]
+
+    init?(reader: JSONReader) {
+        self.init(raw: reader.string(in: Self.keys))
+    }
+}
+
+/// 時間軸上的一筆（一個版本的事件：建立、認領、進度、交接、等待、完成、重新開放…）。
 public struct TaskTimelineEntry: Sendable, Hashable, Identifiable {
     public var id: String
+    /// 事件時間（後端的 `recorded_at` 等）。沒有就是 nil，畫面寫「沒有時間紀錄」，不拿現在時間代替。
     public var at: Date?
+    /// 做這件事的 Agent。
     public var agent: String?
+    /// 原始的事件種類字串（`event_type`／`kind`…）。
     public var kind: String?
+    /// 顯示用的主要文字：明確的訊息，沒有就是這一版的摘要，再沒有就是事件或狀態說明。
     public var text: String
     public var status: TaskStatus?
+    /// 這筆事件對應的任務版本（revision）。
+    public var revision: Int?
+    /// 這一版 checkpoint 自己的摘要（不是最新的摘要）。
+    public var summary: String?
+    /// 明確寫在事件上的訊息（message／note…），跟摘要分開。
+    public var note: String?
+    /// 交接事件的接手者（伺服器有明確欄位才有，不推測）。
+    public var target: String?
+    /// 等待原因（伺服器有結構化欄位才有）。
+    public var waitingReason: WaitingReason?
 
-    public init(id: String, at: Date?, agent: String?, kind: String?, text: String, status: TaskStatus? = nil) {
+    public init(id: String, at: Date?, agent: String?, kind: String?, text: String, status: TaskStatus? = nil,
+                revision: Int? = nil, summary: String? = nil, note: String? = nil, target: String? = nil,
+                waitingReason: WaitingReason? = nil) {
         self.id = id
         self.at = at
         self.agent = agent
         self.kind = kind
         self.text = text
         self.status = status
+        self.revision = revision
+        self.summary = summary
+        self.note = note
+        self.target = target
+        self.waitingReason = waitingReason
     }
 
     init?(reader: JSONReader, index: Int) {
-        let status = reader.string("status", "to_status", "new_status").map(TaskStatus.init(rawValue:))
-        let kind = reader.string("kind", "type", "event", "action")
-        guard let text = reader.string("text", "message", "summary", "note", "description", "title", "content")
-                ?? status.map({ "狀態改為「\($0.label)」" })
-                ?? kind
+        let checkpoint = reader.reader("checkpoint", "checkpoint_snapshot", "snapshot")
+        let status = reader.string("status", "to_status", "new_status", "task_status").map(TaskStatus.init(rawValue:))
+        let kind = reader.string("event_type", "kind", "type", "event", "action")
+        let note = reader.string("text", "message", "note", "description", "content", "comment")
+        let summary = reader.string("summary") ?? checkpoint?.string("summary")
+        let revision = reader.int("revision", "task_revision", "version")
+        let eventKind = TaskEventKind(raw: kind, status: status)
+        guard let text = Self.fallbackText(note: note, summary: summary, eventKind: eventKind, status: status, kind: kind, revision: revision)
         else { return nil }
-        id = reader.string("id") ?? "entry-\(index)"
-        at = reader.date("at", "created_at", "occurred_at", "timestamp", "updated_at")
-        agent = reader.string("agent", "actor", "by", "author", "created_by")
+        id = reader.string("id", "event_id") ?? revision.map { "rev-\($0)" } ?? "entry-\(index)"
+        at = reader.date("recorded_at", "at", "created_at", "occurred_at", "timestamp", "event_at", "updated_at")
+        // 做事的 Agent：先看明確的 actor 欄位；交接事件看交出的一方。
+        // `assigned_agent` 是這一版的負責人，交接時可能已經是接手者，所以交接事件不用它。
+        let actor = reader.string("agent", "actor", "agent_id", "actor_id", "by", "author", "created_by", "updated_by", "claimed_by")
+        if eventKind == .handoff {
+            agent = reader.string("from_agent", "from", "source_agent", "handed_off_by") ?? actor
+            target = reader.string("to_agent", "to", "target_agent", "handoff_to")
+        } else {
+            agent = actor ?? reader.string("assigned_agent", "owner")
+            target = nil
+        }
         self.kind = kind
         self.text = text
         self.status = status
+        self.revision = revision
+        self.summary = summary
+        self.note = note
+        waitingReason = WaitingReason(reader: reader) ?? checkpoint.flatMap(WaitingReason.init(reader:))
+    }
+
+    private static func fallbackText(note: String?, summary: String?, eventKind: TaskEventKind, status: TaskStatus?,
+                                     kind: String?, revision: Int?) -> String? {
+        if let note { return note }
+        if let summary { return summary }
+        if eventKind != .other { return eventKind.sentence }
+        if let status { return "狀態改為「\(status.label)」" }
+        if let kind { return kind }
+        if let revision { return "第 \(revision) 版" }
+        return nil
+    }
+
+    /// 這筆事件的種類（依 `event_type`，沒有才看狀態）。
+    public var eventKind: TaskEventKind { TaskEventKind(raw: kind, status: status) }
+}
+
+/// 任務事件的種類：動態頁與任務詳情共用。
+public enum TaskEventKind: String, Sendable, Hashable, CaseIterable {
+    case created, claimed, progress, decision, checkpoint, handoff, waiting, completed, requeue, status, comment, other
+
+    public var label: String {
+        switch self {
+        case .created: return "建立"
+        case .claimed: return "認領"
+        case .progress: return "進度更新"
+        case .decision: return "決定"
+        case .checkpoint: return "存檔"
+        case .handoff: return "交接"
+        case .waiting: return "等待中"
+        case .completed: return "完成"
+        case .requeue: return "重新開放"
+        case .status: return "狀態變更"
+        case .comment: return "備註"
+        case .other: return "紀錄"
+        }
+    }
+
+    /// 沒有其他文字時的說明。
+    public var sentence: String {
+        switch self {
+        case .created: return "建立任務"
+        case .claimed: return "認領任務"
+        case .progress: return "更新進度"
+        case .decision: return "做了決定"
+        case .checkpoint: return "保存存檔點"
+        case .handoff: return "交接任務"
+        case .waiting: return "改為等待中"
+        case .completed: return "完成任務"
+        case .requeue: return "重新開放給 AI 認領"
+        case .status: return "狀態變更"
+        case .comment: return "備註"
+        case .other: return "紀錄"
+        }
+    }
+
+    public var systemImage: String {
+        switch self {
+        case .created: return "plus.circle"
+        case .claimed: return "person.crop.circle.badge.checkmark"
+        case .progress: return "chart.bar"
+        case .decision: return "signpost.right"
+        case .checkpoint: return "square.and.arrow.down"
+        case .handoff: return "arrow.triangle.swap"
+        case .waiting: return "hourglass"
+        case .completed: return "checkmark.circle"
+        case .requeue: return "arrow.uturn.backward.circle"
+        case .status: return "circle.lefthalf.filled"
+        case .comment: return "text.bubble"
+        case .other: return "circle"
+        }
+    }
+
+    /// 重大事件：動態分組時不會被收起來。
+    public var isMajor: Bool {
+        switch self {
+        case .created, .handoff, .waiting, .completed, .requeue: return true
+        default: return false
+        }
+    }
+
+    /// 先看事件種類；認不得時用狀態推（等待、完成、其他狀態）。
+    public init(raw: String?, status: TaskStatus?) {
+        switch raw?.lowercased().replacingOccurrences(of: "-", with: "_").trimmingCharacters(in: .whitespaces) {
+        case "create", "created", "new", "discover", "discovered", "task_created", "create_task": self = .created
+        case "claim", "claimed", "lease", "leased", "assigned", "claim_task", "task_claimed": self = .claimed
+        case "progress", "update", "updated", "step", "work", "update_task", "task_updated", "running", "checkpoint_update":
+            self = .progress
+        case "decision", "decide", "decided": self = .decision
+        case "checkpoint", "save_checkpoint", "snapshot", "save", "saved": self = .checkpoint
+        case "handoff", "handed_off", "handover", "transfer", "handoff_task", "released", "release": self = .handoff
+        case "waiting", "wait", "awaiting", "awaiting_confirmation", "needs_review", "blocked_on_user": self = .waiting
+        case "complete", "completed", "done", "finished", "task_completed": self = .completed
+        case "requeue", "reopen", "reopened", "requeued", "requeue_task": self = .requeue
+        case "status", "status_change", "status_changed", "state", "transition": self = Self.fromStatus(status) ?? .status
+        case "comment", "note", "message", "remark": self = .comment
+        default: self = Self.fromStatus(status) ?? .other
+        }
+    }
+
+    static func fromStatus(_ status: TaskStatus?) -> TaskEventKind? {
+        guard let status else { return nil }
+        switch status.kind {
+        case .waiting: return .waiting
+        case .completed: return .completed
+        case .claimed: return .claimed
+        case .handedOff: return .handoff
+        default: return .status
+        }
+    }
+}
+
+/// 時間軸整理：依版本由舊到新比對摘要，沒變的摘要不當成新成果。
+public enum TaskTimeline {
+    /// 每筆事件的摘要跟「前一版（較舊）」比是不是新的。key 是事件 id。
+    /// 沒有摘要的事件不在結果裡；同一版的多筆事件只看第一筆。
+    public static func changedSummaries(_ entries: [TaskTimelineEntry]) -> [String: Bool] {
+        let oldestFirst = entries.enumerated().sorted { lhs, rhs in
+            let l = lhs.element, r = rhs.element
+            if let a = l.revision, let b = r.revision, a != b { return a < b }
+            switch (l.at, r.at) {
+            case let (a?, b?) where a != b: return a < b
+            default: return lhs.offset > rhs.offset // 原本是新的在前
+            }
+        }.map(\.element)
+        var result: [String: Bool] = [:]
+        var previous: String?
+        for entry in oldestFirst {
+            guard let summary = entry.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty else { continue }
+            result[entry.id] = summary != previous
+            previous = summary
+        }
+        return result
+    }
+
+    /// 新的在前。每一筆都有版本號時依版本號（時間缺漏或無效也排得對）；否則依時間，沒有時間的放最後。
+    public static func newestFirst(_ entries: [TaskTimelineEntry]) -> [TaskTimelineEntry] {
+        if !entries.isEmpty, entries.allSatisfy({ $0.revision != nil }) {
+            return entries.enumerated().sorted { lhs, rhs in
+                let a = lhs.element.revision ?? 0, b = rhs.element.revision ?? 0
+                return a == b ? lhs.offset < rhs.offset : a > b
+            }.map(\.element)
+        }
+        return CollaborationTaskDetail.sorted(entries, by: \.at)
+    }
+
+    /// 時間軸上的交接事件（伺服器的交接紀錄是空的時候，用來說明「只有事件」）。
+    public static func handoffEvents(_ entries: [TaskTimelineEntry]) -> [TaskTimelineEntry] {
+        entries.filter { $0.eventKind == .handoff }
     }
 }
 
@@ -645,7 +874,7 @@ public struct CollaborationTaskDetail: Decodable, Sendable, Equatable {
                 checkpointHistory: [TaskCheckpoint]? = nil) {
         self.task = task
         self.checkpoint = checkpoint
-        self.timeline = Self.sorted(timeline, by: \.at)
+        self.timeline = TaskTimeline.newestFirst(timeline)
         self.handoffs = Self.sorted(handoffs, by: \.at)
         self.checkpointHistory = checkpointHistory.map(Self.newestCheckpointsFirst)
     }

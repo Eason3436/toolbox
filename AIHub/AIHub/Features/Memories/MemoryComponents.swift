@@ -82,7 +82,7 @@ struct MemoryRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if let updated = memory.updatedAt {
-                    Text(HubTime.relative(updated))
+                    HubTimestampText(updated)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

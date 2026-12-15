@@ -97,7 +97,7 @@ struct MemoryDetailView: View {
             MemoryRelationsSection(memory: memory) { notice = $0 }
             versionsCard(detail)
             if let fetchedAt = self.detail.fetchedAt {
-                Text("這台 iPhone 取得於 \(HubTime.relative(fetchedAt))")
+                HubTimestampText(fetchedAt, prefix: "這台 iPhone 取得於 ")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

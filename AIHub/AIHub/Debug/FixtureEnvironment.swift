@@ -359,6 +359,35 @@ enum FixtureData {
                 expiresAt: now.addingTimeInterval(-day * 5), validSessions: 0, manageable: true,
                 profile: "connection", configVersion: .number(4)
             ),
+            // 0.6.0：同品牌多個連線（Registry 分組）、OAuth client ID、舊的停用紀錄。
+            ManagedAgent(
+                id: "claude_code", enabled: true, identityScope: .sharedAccount,
+                capabilities: ["heartbeat", "resume_workspace", "save_checkpoint", "create_task"],
+                lastSeen: now.addingTimeInterval(-60 * 3), credentialType: "oauth", bindingEnabled: true,
+                expiresAt: now.addingTimeInterval(day * 20), validSessions: 1, manageable: false,
+                profile: "collaboration", configVersion: .number(3)
+            ),
+            ManagedAgent(
+                id: "duet", enabled: false, identityScope: .sharedAccount,
+                capabilities: ["heartbeat"],
+                lastSeen: nil, credentialType: "oauth", bindingEnabled: false,
+                expiresAt: now.addingTimeInterval(-day * 30), validSessions: 0, manageable: false,
+                profile: "connection", configVersion: .number(1)
+            ),
+            ManagedAgent(
+                id: "dot_cloud_oauth_read", enabled: true, identityScope: .personal,
+                capabilities: ["heartbeat", "read_memory", "read_tasks"],
+                lastSeen: now.addingTimeInterval(-60 * 30), credentialType: "oauth", bindingEnabled: true,
+                expiresAt: now.addingTimeInterval(day * 60), validSessions: 1, manageable: false,
+                profile: "read_only", configVersion: .number(1)
+            ),
+            ManagedAgent(
+                id: "chatgpt_oauth_read", enabled: true, identityScope: .personal,
+                capabilities: ["heartbeat", "read_memory"],
+                lastSeen: nil, credentialType: "oauth", bindingEnabled: true,
+                expiresAt: now.addingTimeInterval(day * 25), validSessions: 1, manageable: false,
+                profile: "read_only", configVersion: .number(1)
+            ),
         ]
     }
 

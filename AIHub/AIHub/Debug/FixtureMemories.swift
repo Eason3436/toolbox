@@ -536,8 +536,10 @@ enum FixtureCollabData {
                 timeline: [
                     TaskTimelineEntry(id: "t1-1", at: now.addingTimeInterval(-hour * 30), agent: "dot", kind: "create", text: "發現使用者需要整理筆記，建立任務"),
                     TaskTimelineEntry(id: "t1-2", at: now.addingTimeInterval(-hour * 20), agent: "dot", kind: "progress", text: "讀完第二章前半"),
-                    TaskTimelineEntry(id: "t1-3", at: now.addingTimeInterval(-hour * 3), agent: "claude", kind: "claim", text: "認領任務", status: TaskStatus(rawValue: "in_progress")),
-                    TaskTimelineEntry(id: "t1-4", at: now.addingTimeInterval(-hour * 2), agent: "claude", kind: "decision", text: "決定重點用條列"),
+                    TaskTimelineEntry(id: "t1-3", at: now.addingTimeInterval(-hour * 3), agent: "claude_code", kind: "claim", text: "認領任務", status: TaskStatus(rawValue: "in_progress"), revision: 3),
+                    TaskTimelineEntry(id: "t1-4", at: now.addingTimeInterval(-hour * 2), agent: "claude_code", kind: "decision", text: "決定重點用條列", revision: 4, summary: "第二章重點改成條列", note: "決定重點用條列"),
+                    TaskTimelineEntry(id: "t1-5", at: now.addingTimeInterval(-60 * 40), agent: "claude_code", kind: "update", text: "第二章重點改成條列", revision: 5, summary: "第二章重點改成條列"),
+                    TaskTimelineEntry(id: "t1-6", at: now.addingTimeInterval(-60 * 3), agent: "claude_code", kind: "update", text: "第二章條列完成，開始第三章", revision: 6, summary: "第二章條列完成，開始第三章"),
                 ],
                 handoffs: [TaskHandoff(
                     id: "h1-1", from: "dot", to: "claude", at: now.addingTimeInterval(-hour * 3), note: "前半讀完了，後半交給你。", status: "accepted",

@@ -36,6 +36,13 @@ final class HubStore {
     // MARK: - Overview
 
     /// 第一次進入或資料過期時更新。
+    /// 伺服器登記的顯示名稱（Agent Registry 不認得的 Agent 才用得到）。用完整 ID 比對，不猜。
+    func registeredName(for id: String?) -> String? {
+        guard let id = id?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty else { return nil }
+        if let name = agents.value?.agents.first(where: { $0.id == id })?.displayName { return name }
+        return overview.value?.agents.first(where: { $0.id == id })?.displayName
+    }
+
     func refreshOverviewIfStale() async {
         if let fetchedAt = overview.fetchedAt, Date.now.timeIntervalSince(fetchedAt) < Self.staleInterval, overview.error == nil {
             return

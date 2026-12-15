@@ -86,10 +86,10 @@ struct AgentBoardView: View {
                                 .accessibilityIdentifier("agentBoardLoadMore")
                         }
                         if let fetchedAt = model.fetchedAt {
-                            Text("任務取得於 \(HubTime.relative(fetchedAt))")
+                            HubTimestampText(fetchedAt, prefix: "任務取得於 ")
                         }
                         if let fetched = hub.overview.fetchedAt {
-                            Text("Agent 清單取得於 \(HubTime.relative(fetched))")
+                            HubTimestampText(fetched, prefix: "Agent 清單取得於 ")
                         }
                     }
                 }

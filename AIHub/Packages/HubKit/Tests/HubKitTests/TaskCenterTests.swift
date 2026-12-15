@@ -94,7 +94,7 @@ final class TaskCenterDecodingTests: XCTestCase {
         XCTAssertNil(detail.category)
         XCTAssertNil(detail.workspaceID)
 
-        XCTAssertEqual(detail.timeline.map(\.text), ["狀態改為「等待確認」", "建立", "沒有時間"], "新的在前，沒有時間的放最後")
+        XCTAssertEqual(detail.timeline.map(\.text), ["改為等待中", "建立", "沒有時間"], "新的在前，沒有時間的放最後")
         XCTAssertEqual(detail.handoffs.map(\.from), ["claude", "dot"])
     }
 

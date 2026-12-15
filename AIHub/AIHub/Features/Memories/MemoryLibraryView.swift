@@ -537,7 +537,7 @@ private struct MemoryPageFooter: View {
             Button("讀取更多") { Task { await model.loadMore(store: store) } }
                 .buttonStyle(.borderless)
         } else if let fetchedAt = model.fetchedAt {
-            Text("已全部載入・\(HubTime.relative(fetchedAt))更新")
+            HubTimestampText(fetchedAt, prefix: "已全部載入・", suffix: "更新")
         }
     }
 }

@@ -70,9 +70,34 @@ extension AgentIdentity {
         }
     }
 
-    /// 有官方標誌的 Agent 用 Asset 裡的原色圖片（其他用 SF Symbol）。
+    /// 有官方標誌的 Agent 用 Asset 裡的原色圖片（其他用 SF Symbol）。來源與授權條件見 `AIHub/README.md`「Agent 標誌」。
+    /// Claude Chat／Claude Code／Duet 都是 Claude 的標誌；ChatGPT 官方沒有自己的標誌，用的是 OpenAI 的 Blossom（深淺色兩版）。
+    /// Dot 沿用原本的圖示；Muse 還沒確認是哪個產品，不放標誌。
     var markAsset: String? {
-        kind == .antigravity ? "AntigravityMark" : nil
+        switch kind {
+        case .claude: return "ClaudeMark"
+        case .chatgpt: return "ChatGPTMark"
+        case .codex: return "CodexMark"
+        case .gemini: return "GeminiMark"
+        case .antigravity: return "AntigravityMark"
+        case .cue: return "CueMark"
+        case .dot, .muse, .user, .unknown: return nil
+        }
+    }
+
+    /// 標誌在外框裡的留白比例（各家原圖的留白不同，調成看起來一樣大；不改圖本身）。
+    var markInset: CGFloat {
+        switch kind {
+        case .codex: return 0 // 官方 App 圖示本身就是一個方塊
+        case .antigravity: return 0.06
+        case .cue: return 0.12
+        default: return 0.17
+        }
+    }
+
+    /// 標誌底下的方塊：中性色（深淺色自動），不給標誌換顏色。Codex 的 App 圖示自己有底。
+    var markBackground: Color {
+        kind == .codex ? .clear : .hubInset
     }
 
     var systemImage: String {
@@ -109,32 +134,6 @@ enum MemoryPalette {
     static func color(_ index: Int?) -> Color {
         guard let index, index >= 0 else { return .gray }
         return colors[index % colors.count]
-    }
-}
-
-/// 時間顯示。資料時間用裝置時區；限時授權依規格用台北時間。
-enum HubTime {
-    static let taipei = TimeZone(identifier: "Asia/Taipei") ?? .current
-
-    static func taipeiDateTime(_ date: Date) -> String {
-        var style = Date.FormatStyle(date: .abbreviated, time: .shortened)
-        style.timeZone = taipei
-        return date.formatted(style)
-    }
-
-    static func dateTime(_ date: Date) -> String {
-        date.formatted(date: .abbreviated, time: .shortened)
-    }
-
-    /// 「5 分鐘前」；超過一週改顯示日期。
-    static func relative(_ date: Date, now: Date = .now) -> String {
-        if abs(now.timeIntervalSince(date)) > 7 * 24 * 3600 {
-            return date.formatted(date: .abbreviated, time: .omitted)
-        }
-        if abs(now.timeIntervalSince(date)) < 45 {
-            return "剛剛"
-        }
-        return date.formatted(.relative(presentation: .named))
     }
 }
 

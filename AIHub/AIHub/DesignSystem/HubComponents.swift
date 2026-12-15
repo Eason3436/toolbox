@@ -40,45 +40,70 @@ struct HubMetricCard: View {
     }
 }
 
-/// Agent 標籤：圖示＋名稱（顏色只是輔助）。
+/// Agent 標籤：品牌標誌＋名稱（顏色只是輔助）。名稱、標誌都來自 Agent Registry（`AgentIdentity`），全 App 共用。
+/// 不認得的 Agent：伺服器有登記名稱就用它，否則顯示原 ID，圖示是中性的問號。
 struct HubAgentLabel: View {
     enum Style { case regular, compact }
 
-    let identity: AgentIdentity
+    @Environment(HubStore.self) private var hub: HubStore?
+    let raw: String?
     var style: Style = .regular
+    /// 顯示來源 client（例如「Claude・Claude Code」）；稽核類畫面用。
+    var showsClient = false
 
-    init(_ raw: String?, style: Style = .regular) {
-        identity = AgentIdentity(raw)
+    init(_ raw: String?, style: Style = .regular, showsClient: Bool = false) {
+        self.raw = raw
         self.style = style
+        self.showsClient = showsClient
+    }
+
+    private var identity: AgentIdentity {
+        AgentIdentity(raw, registeredName: hub?.registeredName(for: raw))
     }
 
     var body: some View {
+        let identity = identity
         HStack(spacing: style == .compact ? 4 : 6) {
-            mark
-                .frame(width: style == .compact ? 16 : 22, height: style == .compact ? 16 : 22)
-                .accessibilityHidden(true)
-            Text(identity.displayName)
+            HubAgentMark(identity: identity, size: style == .compact ? 16 : 22)
+            Text(showsClient ? identity.detailedName : identity.displayName)
                 .font(style == .compact ? .caption : .subheadline)
                 .foregroundStyle(identity.isKnown ? .primary : .secondary)
                 .lineLimit(1)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(identity.isKnown ? "Agent \(identity.displayName)" : "未知 Agent \(identity.displayName)")
+        .accessibilityLabel(identity.isKnown ? "Agent \(identity.detailedName)" : "未知 Agent \(identity.displayName)")
     }
+}
 
-    /// 官方標誌用原色、等比例縮放；其他 Agent 是 SF Symbol 加淡色圓底。
-    @ViewBuilder private var mark: some View {
-        if let asset = identity.markAsset {
-            Image(asset)
-                .resizable()
-                .scaledToFit()
-        } else {
-            Image(systemName: identity.systemImage)
-                .font(style == .compact ? .caption2.weight(.semibold) : .caption.weight(.semibold))
-                .foregroundStyle(identity.tint)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(identity.tint.opacity(0.14), in: Circle())
+/// Agent 的標誌：有官方標誌就用 Asset 裡的原色圖（等比例、不重新著色），沒有就是 SF Symbol 加淡色圓底。
+/// 外框一律是同樣大小的圓角方形，視覺尺寸一致。
+struct HubAgentMark: View {
+    let identity: AgentIdentity
+    var size: CGFloat = 22
+
+    var body: some View {
+        Group {
+            if let asset = identity.markAsset {
+                Image(asset)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .padding(size * identity.markInset)
+                    .frame(width: size, height: size)
+                    .background(identity.markBackground, in: RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+                            .strokeBorder(Color.hubSeparator.opacity(0.35), lineWidth: 0.5)
+                    }
+            } else {
+                Image(systemName: identity.systemImage)
+                    .font(.system(size: size * 0.5, weight: .semibold))
+                    .foregroundStyle(identity.tint)
+                    .frame(width: size, height: size)
+                    .background(identity.tint.opacity(0.14), in: RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
+            }
         }
+        .accessibilityHidden(true)
     }
 }
 
@@ -344,7 +369,7 @@ struct HubFreshnessFooter: View {
                 Text("伺服器沒有提供資料時間")
             }
             if let fetchedAt {
-                Text("這台 iPhone 取得於 \(HubTime.relative(fetchedAt))")
+                HubTimestampText(fetchedAt, prefix: "這台 iPhone 取得於 ")
             }
         }
         .font(.caption)
@@ -390,5 +415,39 @@ struct HubLogoMark: View {
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+}
+
+/// 頁內搜尋欄（不放進導覽列；任務頁切換分頁時導覽列才不會跟著變）。
+struct HubSearchField: View {
+    @Binding var text: String
+    var prompt: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: HubSpacing.xs) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField(prompt, text: $text)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($focused)
+                .accessibilityIdentifier("taskSearchField")
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清除搜尋")
+            }
+        }
+        .padding(.horizontal, HubSpacing.s)
+        .frame(minHeight: 36)
+        .background(Color.hubInset, in: Capsule())
     }
 }

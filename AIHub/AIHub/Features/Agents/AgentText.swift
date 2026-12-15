@@ -55,7 +55,7 @@ enum AgentText {
     static func expiryShort(_ date: Date?, now: Date = .now) -> String {
         guard let date else { return "沒有到期時間" }
         if date <= now { return "已過期" }
-        return "\(HubTime.relative(date, now: now))到期"
+        return "\(HubTime.countdown(date, now: now))到期"
     }
 
     /// 詳細頁用：完整時間（台北時間）。

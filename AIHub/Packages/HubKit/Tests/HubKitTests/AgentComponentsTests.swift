@@ -350,7 +350,7 @@ final class AgentComponentsTests: XCTestCase {
         )
         let events = CollaborationStream.events(from: [first, second, first])
         XCTAssertEqual(events.map(\.text), ["進度", "狀態", "請接手", "建立", "沒時間"], "時間軸上重複的交接只留交接紀錄")
-        XCTAssertEqual(events.map(\.kind), [.progress, .status, .handoff, .created, .other])
+        XCTAssertEqual(events.map(\.kind), [.progress, .waiting, .handoff, .created, .other], "認不得的事件種類用狀態推（waiting→等待中）")
         XCTAssertEqual(Set(events.map(\.id)).count, events.count)
         XCTAssertEqual(events[2].target, "codex")
         XCTAssertTrue(events[1].taskNeedsUser)

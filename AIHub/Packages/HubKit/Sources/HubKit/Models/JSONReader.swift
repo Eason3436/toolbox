@@ -32,6 +32,10 @@ struct JSONReader: Sendable {
 
     /// 字串（數字也轉成文字）；空白字串回傳 nil。
     func string(_ keys: String...) -> String? {
+        string(in: keys)
+    }
+
+    func string(in keys: [String]) -> String? {
         for key in keys {
             if let text = Self.text(object[key]) { return text }
         }

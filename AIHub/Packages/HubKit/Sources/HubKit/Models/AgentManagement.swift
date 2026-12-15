@@ -110,7 +110,7 @@ public struct AgentProfile: Sendable, Hashable, Identifiable {
 // MARK: - Agent
 
 /// `agents` 回傳的一個 Agent（管理用，比 overview 的 `HubAgent` 多了憑證、期限與設定版本）。
-public struct ManagedAgent: Decodable, Sendable, Equatable, Identifiable {
+public struct ManagedAgent: Decodable, Sendable, Hashable, Identifiable {
     public var id: String
     /// 後端啟用狀態（不是即時在線）。缺少時是 nil，App 不提供編輯，避免誤送成暫停。
     public var enabled: Bool?
@@ -127,9 +127,12 @@ public struct ManagedAgent: Decodable, Sendable, Equatable, Identifiable {
     public var profile: String?
     /// 設定版本：原樣保存，寫入時原樣送回 `expected_config_version`（數字、字串都不轉換）。
     public var configVersion: JSONValue?
+    /// 伺服器登記的顯示名稱（有才有）。
+    public var displayName: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, enabled, capabilities, manageable, profile
+        case id, enabled, capabilities, manageable, profile, name, label
+        case displayName = "display_name"
         case identityScope = "identity_scope"
         case lastSeen = "last_seen"
         case credentialType = "credential_type"
@@ -164,6 +167,9 @@ public struct ManagedAgent: Decodable, Sendable, Equatable, Identifiable {
         profile = container.lossyString(forKey: .profile).flatMap { $0.isEmpty ? nil : $0 }
         let version = (try? container.decodeIfPresent(JSONValue.self, forKey: .configVersion)) ?? nil
         configVersion = version?.isNull == true ? nil : version
+        displayName = [CodingKeys.displayName, .name, .label].lazy
+            .compactMap { container.lossyString(forKey: $0)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
     }
 
     public init(
@@ -178,8 +184,10 @@ public struct ManagedAgent: Decodable, Sendable, Equatable, Identifiable {
         validSessions: Int?,
         manageable: Bool,
         profile: String?,
-        configVersion: JSONValue?
+        configVersion: JSONValue?,
+        displayName: String? = nil
     ) {
+        self.displayName = displayName
         self.id = id
         self.enabled = enabled
         self.identityScope = identityScope

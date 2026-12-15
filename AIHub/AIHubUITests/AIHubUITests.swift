@@ -57,6 +57,15 @@ final class AIHubUITests: XCTestCase {
         control.buttons.element(boundBy: index).tap()
     }
 
+    /// 任務頁的分頁列（共用／Agent／動態／最近）：自訂的固定分頁列，不是系統分段控制。
+    @MainActor
+    private func taskMode(_ app: XCUIApplication, _ index: Int) {
+        let modes = ["shared", "agents", "stream", "recent"]
+        let button = app.buttons["taskMode-\(modes[index])"]
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "找不到任務分頁列")
+        button.tap()
+    }
+
     @MainActor
     private func waitForText(_ app: XCUIApplication, containing text: String, timeout: TimeInterval = 10) -> XCUIElement {
         let element = app.descendants(matching: .any)
@@ -87,10 +96,10 @@ final class AIHubUITests: XCTestCase {
         snapshot("04-tasks")
 
         // 原本的任務列表還在（最近任務；分段：共用、Agent、動態、最近）
-        segment(app, 3)
+        taskMode(app, 3)
         _ = waitForText(app, containing: "整理參考資料")
         snapshot("04b-recent-tasks")
-        segment(app, 0)
+        taskMode(app, 0)
 
         tab(app, "設定")
         _ = waitForText(app, containing: "fi•")
@@ -629,7 +638,7 @@ final class AIHubUITests: XCTestCase {
         app.buttons["taskLayoutToggle"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["sharedTaskRow"].firstMatch.waitForExistence(timeout: 10), "切回列表")
 
-        segment(app, 1)
+        taskMode(app, 1)
         XCTAssertTrue(app.descendants(matching: .any)["agentBoardRow-claude"].waitForExistence(timeout: 10))
         _ = waitForText(app, containing: "不代表 Agent 現在在線")
         _ = waitForText(app, containing: "沒有心跳紀錄")
@@ -657,7 +666,7 @@ final class AIHubUITests: XCTestCase {
         let app = launch()
         tab(app, "任務")
         XCTAssertTrue(app.descendants(matching: .any)["sharedTaskRow"].firstMatch.waitForExistence(timeout: 10))
-        segment(app, 2)
+        taskMode(app, 2)
         _ = waitForText(app, containing: "AI 之間的訊息尚未開放")
         XCTAssertTrue(app.descendants(matching: .any)["streamEvent"].firstMatch.waitForExistence(timeout: 10), "要有時間軸事件")
         _ = waitForText(app, containing: "等你確認")

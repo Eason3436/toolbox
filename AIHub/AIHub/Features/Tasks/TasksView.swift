@@ -4,6 +4,8 @@ import HubKit
 /// 任務：依狀態篩選。統計數字來自 task_counts（全部任務），列表只有最近 100 筆。
 /// MVP 只能看，不能認領、交接或完成。
 struct TasksView: View {
+    /// 顯示中才放導覽列的按鈕（任務頁四個分頁同時存在）。
+    var isActive = true
     @Environment(HubStore.self) private var hub
     @State private var filter: TaskStatus?
 
@@ -59,11 +61,12 @@ struct TasksView: View {
                 }
             }
         }
-        .navigationTitle("任務")
         .refreshable { await hub.refreshOverview() }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                HubRefreshButton()
+            if isActive {
+                ToolbarItem(placement: .topBarTrailing) {
+                    HubRefreshButton()
+                }
             }
         }
         .hubAnimation(value: filter)
@@ -168,7 +171,7 @@ private struct TaskRow: View {
                     Spacer(minLength: 0)
                 }
                 if let updated = task.updatedAt {
-                    Text(HubTime.relative(updated))
+                    HubTimestampText(updated)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

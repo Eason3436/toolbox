@@ -222,7 +222,7 @@ private struct RecentWorkspaceRow: View {
                         Text("尚無版本").font(.caption).foregroundStyle(.secondary)
                     }
                     if let activity = workspace.lastActivity {
-                        Text(HubTime.relative(activity))
+                        HubTimestampText(activity)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

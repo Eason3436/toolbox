@@ -322,7 +322,9 @@ final class AgentIdentityAntigravityTests: XCTestCase {
         XCTAssertEqual(AgentIdentity("gemini").kind, .gemini)
         XCTAssertEqual(AgentIdentity("gemini").displayName, "Gemini")
         XCTAssertEqual(AgentIdentity("gemini-cli").kind, .gemini)
-        XCTAssertEqual(AgentIdentity("gemini-cli").displayName, "gemini-cli")
-        XCTAssertEqual(AgentIdentity("gemini-antigravity").kind, .gemini, "名字裡有 antigravity 但不是完全相同，維持原本判斷")
+        XCTAssertEqual(AgentIdentity("gemini-cli").displayName, "Gemini", "Registry：品牌＋連線描述顯示品牌名")
+        XCTAssertEqual(AgentIdentity("gemini-cli").client, "CLI")
+        XCTAssertEqual(AgentIdentity("gemini-antigravity").kind, .unknown, "antigravity 不是連線描述，不猜是哪個品牌")
+        XCTAssertNotEqual(AgentIdentity("gemini-antigravity").kind, .antigravity)
     }
 }
