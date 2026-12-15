@@ -127,9 +127,9 @@ AI Hub 上 Dot 交給 Claude Code 的五項任務：Agent 身分、官方標誌�
 | Cue（Cue by Manus） | `CueMark`（PNG） | cue.im 的網站圖示 | cue.im/terms：未經許可不得使用 |
 | Antigravity | `AntigravityMark`（0.5.0 已有） | — | — |
 | Dot | 沿用原本的圖示（任務指定） | — | — |
-| Muse | **沒有標誌**：還沒確認是哪個產品（可能是 Meta Muse），沿用原本圖示 | — | — |
+| Muse（Meta 的個人 AI 助理，使用者 2026-12-15 確認） | `MuseMark`（PNG） | Meta 官方 Muse 介紹頁（ai.meta.com/muse）的分享圖，把中間的「M」（Jessica Hische 設計）去背裁出來，沒有改形狀、顏色。Meta 沒有提供 Muse 標誌下載 | Meta 品牌資源：使用 Meta 的商標要照品牌指南、不能暗示背書，一般用途要先取得許可 |
 
-四家的條款都要求事先許可或不得未經許可使用；這是自用 App、只拿來標示是哪個服務，但**沒有取得正式許可**，要不要保留由使用者決定（要移除就刪 asset，`AgentIdentity.markAsset` 回傳 nil 會退回原本的圖示）。
+五家的條款都要求事先許可或不得未經許可使用；這是自用 App、只拿來標示是哪個服務，但**沒有取得正式許可**，要不要保留由使用者決定（要移除就刪 asset，`AgentIdentity.markAsset` 回傳 nil 會退回原本的圖示）。
 
 ### 時間（`HubKit/Utilities/AdaptiveTime.swift`、`DesignSystem/HubTimestamp.swift`）
 

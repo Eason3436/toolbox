@@ -63,7 +63,7 @@ extension AgentIdentity {
         case .codex: return .indigo
         case .gemini: return .blue
         case .antigravity: return .indigo
-        case .muse: return .purple
+        case .muse: return .blue
         case .cue: return .cyan
         case .user: return .gray
         case .unknown: return .secondary
@@ -72,7 +72,7 @@ extension AgentIdentity {
 
     /// 有官方標誌的 Agent 用 Asset 裡的原色圖片（其他用 SF Symbol）。來源與授權條件見 `AIHub/README.md`「Agent 標誌」。
     /// Claude Chat／Claude Code／Duet 都是 Claude 的標誌；ChatGPT 官方沒有自己的標誌，用的是 OpenAI 的 Blossom（深淺色兩版）。
-    /// Dot 沿用原本的圖示；Muse 還沒確認是哪個產品，不放標誌。
+    /// Dot 沿用原本的圖示；Muse 是 Meta 的個人 AI 助理（使用者 2026-12-15 確認），用它的「M」。
     var markAsset: String? {
         switch kind {
         case .claude: return "ClaudeMark"
@@ -81,7 +81,8 @@ extension AgentIdentity {
         case .gemini: return "GeminiMark"
         case .antigravity: return "AntigravityMark"
         case .cue: return "CueMark"
-        case .dot, .muse, .user, .unknown: return nil
+        case .muse: return "MuseMark"
+        case .dot, .user, .unknown: return nil
         }
     }
 
