@@ -54,11 +54,8 @@ struct HubAgentLabel: View {
 
     var body: some View {
         HStack(spacing: style == .compact ? 4 : 6) {
-            Image(systemName: identity.systemImage)
-                .font(style == .compact ? .caption2.weight(.semibold) : .caption.weight(.semibold))
-                .foregroundStyle(identity.tint)
+            mark
                 .frame(width: style == .compact ? 16 : 22, height: style == .compact ? 16 : 22)
-                .background(identity.tint.opacity(0.14), in: Circle())
                 .accessibilityHidden(true)
             Text(identity.displayName)
                 .font(style == .compact ? .caption : .subheadline)
@@ -67,6 +64,21 @@ struct HubAgentLabel: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(identity.isKnown ? "Agent \(identity.displayName)" : "未知 Agent \(identity.displayName)")
+    }
+
+    /// 官方標誌用原色、等比例縮放；其他 Agent 是 SF Symbol 加淡色圓底。
+    @ViewBuilder private var mark: some View {
+        if let asset = identity.markAsset {
+            Image(asset)
+                .resizable()
+                .scaledToFit()
+        } else {
+            Image(systemName: identity.systemImage)
+                .font(style == .compact ? .caption2.weight(.semibold) : .caption.weight(.semibold))
+                .foregroundStyle(identity.tint)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(identity.tint.opacity(0.14), in: Circle())
+        }
     }
 }
 

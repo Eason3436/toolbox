@@ -62,11 +62,17 @@ extension AgentIdentity {
         case .chatgpt: return .green
         case .codex: return .indigo
         case .gemini: return .blue
+        case .antigravity: return .indigo
         case .muse: return .purple
         case .cue: return .cyan
         case .user: return .gray
         case .unknown: return .secondary
         }
+    }
+
+    /// 有官方標誌的 Agent 用 Asset 裡的原色圖片（其他用 SF Symbol）。
+    var markAsset: String? {
+        kind == .antigravity ? "AntigravityMark" : nil
     }
 
     var systemImage: String {
@@ -76,6 +82,7 @@ extension AgentIdentity {
         case .chatgpt: return "bubble.left.and.bubble.right"
         case .codex: return "chevron.left.forwardslash.chevron.right"
         case .gemini: return "diamond"
+        case .antigravity: return "arrow.up.forward.circle"
         case .muse: return "paintpalette"
         case .cue: return "text.quote"
         case .user: return "person.crop.circle"
