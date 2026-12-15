@@ -345,6 +345,7 @@ struct CollaborationTaskDetailView: View {
         }
         .hubCard()
         .hubAnimation(.snappy(duration: 0.24), value: showsFullTimeline)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("taskTimelineCard")
     }
 

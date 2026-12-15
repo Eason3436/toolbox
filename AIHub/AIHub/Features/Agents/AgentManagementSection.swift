@@ -81,9 +81,10 @@ struct AgentManagementSection: View {
                                 .accessibilityIdentifier("agentRow-\(agent.id)")
                             }
                         } label: {
+                            // 識別碼放在 label：放在整個 DisclosureGroup 會蓋掉裡面每個連線自己的 agentRow-*。
                             AgentGroupRow(group: group)
+                                .accessibilityIdentifier("agentGroup-\(group.id)")
                         }
-                        .accessibilityIdentifier("agentGroup-\(group.id)")
                     }
                 }
                 NavigationLink(value: AgentAuditRoute(agentID: nil)) {

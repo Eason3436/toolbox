@@ -127,6 +127,7 @@ struct WorkspaceRelatedTasksCard: View {
         }
         .hubCard()
         .task(id: store.changeToken) { await load() }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workspaceRelatedTasks")
     }
 

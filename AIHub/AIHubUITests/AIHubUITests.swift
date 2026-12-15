@@ -282,6 +282,11 @@ final class AIHubUITests: XCTestCase {
     private func openAgent(_ app: XCUIApplication, _ id: String) {
         tab(app, "設定")
         let row = app.descendants(matching: .any)["agentRow-\(id)"]
+        // 同品牌有多個連線時收在群組裡（Agent Registry），先展開。
+        let group = app.descendants(matching: .any)["agentGroup-\(id)"]
+        if !row.waitForExistence(timeout: 5), group.exists {
+            group.tap()
+        }
         XCTAssertTrue(row.waitForExistence(timeout: 10), "設定頁要列出 Agent \(id)")
         row.tap()
     }
@@ -656,8 +661,10 @@ final class AIHubUITests: XCTestCase {
         showClaude.tap()
         XCTAssertTrue(app.descendants(matching: .any)["sharedTaskRow"].firstMatch.waitForExistence(timeout: 10), "回到共用任務")
         _ = waitForText(app, containing: "整理第二週讀書筆記")
+        // 只看共用任務列：Agent 看板留在背後（不重建、已隱藏），它自己的任務清單不算。
         XCTAssertFalse(app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", "查週末天氣")).firstMatch.exists, "只列 Claude 的任務")
+            .matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "sharedTaskRow", "查週末天氣")).firstMatch.exists,
+            "只列 Claude 的任務")
     }
 
     /// 協作動態：通訊中心未開放的說明＋任務時間軸與交接紀錄組成的動態，不顯示假訊息。
