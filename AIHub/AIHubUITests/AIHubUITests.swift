@@ -798,5 +798,77 @@ final class AIHubUITests: XCTestCase {
         confirm.tap()
         _ = waitForText(app, containing: "已封存")
     }
-}
 
+    // MARK: - 0.6.0
+
+    /// 任務頁分頁列：四頁來回、快速連點，分頁列的位置與大小都不變（之前共用頁靠左、其他頁置中）。
+    @MainActor
+    func testTaskModeBarStaysPut() {
+        let app = launch()
+        tab(app, "任務")
+        let shared = app.buttons["taskMode-shared"]
+        XCTAssertTrue(shared.waitForExistence(timeout: 10))
+        let origin = shared.frame
+        for index in [1, 2, 3, 0, 2, 1, 3, 0] {
+            taskMode(app, index)
+            XCTAssertEqual(shared.frame.minX, origin.minX, accuracy: 0.5, "分頁列不能跳位置")
+            XCTAssertEqual(shared.frame.height, origin.height, accuracy: 0.5, "分頁列高度不變")
+        }
+        // 快速連點
+        for _ in 0..<3 {
+            app.buttons["taskMode-stream"].tap()
+            app.buttons["taskMode-recent"].tap()
+            app.buttons["taskMode-shared"].tap()
+        }
+        XCTAssertEqual(shared.frame.minX, origin.minX, accuracy: 0.5)
+        XCTAssertTrue(app.buttons["taskLayoutToggle"].waitForExistence(timeout: 5), "回到共用頁，右上角按鈕要回來")
+        snapshot("70-task-mode-bar-shared")
+        taskMode(app, 2)
+        XCTAssertFalse(app.buttons["taskLayoutToggle"].exists, "其他頁不放共用頁的按鈕")
+        sleep(1)
+        snapshot("71-task-mode-bar-stream")
+    }
+
+    /// Agent 管理依品牌分組：Claude 一列，展開看到 claude／claude_code／duet 各自的狀態；dot_cloud_oauth_read 顯示 Dot。
+    @MainActor
+    func testAgentGroupsExpand() {
+        let app = launch()
+        tab(app, "設定")
+        let group = app.descendants(matching: .any)["agentGroup-claude"]
+        XCTAssertTrue(group.waitForExistence(timeout: 10), "Claude 家族要收成一列")
+        XCTAssertFalse(app.descendants(matching: .any)["agentRow-claude_code"].exists, "收起時看不到子連線")
+        snapshot("72-agent-groups")
+        group.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["agentRow-claude_code"].waitForExistence(timeout: 5), "展開看到 Claude Code 連線")
+        XCTAssertTrue(app.descendants(matching: .any)["agentRow-duet"].exists)
+        sleep(1)
+        snapshot("73-agent-group-expanded")
+        XCTAssertTrue(app.descendants(matching: .any)["agentGroup-dot"].exists, "dot_cloud_oauth_read 跟 dot 同一組")
+    }
+
+    /// 任務詳情時間軸：事件、版本、展開完整紀錄；工作區的續作卡與相關任務；深色。
+    @MainActor
+    func testTimelineAndContinuationDark() {
+        let app = launch(["-AIHubFixtureDark"])
+        tab(app, "任務")
+        XCTAssertTrue(app.descendants(matching: .any)["sharedTaskRow"].firstMatch.waitForExistence(timeout: 10))
+        tapRow(app, containing: "整理第二週讀書筆記")
+        let timeline = element(app, "taskTimelineCard")
+        timeline.swipeUp()
+        sleep(1)
+        snapshot("74-timeline-dark")
+        let expand = app.buttons["timelineExpandButton"]
+        if expand.waitForExistence(timeout: 3) {
+            expand.tap()
+            sleep(1)
+            snapshot("75-timeline-expanded-dark")
+        }
+
+        tab(app, "工作區")
+        waitForText(app, containing: "週末讀書計畫").tap()
+        XCTAssertTrue(app.descendants(matching: .any)["workspaceContinuationCard"].waitForExistence(timeout: 10), "最新版要有續作卡")
+        XCTAssertTrue(app.buttons["copyResumePrompt"].exists)
+        sleep(1)
+        snapshot("76-workspace-continuation-dark")
+    }
+}
