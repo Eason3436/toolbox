@@ -4,6 +4,10 @@ options:
   developmentLanguage: zh-Hant
   deploymentTarget:
     iOS: "26.0"
+packages:
+  # 足跡修復的核心（純 Swift，Linux 也能跑 swift test）。
+  FootprintCore:
+    path: Packages/FootprintCore
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -21,6 +25,8 @@ targets:
       - path: Toolbox/AppIcon.icon
         type: file
         buildPhase: resources
+    dependencies:
+      - package: FootprintCore
     info:
       path: Toolbox/Info.plist
       properties:

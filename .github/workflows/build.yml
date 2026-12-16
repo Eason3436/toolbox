@@ -29,6 +29,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  footprint-core-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: Packages/FootprintCore
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift test
+        shell: bash
+        run: |
+          set -o pipefail
+          swift --version
+          swift test 2>&1 | tee test.log
+          grep -E "Executed [0-9]+ tests" test.log | tail -1
+
   build:
     runs-on: macos-26
     timeout-minutes: 40
