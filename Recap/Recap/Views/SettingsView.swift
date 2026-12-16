@@ -31,6 +31,11 @@ struct SettingsView: View {
                         SettingsRow(title: "Muse 同步", detail: settings.canSync ? "已連線" : "未連線", symbol: "arrow.triangle.2.circlepath", tint: .purple)
                     }
                     NavigationLink {
+                        AIHubSyncSettingsView()
+                    } label: {
+                        SettingsRow(title: "AI Hub 同步", detail: !settings.canAIHubSync ? "未連線" : (settings.aihubAutoSync ? "自動" : "手動"), symbol: "point.3.connected.trianglepath.dotted", tint: .indigo)
+                    }
+                    NavigationLink {
                         WhisperSettingsView()
                     } label: {
                         SettingsRow(title: "Whisper 補強辨識", detail: settings.canUseWhisper ? "每天 \(settings.whisperDailyMinutes) 分鐘" : "關閉", symbol: "waveform.badge.magnifyingglass", tint: .teal)

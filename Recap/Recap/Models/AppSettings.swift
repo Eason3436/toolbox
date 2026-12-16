@@ -82,6 +82,10 @@ final class AppSettings {
     /// App 自己產生、第一次連線時綁定的私人 Token（只存鑰匙圈）
     var syncToken: String { didSet { Keychain.write(syncToken, for: "syncToken") } }
     var canSync: Bool { syncEnabled && !syncServerURL.isEmpty && !syncAPIKey.isEmpty && !syncToken.isEmpty }
+    /// 課堂整理好（轉錄、校正、筆記）後自動同步到 AI Hub
+    var aihubAutoSync: Bool { didSet { defaults.set(aihubAutoSync, forKey: "aihubAutoSync") } }
+    /// AI Hub 同步用同一組 Supabase 專案網址和 Token（跟「同步給 Muse」開關無關）
+    var canAIHubSync: Bool { !syncServerURL.isEmpty && !syncToken.isEmpty }
     /// 課堂畫面只顯示翻譯
     var lectureShowSource: Bool { didSet { defaults.set(lectureShowSource, forKey: "lectureShowSource") } }
 
@@ -111,6 +115,7 @@ final class AppSettings {
             "whisperEnabled": false,
             "whisperModel": GroqWhisper.defaultModel,
             "whisperDailyMinutes": 120,
+            "aihubAutoSync": false,
         ])
         segmentMinutes = defaults.integer(forKey: "segmentMinutes")
         transcriptionLocale = defaults.string(forKey: "transcriptionLocale") ?? "zh-TW"
@@ -148,6 +153,7 @@ final class AppSettings {
         syncServerURL = defaults.string(forKey: "syncServerURL") ?? ""
         syncAPIKey = defaults.string(forKey: "syncAPIKey") ?? ""
         syncToken = Keychain.read("syncToken") ?? ""
+        aihubAutoSync = defaults.bool(forKey: "aihubAutoSync")
         groqAPIKey = Keychain.read("groqAPIKey") ?? ""
         whisperModel = defaults.string(forKey: "whisperModel") ?? GroqWhisper.defaultModel
         whisperDailyMinutes = defaults.integer(forKey: "whisperDailyMinutes")
