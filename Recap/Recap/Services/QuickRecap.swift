@@ -3,6 +3,8 @@ import Observation
 
 /// 「最近 N 分鐘重點」：錄音中點一下，把最近一段時間的內容馬上轉文字並摘要。
 /// 再按一次時只送「上次之後新增的內容」加上次的重點，讓模型把新內容併進去，不會整段重新摘要。
+/// 中文課只錄音、沒有即時字幕：按下時先把最近 N 分鐘的錄音切成幾小段、同時在裝置上轉文字，再送去摘要。
+/// 這份快速逐字稿只用在這次的重點，下課後照常完整轉文字。
 @MainActor
 @Observable
 final class QuickRecap {
@@ -25,6 +27,8 @@ final class QuickRecap {
     private var lastSource: String?
     private var lastLineCount = 0
     private var lastSegmentIDs: Set<UUID> = []
+    /// 中文課（只錄音）：上次快速轉文字轉到錄音的哪個時間
+    private var lastAudioEnd: Date?
     private var lastRunAt: Date?
 
     private let store: RecapStore
@@ -56,6 +60,7 @@ final class QuickRecap {
             range = cutoff...now
             lastLineCount = 0
             lastSegmentIDs = []
+            lastAudioEnd = nil
         }
         guard ModelReadiness.current == .available else {
             state = .failed(ModelReadiness.current.message)
@@ -64,7 +69,9 @@ final class QuickRecap {
         do {
             // 只取還沒整理過的內容
             let newText: String
-            if let session = lectureSession {
+            if let session = lectureSession, !session.isLive {
+                newText = try await recordedLectureText(session: session, since: previous == nil ? cutoff : (lastAudioEnd ?? cutoff))
+            } else if let session = lectureSession {
                 state = .working("整理課堂內容…")
                 let start = session.lecture.start
                 let lines = session.lecture.lines
@@ -145,6 +152,75 @@ final class QuickRecap {
         return lines.joined(separator: "\n")
     }
 
+    /// 快速轉文字時每一小段多長：切短一點可以同時轉，15 分鐘大約三段一起跑
+    private static let quickChunkSeconds: TimeInterval = 5 * 60
+    /// 同時轉幾段
+    private static let quickParallel = 3
+
+    /// 中文課（只錄音）：先把錄到一半的音檔收起來，再把 `since` 之後的錄音切成幾小段、同時在裝置上轉文字。
+    private func recordedLectureText(session: LectureSession, since: Date) async throws -> String {
+        state = .working("存下目前的錄音…")
+        recorder.flushCurrentSegment()
+        // 收檔的通知是非同步回來的，等它把音檔加進這堂課
+        try? await Task.sleep(for: .milliseconds(600))
+        let lecture = session.lecture
+        let parts = lecture.orderedParts.filter { $0.end > since.addingTimeInterval(1) }
+
+        var chunks: [QuickChunk] = []
+        for part in parts {
+            let url = store.audioURL(part.file)
+            var offset = max(0, since.timeIntervalSince(part.start))
+            let total = part.duration
+            if offset < 1, total <= Self.quickChunkSeconds + 30 {
+                chunks.append(QuickChunk(url: url, offset: 0, length: total, at: part.start, whole: true))
+                continue
+            }
+            while offset < total - 1 {
+                var length = min(Self.quickChunkSeconds, total - offset)
+                // 最後剩一點點就併進這一段，不要切出幾秒鐘的碎片
+                if total - offset - length < 30 { length = total - offset }
+                chunks.append(QuickChunk(url: url, offset: offset, length: length, at: part.start.addingTimeInterval(offset), whole: false))
+                offset += length
+            }
+        }
+        lastAudioEnd = parts.last?.end ?? lastAudioEnd ?? since
+        guard !chunks.isEmpty else { return "" }
+
+        let locale = lecture.sourceLocale
+        let vocabulary = settings.recognitionVocabulary(subject: lecture.subject)
+        var texts = [String?](repeating: nil, count: chunks.count)
+        var firstError: (any Error)?
+        var done = 0
+        state = .working("快速轉文字中（0/\(chunks.count)）…")
+        await withTaskGroup(of: QuickChunk.Result.self) { group in
+            var next = 0
+            while next < min(Self.quickParallel, chunks.count) {
+                let index = next, chunk = chunks[index]
+                group.addTask { await chunk.transcribe(index: index, locale: locale, vocabulary: vocabulary) }
+                next += 1
+            }
+            while let result = await group.next() {
+                texts[result.index] = result.text
+                if let error = result.error, firstError == nil { firstError = error }
+                done += 1
+                state = .working("快速轉文字中（\(done)/\(chunks.count)）…")
+                if next < chunks.count {
+                    let index = next, chunk = chunks[index]
+                    group.addTask { await chunk.transcribe(index: index, locale: locale, vocabulary: vocabulary) }
+                    next += 1
+                }
+            }
+        }
+        // 全部失敗才算失敗；有幾段轉不出來就用轉得出來的
+        if texts.allSatisfy({ $0 == nil }), let firstError { throw firstError }
+        var pieces: [String] = []
+        for (chunk, text) in zip(chunks, texts) {
+            guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            pieces.append("[\(chunk.at.hm)]\n\(text)")
+        }
+        return pieces.joined(separator: "\n")
+    }
+
     /// 全天模式：先把錄到一半的段落存起來，沒轉文字的馬上轉。整理過的段落跳過。
     private func allDayText(since cutoff: Date, skipping done: Set<UUID>) async throws -> String {
         state = .working("存下目前的錄音…")
@@ -174,5 +250,33 @@ final class QuickRecap {
             if let text, !text.isEmpty { parts.append("[\(segment.start.hm)]\n\(text)") }
         }
         return parts.joined(separator: "\n")
+    }
+}
+
+/// 中文課快速轉文字的一小段錄音：哪個檔案、從第幾秒開始、多長、對應的時間。
+private struct QuickChunk: Sendable {
+    var url: URL
+    var offset: TimeInterval
+    var length: TimeInterval
+    var at: Date
+    /// 整個檔案都要（不用切）
+    var whole: Bool
+
+    struct Result: Sendable {
+        var index: Int
+        var text: String?
+        var error: (any Error)?
+    }
+
+    /// 切出這一段、在裝置上轉文字；暫存的切片用完就刪
+    func transcribe(index: Int, locale: String, vocabulary: [String]) async -> Result {
+        do {
+            let file = whole ? url : try await AudioClipper.clip(url, from: offset, duration: length)
+            defer { if !whole { try? FileManager.default.removeItem(at: file) } }
+            let text = try await FileTranscriber.transcribe(url: file, localeID: locale, vocabulary: vocabulary)
+            return Result(index: index, text: text)
+        } catch {
+            return Result(index: index, error: error)
+        }
     }
 }

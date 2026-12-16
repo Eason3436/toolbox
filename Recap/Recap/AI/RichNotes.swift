@@ -2,106 +2,10 @@ import Foundation
 import SwiftUI
 import WebKit
 
-/// 用 Gemini 把整堂課整理成排版完整的課程筆記（HTML）：課堂流程、各主題重點、數字卡、
-/// 課堂流程、各主題重點、會考、補充、事實查核、單字表。App 用自己的樣式顯示，不執行任何程式碼。
+/// 以前存下來的課程筆記（詳細筆記、Muse 筆記）的顯示：1.9.0 起不再產生，只留著看舊課。
+/// App 用自己的樣式顯示，不執行任何程式碼。
 enum RichNotes {
-    static func generate(lecture: Lecture, transcript: String, memory: String) async throws -> String {
-        let (system, prompt) = prompts(lecture: lecture, transcript: transcript, memory: memory)
-        if AIConfig.usesClaude {
-            // Claude：只送逐字稿文字；筆記很長，給足輸出空間、思考深度中等
-            let html = try await ClaudeClient.generate(system: system, prompt: prompt, maxTokens: 32_000, effort: .medium)
-            return sanitize(html)
-        }
-        let html: String
-        do {
-            // 可以上網查證，事實查核比較準
-            html = try await GeminiClient.generate(system: system, prompt: prompt, temperature: 0.4, googleSearch: true)
-        } catch GeminiError.server(let code, _) where code == 400 {
-            // 這個模型或方案不支援搜尋：不查證也照樣整理
-            html = try await GeminiClient.generate(system: system, prompt: prompt, temperature: 0.4)
-        }
-        return sanitize(html)
-    }
-
-    /// 給 Gemini 或其他 AI 用的（系統提示, 使用者提示）
-    static func prompts(lecture: Lecture, transcript: String, memory: String) -> (String, String) {
-        let subject = lecture.subject ?? .general
-        let kind = subject.isSeminar ? "講座" : (subject == .general ? "課" : "\(subject.title)課")
-        let date = lecture.start.formatted(.dateTime.year().month().day().weekday(.wide).hour().minute())
-        let system = """
-        你是台灣頂尖的高中助教兼筆記達人，要把一堂\(kind)的逐字稿整理成學生複習用的「上課紀錄整理」。
-        逐字稿是語音辨識結果，老師常中英夾雜，會有錯字、把英文聽成中文諧音、斷句錯誤，請依上下文與科目知識修正。
-        這是學生自己的私人筆記，照實整理即可。一律使用台灣繁體中文；英文術語保留原文。
-        \(subject == .general ? "" : subject.noteFocus)
-        \(memory)
-        """
-        let prompt = """
-        上課時間：\(date)
-        以下是完整逐字稿：
-        \(transcript)
-
-        請輸出一份 HTML 片段（不要 <html>、<head>、<style>、<script>，不要 Markdown code block），只能使用下列結構與 class：
-
-        <header>
-          <p class="eyebrow">科目或課名・上課紀錄整理</p>
-          <h1>這堂課的標題（點出主題）</h1>
-          <p class="lead">高層次摘要：4～6 句，先點出核心主題，再講各主題之間的脈絡、因果與結論，不逐條列細節</p>
-        </header>
-        <nav class="chips"><a href="#s0">課堂流程</a><a href="#s1">主題一</a>…<a href="#todo">\(subject.isSeminar ? "講者強調" : "老師提醒")</a><a href="#vocab">單字表</a></nav>
-
-        <section class="card" id="s0"><h2><span class="num">00</span>課堂流程</h2>
-          <ol class="steps"><li>依時間順序的每個環節（暖身、講解、看影片、討論、活動、交代作業…）</li></ol>
-        </section>
-
-        每個主題一個 section（依上課順序，id 用 s1、s2…，num 用 01、02…）：
-        <section class="card" id="s1"><h2><span class="num">01</span>主題名稱</h2>
-          <p class="sub">英文全名或一句定義（有才寫）</p>
-          <div class="stats"><div class="stat"><b>關鍵數字或名詞</b><span>說明</span></div>…</div>（有重要數字、年份、比例時才用，2～6 個）
-          <ul><li><strong>概念</strong>（<code>English term</code>）：具體解釋、老師舉的例子、因果關係</li></ul>
-          <table>…</table>（有對照、分類時才用）
-          <aside class="example"><h3>課堂範例</h3>老師舉的例子，推導過程寫清楚</aside>
-          <aside class="tip"><h3>老師的提示</h3>老師提醒要注意的地方</aside>
-          <aside class="exam"><h3>★ 會考</h3>老師說會考、要背、常考的內容</aside>
-          <aside class="note"><h3>補充</h3>幫助理解的背景知識（標明是補充）</aside>
-          <aside class="check"><h3>事實查核</h3><ul><li>逐字稿或老師說法和目前事實不一致的地方，寫出正確說法與理由</li></ul></aside>
-        </section>
-
-        \(subject.isSeminar ? seminarExtra : classExtra)
-
-        最後一個 section：
-        <section class="card" id="vocab"><h2><span class="num">字</span>單字表</h2><table><tr><th>英文</th><th>詞性</th><th>中文</th><th>課堂用法</th></tr>…</table></section>
-
-        規則：
-        - aside 只在真的有內容時才放。
-        - 不要出練習題、自我測驗或參考答案。
-        - 重點要詳細具體，保留老師的例子、數字、公式、原話重點；不要空泛。
-        - 講座不用會考，改成 <aside class="exam"><h3>★ 講者強調</h3>…</aside>。
-        - 英文術語一律用 <code> 包起來；重點詞用 <strong>。
-        - 只根據逐字稿與可靠常識，不要編造課堂上沒發生的事；補充與事實查核要標清楚。
-        """
-        return (system, prompt)
-    }
-
-    /// 一鍵匯出：提示詞＋逐字稿，貼給任何 AI（ChatGPT、Claude、Gemini 網頁版…）。
-    static func exportText(lecture: Lecture, transcript: String, memory: String) -> String {
-        let (system, prompt) = prompts(lecture: lecture, transcript: transcript, memory: memory)
-        return """
-        【給 AI 的指示】
-        \(system)
-
-        請整理成「課程筆記」：高層次摘要、課堂流程、各主題重點、老師提醒事項、單字表，排版清楚明瞭。
-        摘要要寫成高層次摘要：先用一兩句點出這堂課的核心主題，再說明各主題之間的脈絡與因果、老師想讓學生理解的大方向和結論；不要逐條列細節（細節放在各主題的重點裡）。
-        輸出方式（二選一，優先第一種）：
-        1. 如果你能產生檔案，請產生一個 notes.html 檔案讓我下載，內容就是下面規定的 HTML 片段。
-        2. 不能產生檔案的話，直接在回覆裡輸出下面規定的 HTML 片段，整段放在一個 ```html 程式碼區塊裡。
-        如果你沒辦法輸出 HTML，改用 Markdown 也可以：# 課名、> 摘要、## 每個主題、- 重點、表格、**粗體**。
-        不要在筆記前後加任何說明文字。
-
-        \(prompt)
-        """
-    }
-
-    /// 匯入其他 AI 產生的筆記：HTML 片段、整份 HTML、Markdown 都可以。
+    /// 把存下來的筆記轉成可顯示的 HTML：HTML 片段、整份 HTML、Markdown 都可以。
     static func importNotes(_ raw: String) -> String? {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         // 取出 ```html … ``` 或 ``` … ``` 裡的內容
@@ -122,27 +26,6 @@ enum RichNotes {
         }
         return MarkdownHTML.convert(text)
     }
-
-    /// 一般課：專門一張卡收老師交代的事
-    private static let classExtra = """
-    主題之後，加一個 section 整理老師提醒事項（沒有就寫「這堂課沒有特別交代」）：
-    <section class="card" id="todo"><h2><span class="num">★</span>老師提醒事項</h2>
-      <div class="task"><strong>作業／小考／段考／報告／要帶的東西</strong>：內容、範圍（課本頁碼、題號）、日期或期限</div>…
-      <ul><li>老師說「會考」「要背」「很重要」的重點，一句話寫清楚要考什麼</li></ul>
-    </section>
-    重點放在：上課重點、摘要、老師提醒的事項；國文注意作者、文意、修辭與注釋，自然科注意公式、單位、實驗步驟與推導，社會科注意年代、因果與比較。
-    """
-
-    /// 講座：著重內容與論點
-    private static let seminarExtra = """
-    這是講座，第一個主題 section 前的 header 的 lead 要寫出講者（有提到才寫）、主題和核心論點；課堂流程改成「講座流程」。
-    主題之後，加一個 section：
-    <section class="card" id="todo"><h2><span class="num">★</span>講者強調</h2>
-      <ul><li>講者的核心論點、結論、特別要聽眾記住的話或行動建議</li></ul>
-      <div class="task"><strong>問答</strong>：聽眾問了什麼、講者怎麼回答（有才寫）</div>
-    </section>
-    重點放在：講座內容、核心論點與證據、講者舉的案例；不要寫成考試筆記。
-    """
 
     /// 去掉 code block 標記與任何可能執行的東西（WebView 也已關閉 JavaScript）。
     static func sanitize(_ raw: String) -> String {

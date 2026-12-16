@@ -314,7 +314,7 @@ enum AIHubPayload {
 
     // MARK: 端點與回應
 
-    /// 從 Supabase 專案網址（使用者在「Muse 同步」輸入的那個）組出 recap-sync 的網址；只接受 https
+    /// 從 Supabase 專案網址（使用者在「AI Hub 同步」輸入的那個）組出 recap-sync 的網址；只接受 https
     static func endpoint(projectURL: String, path: String = "") -> URL? {
         var root = projectURL.trimmingCharacters(in: .whitespacesAndNewlines)
         while root.hasSuffix("/") { root.removeLast() }

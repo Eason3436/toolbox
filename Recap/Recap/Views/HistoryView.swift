@@ -192,7 +192,7 @@ private struct HistoryLectureRow: View {
 
     private var status: (String, Color)? {
         if lecture.needsTranscription { return ("轉文字中", .orange) }
-        if lecture.claudeNotes != nil { return ("Muse 筆記", .secondary) }
+        if lecture.claudeNotes != nil { return ("有筆記", .secondary) }
         if lecture.richNotes != nil { return ("有筆記", .secondary) }
         return nil
     }
