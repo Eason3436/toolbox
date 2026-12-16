@@ -632,6 +632,7 @@ struct LectureDetailView: View {
                         }
                     }
                     transcriptCard(lecture)
+                    AIHubLectureSyncRow(lecture: lecture)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
@@ -882,6 +883,8 @@ struct LectureDetailView: View {
         store.upsertLecture(latest)
         Haptics.success()
         showingNotes = true
+        // 筆記換了：設定有開就同步到 AI Hub
+        Task { await AIHubSync.shared.autoSync() }
     }
 
     @ViewBuilder

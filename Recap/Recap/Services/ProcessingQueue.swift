@@ -126,9 +126,13 @@ final class ProcessingQueue {
                 await buildRecaps()
             }
         } while rerunRequested && !Task.isCancelled
+        // 刪音檔前先記下錄音 ID，之後補傳到 AI Hub 還找得到
+        AIHubSync.shared.rememberRecordingIDs()
         store.purgeAudio(olderThan: settings.audioRetentionDays)
         SiriIndex.refresh()
         if settings.canSync, !Task.isCancelled { await RecapSync.run() }
+        // 轉錄、校正、筆記都整理完了：設定有開就同步到 AI Hub（失敗不影響本機資料）
+        if !Task.isCancelled { await AIHubSync.shared.autoSync() }
     }
 
     private func transcribeAll() async {
