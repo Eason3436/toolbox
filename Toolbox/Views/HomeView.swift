@@ -13,6 +13,7 @@ struct HomeView: View {
     @State private var dropTargeted = false
     @State private var showLivePhoto = false
     @State private var showDownscale = false
+    @State private var footprintInputs: [URL]?
 
     var body: some View {
         NavigationStack {
@@ -49,6 +50,9 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showDownscale) {
                 DownscaleView()
+            }
+            .sheet(isPresented: Binding(get: { footprintInputs != nil }, set: { if !$0 { footprintInputs = nil } })) {
+                FootprintRepairView(initialFiles: footprintInputs ?? [])
             }
             .dropDestination(for: URL.self) { urls, _ in
                 model.add(urls: urls)
@@ -126,6 +130,10 @@ struct HomeView: View {
                         shortcutRow(title: "4K 轉 1080p", detail: "保留空間音訊",
                                     systemImage: "arrow.down.right.and.arrow.up.left") {
                             showDownscale = true
+                        }
+                        shortcutRow(title: "足跡修復", detail: "GPX、Google 時間軸",
+                                    systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
+                            footprintInputs = []
                         }
                         shortcutRow(title: "功能包", detail: packCountText, systemImage: "shippingbox") {
                             showPacks = true
@@ -217,7 +225,17 @@ struct HomeView: View {
                     }
                     .listRowBackground(Color.tbSurface)
                 }
-                if operations.isEmpty && liveCount == 0 {
+                if !footprints.isEmpty {
+                    Button {
+                        footprintInputs = footprints
+                    } label: {
+                        ActionRowLabel(title: "足跡修復",
+                                       subtitle: "依實際道路修正偏移、補回缺少的路線，匯出 GPX",
+                                       systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                    }
+                    .listRowBackground(Color.tbSurface)
+                }
+                if operations.isEmpty && liveCount == 0 && footprints.isEmpty {
                     Text("這些檔案沒有共通的動作。試著只留下同一種類型的檔案。")
                         .font(.subheadline)
                         .foregroundStyle(Color.tbInkSecondary)
@@ -241,6 +259,11 @@ struct HomeView: View {
         .listStyle(.insetGrouped)
         .listSectionSpacing(24)
         .tbGroundBackground()
+    }
+
+    /// 看起來是足跡的檔案（GPX、Google 時間軸 JSON）。
+    private var footprints: [URL] {
+        model.files.map(\.url).filter(FootprintFiles.isCandidate)
     }
 
     private var availableOperations: [OperationBox] {
@@ -277,6 +300,11 @@ struct HomeView: View {
                     showDownscale = true
                 } label: {
                     Label("4K 轉 1080p（保留空間音訊）", systemImage: "arrow.down.right.and.arrow.up.left")
+                }
+                Button {
+                    footprintInputs = []
+                } label: {
+                    Label("足跡修復", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                 }
                 Button {
                     showPacks = true

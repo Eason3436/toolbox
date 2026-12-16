@@ -19,3 +19,6 @@ DrivePlayer/Config/Info.plist
 DrivePlayer/Config/Secrets.xcconfig
 DrivePlayer/Packages/Core/.build/
 DrivePlayer/Packages/Core/.swiftpm/
+# 足跡修復核心（SwiftPM）
+Packages/FootprintCore/.build/
+Packages/FootprintCore/.swiftpm/
