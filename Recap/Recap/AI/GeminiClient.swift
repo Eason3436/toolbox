@@ -9,14 +9,12 @@ enum AIConfig {
         case apple
         case gemini
         case claude
-        case muse
         var id: String { rawValue }
         var title: String {
             switch self {
             case .apple: "Apple Intelligence（裝置上）"
             case .gemini: "Google Gemini（雲端）"
             case .claude: "Claude（雲端，用自己的 API Key）"
-            case .muse: "Muse（同步後由 Muse 整理）"
             }
         }
     }
@@ -65,14 +63,11 @@ enum AIConfig {
         return try await GeminiClient.generate(system: system, prompt: prompt)
     }
 
-    /// 選了 Muse：筆記、摘要、Recap 都交給 Muse，App 裡的 AI 只做小事（判斷科目、標題、檢查辨識品質）
-    static var usesMuse: Bool { provider == .muse }
-
     /// 顯示用名稱（整理摘要與筆記的是誰）
     static var engineName: String {
         if usesClaude { return "Claude" }
         if usesGemini { return "Gemini" }
-        return usesMuse ? "Muse" : "Apple Intelligence"
+        return "Apple Intelligence"
     }
 }
 

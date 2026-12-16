@@ -268,9 +268,9 @@ struct DayContentView: View {
 
     @ViewBuilder
     private func recapCard(_ record: DayRecord) -> some View {
-        if let muse = record.claudeRecap, !muse.isEmpty {
-            // Muse 的整理就是這天的 Recap
-            MuseNotesCard(label: "Recap・Muse 整理", raw: muse,
+        if record.recap == nil, let muse = record.claudeRecap, !muse.isEmpty {
+            // 以前 Muse 寫回的整理（Muse 同步 1.9.0 已移除，只留著看）
+            MuseNotesCard(label: "Recap・之前的整理", raw: muse,
                           sheetTitle: record.date.formatted(.dateTime.month().day().weekday()) + " Recap")
         } else {
             appRecapCard(record)
@@ -284,7 +284,7 @@ struct DayContentView: View {
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(Theme.accent)
                 Spacer()
-                if !record.segments.isEmpty, !AIConfig.usesMuse {
+                if !record.segments.isEmpty {
                     Button {
                         Haptics.tap()
                         queue.regenerateRecap(dayKey)
@@ -313,8 +313,6 @@ struct DayContentView: View {
                 if record.recapDirty {
                     Text("有新內容，重新整理後會加進來").font(.caption).foregroundStyle(.secondary)
                 }
-            } else if AIConfig.usesMuse, !record.segments.isEmpty || !record.lectures.isEmpty {
-                Text("逐字稿會同步給 Muse，整理好的 Recap 會自動出現在這裡。").font(.subheadline).foregroundStyle(.secondary)
             } else if record.segments.isEmpty {
                 Text(isToday ? "今天還沒有錄音。開始錄音後，App 會每 5 分鐘切一段、在背景轉成文字，再用 \(AIConfig.engineName) 整理成今日 Recap。" : "這天沒有內容。")
                     .font(.subheadline).foregroundStyle(.secondary)

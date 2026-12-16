@@ -85,8 +85,6 @@ final class ProcessingQueue {
         guard var lecture = store.lecture(id) else { return }
         lecture.summary = nil
         lecture.summaryError = nil
-        lecture.richNotes = nil
-        lecture.richNotesError = nil
         store.upsertLecture(lecture)
         kick(summaries: true)
     }
@@ -112,17 +110,13 @@ final class ProcessingQueue {
                 await improveWithWhisper()
                 await verifyTimetableSubjects()
             }
-            // Claude 逐句校正：在摘要、筆記之前做，新的筆記才會用校正版
+            // Claude 逐句校正：在摘要之前做，重點才會用校正版
             if allowSummaries, !Task.isCancelled {
                 await runCorrections()
             }
-            if AIConfig.usesMuse {
-                // 摘要、筆記、Recap 交給 Muse：段落直接標成整理完，等同步
-                handOffSegmentsToMuse()
-            } else if allowSummaries, readiness == .available, !Task.isCancelled {
+            if allowSummaries, readiness == .available, !Task.isCancelled {
                 await summarizeSegments()
                 await summarizeLectures()
-                await buildRichNotes()
                 await buildRecaps()
             }
         } while rerunRequested && !Task.isCancelled
@@ -130,8 +124,7 @@ final class ProcessingQueue {
         AIHubSync.shared.rememberRecordingIDs()
         store.purgeAudio(olderThan: settings.audioRetentionDays)
         SiriIndex.refresh()
-        if settings.canSync, !Task.isCancelled { await RecapSync.run() }
-        // 轉錄、校正、筆記都整理完了：設定有開就同步到 AI Hub（失敗不影響本機資料）
+        // 轉錄、校正、重點都整理完了：設定有開就同步到 AI Hub（失敗不影響本機資料）
         if !Task.isCancelled { await AIHubSync.shared.autoSync() }
     }
 
@@ -299,43 +292,6 @@ final class ProcessingQueue {
                 store.upsertLecture(latest)
             }
         }
-    }
-
-    /// 選了 Gemini 或 Claude：每堂整理好的課再做一份詳細筆記。
-    private func buildRichNotes() async {
-        guard AIConfig.usesCloud else { return }
-        let pending = store.allLectures.filter { $0.end != nil && $0.summary != nil && $0.richNotes == nil && $0.richNotesError == nil && !$0.lines.isEmpty }
-        for lecture in pending {
-            guard !Task.isCancelled, allowSummaries else { return }
-            statusText = "\(AIConfig.engineName) 製作課程筆記：\(lecture.displayTitle)"
-            let transcript = lecture.hasCorrection
-                ? lecture.lines.filter { !$0.text.isEmpty }.map { "[\($0.offset.clockText)] \($0.text)" }.joined(separator: "\n")
-                : (lecture.refinedTranscript ?? lecture.lines.map { "[\($0.offset.clockText)] \($0.source)" }.joined(separator: "\n"))
-            var notes: String?
-            var failure: String?
-            do {
-                notes = try await RichNotes.generate(lecture: lecture, transcript: transcript, memory: LearningMemory.previousLectureContext(for: lecture, in: store))
-            } catch is CancellationError {
-                return
-            } catch {
-                failure = error.localizedDescription
-                appLog.error("課程筆記失敗：\(error.localizedDescription)")
-            }
-            if var latest = store.lecture(lecture.id) {
-                latest.richNotes = notes
-                latest.richNotesError = failure
-                store.upsertLecture(latest)
-            }
-        }
-    }
-
-    /// 重新產生某堂課的詳細筆記。
-    func regenerateRichNotes(_ id: UUID) {
-        guard var lecture = store.lecture(id) else { return }
-        lecture.richNotes = nil
-        lecture.richNotesError = nil
-        store.upsertLecture(lecture)
-        kick(summaries: true)
     }
 
     private func refineLecture(_ lecture: Lecture, secondary: String) async -> String? {
@@ -667,14 +623,6 @@ final class ProcessingQueue {
             if Task.isCancelled { return .interrupted }
             appLog.error("校正失敗：\(error.localizedDescription)")
             return .failure(Summarizer.describe(error))
-        }
-    }
-
-    // MARK: - Muse
-
-    private func handOffSegmentsToMuse() {
-        while let next = nextSegment(status: .transcribed) {
-            store.updateSegment(next.1.id, in: next.0) { $0.status = .summarized }
         }
     }
 

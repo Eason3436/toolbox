@@ -65,8 +65,8 @@ final class RecordingController {
     var currentSegmentStart: Date? { writer?.currentSegmentStart }
 
     /// 把目前錄到一半的段落先存起來（下一個音訊會自動開新段，不會漏錄）。
+    /// 課堂模式也可以：中文課按「最近 N 分鐘重點」時要先把錄到一半的音檔收好才能轉文字，這堂課會多一個音檔。
     func flushCurrentSegment() {
-        guard mode == .allDay else { return }
         writer?.flush()
     }
 
