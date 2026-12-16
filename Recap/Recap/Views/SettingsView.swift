@@ -11,7 +11,6 @@ struct SettingsView: View {
         switch settings.aiProvider {
         case .gemini: settings.geminiAPIKey.isEmpty ? "Gemini（未設定 Key）" : "Gemini"
         case .claude: settings.claudeAPIKey.isEmpty ? "Claude（未設定 Key）" : "Claude Sonnet"
-        case .muse: settings.canSync ? "Muse" : "Muse（未連線）"
         case .apple: "Apple Intelligence"
         }
     }
@@ -24,11 +23,6 @@ struct SettingsView: View {
                         AIProviderView()
                     } label: {
                         SettingsRow(title: "整理筆記與摘要", detail: aiModelLabel, symbol: "sparkles", tint: .orange)
-                    }
-                    NavigationLink {
-                        SyncSettingsView()
-                    } label: {
-                        SettingsRow(title: "Muse 同步", detail: settings.canSync ? "已連線" : "未連線", symbol: "arrow.triangle.2.circlepath", tint: .purple)
                     }
                     NavigationLink {
                         AIHubSyncSettingsView()
@@ -233,13 +227,11 @@ struct RecognitionSettingsView: View {
                 }
                 Toggle("中英夾雜辨識", isOn: $settings.mixedLanguage)
                 Toggle("高中上課用語與專有名詞", isOn: $settings.highSchoolMode)
-                if !AIConfig.usesMuse {
-                    Toggle("AI 校正逐字稿錯字", isOn: Binding(get: { settings.aiCorrection }, set: { value in
-                        settings.aiCorrection = value
-                        // 打開時重新問一次同意（之前按過「不要」的也算）
-                        if value, AIConfig.usesClaude, CorrectionConsent.answer != true { CorrectionConsent.answer = nil }
-                    }))
-                }
+                Toggle("AI 校正逐字稿錯字", isOn: Binding(get: { settings.aiCorrection }, set: { value in
+                    settings.aiCorrection = value
+                    // 打開時重新問一次同意（之前按過「不要」的也算）
+                    if value, AIConfig.usesClaude, CorrectionConsent.answer != true { CorrectionConsent.answer = nil }
+                }))
             } footer: {
                 Text("打勾代表語音模型已在手機上，之後完全離線。中英夾雜：中文和英文模型各聽一次再合併，英文術語不會變成中文諧音。"
                      + (AIConfig.usesClaude ? "\nAI 校正用 Claude 逐句改錯字、標點和術語，原始辨識一直保留，逐字稿上方的「原文」開關可以切回去看。" : ""))
@@ -655,19 +647,7 @@ struct AIProviderView: View {
                 .pickerStyle(.inline)
                 .labelsHidden()
             } footer: {
-                Text("Apple Intelligence 完全離線、免費，但一次只能看一小段。Gemini 需要網路和 API Key，能一次讀完整天的逐字稿，摘要和追問更完整。Claude 用你自己的 API Key（依用量付費），筆記品質最好，只送逐字稿文字、不送錄音。選 Muse 的話，App 不自己整理筆記和摘要，逐字稿同步給 Muse，由 Muse 整理後寫回來。")
-            }
-
-            if settings.aiProvider == .muse {
-                Section {
-                    NavigationLink {
-                        SyncSettingsView()
-                    } label: {
-                        LabeledContent("Muse 同步", value: settings.canSync ? "已連線" : "未連線")
-                    }
-                } footer: {
-                    Text("Apple Intelligence 只用在小事：確認是不是課表上的那堂課、檢查辨識品質、回答追問。")
-                }
+                Text("Apple Intelligence 完全離線、免費，但一次只能看一小段。Gemini 需要網路和 API Key，能一次讀完整天的逐字稿，摘要和追問更完整。Claude 用你自己的 API Key（依用量付費），重點整理品質最好，只送逐字稿文字、不送錄音。")
             }
 
             if settings.aiProvider == .claude {
@@ -764,7 +744,7 @@ struct AIProviderView: View {
         } header: {
             Text("API Key")
         } footer: {
-            Text("到 platform.claude.com 建立 API Key（帳戶要先儲值，依用量計費）。Key 只存在這支手機的鑰匙圈。課程筆記、課堂重點、每日 Recap 和追問用 \(ClaudeClient.displayName)；最近 N 分鐘重點、每段錄音的重點用 Claude Haiku 5.5（便宜很多）。整理重點、筆記、摘要和追問都只送逐字稿文字，不送錄音檔。")
+            Text("到 platform.claude.com 建立 API Key（帳戶要先儲值，依用量計費）。Key 只存在這支手機的鑰匙圈。課堂重點、每日 Recap 和追問用 \(ClaudeClient.displayName)；最近 N 分鐘重點、每段錄音的重點用 Claude Haiku 5.5（便宜很多）。整理重點、摘要和追問都只送逐字稿文字，不送錄音檔。")
         }
 
         Section {
@@ -1023,80 +1003,6 @@ struct WhisperSettingsView: View {
             message = "Key 已儲存，但今天的 Groq 額度已經用完，明天會自動開始補強。"
         } catch {
             message = "測試失敗：\(error.localizedDescription)"
-            Haptics.error()
-        }
-    }
-}
-
-/// 同步到自己的 Supabase，Muse 讀取後整理並寫回。
-struct SyncSettingsView: View {
-    @Environment(AppSettings.self) private var settings
-    @State private var urlDraft = ""
-    @State private var keyDraft = ""
-    @State private var loading = false
-    @State private var message: String?
-
-    var body: some View {
-        @Bindable var settings = settings
-        Form {
-            Section {
-                Toggle("同步給 Muse", isOn: $settings.syncEnabled)
-                    .disabled(settings.syncToken.isEmpty)
-            } footer: {
-                Text("轉好文字後，會把最近 7 天的錄音逐字稿和課堂上傳到你自己的 Supabase，Muse 讀取後整理成筆記、摘要和 Recap 寫回來，顯示在課堂和今天的畫面。只傳文字，不傳錄音。")
-            }
-            Section {
-                TextField("https://xxxx.supabase.co", text: $urlDraft)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                TextField("Publishable key（sb_publishable_… 或 anon key）", text: $keyDraft)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Button(loading ? "連線中…" : (settings.syncToken.isEmpty ? "連線" : "重新連線")) { Task { await connect() } }
-                    .disabled(loading || urlDraft.isEmpty || keyDraft.isEmpty)
-                if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
-            } header: {
-                Text("Supabase 專案")
-            } footer: {
-                Text("網址和 publishable key 在 Supabase 專案的 Settings → API。第一次連線時，App 會自己產生一組私人 Token 綁定這個專案（只存在這支手機的鑰匙圈），之後只有這支手機能讀寫。")
-            }
-            Section {
-                Button("立即同步") {
-                    Task {
-                        loading = true
-                        message = await RecapSync.run()
-                        loading = false
-                    }
-                }
-                .disabled(loading || !settings.canSync)
-                if let last = RecapSync.lastSync {
-                    LabeledContent("上次同步", value: last.formatted(date: .abbreviated, time: .shortened))
-                }
-                if let error = RecapSync.lastError {
-                    Text(error).font(.footnote).foregroundStyle(.orange)
-                }
-            }
-        }
-        .navigationTitle("Muse 同步")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            urlDraft = settings.syncServerURL
-            keyDraft = settings.syncAPIKey
-        }
-    }
-
-    private func connect() async {
-        loading = true
-        defer { loading = false }
-        do {
-            try await RecapSync.connect(url: urlDraft.trimmingCharacters(in: .whitespacesAndNewlines),
-                                        apiKey: keyDraft.trimmingCharacters(in: .whitespacesAndNewlines))
-            message = "連線成功，正在第一次同步…"
-            Haptics.success()
-            message = await RecapSync.run()
-        } catch {
-            message = "連線失敗：\(error.localizedDescription)"
             Haptics.error()
         }
     }

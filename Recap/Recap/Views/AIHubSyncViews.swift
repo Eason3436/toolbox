@@ -1,11 +1,15 @@
 import SwiftUI
 
-/// 設定 → AI Hub 同步：自動同步開關、測試連線、補傳舊課。
+/// 設定 → AI Hub 同步：Supabase 專案連線、自動同步開關、測試連線、補傳舊課。
 struct AIHubSyncSettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(RecapStore.self) private var store
     @State private var testing = false
     @State private var testResult: (ok: Bool, message: String)?
+    @State private var urlDraft = ""
+    @State private var keyDraft = ""
+    @State private var connecting = false
+    @State private var connectMessage: (ok: Bool, message: String)?
     private var sync: AIHubSync { .shared }
 
     var body: some View {
@@ -18,22 +22,42 @@ struct AIHubSyncSettingsView: View {
                 Toggle("課堂整理好後自動同步", isOn: $settings.aihubAutoSync)
                     .disabled(!settings.canAIHubSync)
             } footer: {
-                Text("轉好文字、Claude 校正完、筆記做好之後，自動把這堂課送到 AI Hub，其他 AI 也讀得到。只傳科目、日期、標題、錄音編號、校正版逐字稿（附版本）、課堂筆記和重點；不傳錄音檔、原始辨識，也不傳全天錄音。沒有網路或同步失敗時，App 裡照樣可以看、可以播。")
+                Text("轉好文字、Claude 校正完、重點整理好之後，自動把這堂課送到 AI Hub，其他 AI 也讀得到。只傳科目、日期、標題、錄音編號、校正版逐字稿（附版本）和重點；不傳錄音檔、原始辨識，也不傳全天錄音。沒有網路或同步失敗時，App 裡照樣可以看、可以播。")
             }
             .listRowBackground(Theme.card)
 
-            if !settings.canAIHubSync {
-                Section {
-                    NavigationLink {
-                        SyncSettingsView()
-                    } label: {
-                        Label("先連上 Supabase 專案", systemImage: "link")
+            Section {
+                TextField("https://xxxx.supabase.co", text: $urlDraft)
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                TextField("Publishable key（sb_publishable_… 或 anon key）", text: $keyDraft)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button {
+                    Task { await connect() }
+                } label: {
+                    HStack {
+                        Text(connecting ? "連線中…" : (settings.syncToken.isEmpty ? "連線" : "重新連線"))
+                        Spacer()
+                        if connecting { ProgressView() }
                     }
-                } footer: {
-                    Text("AI Hub 同步用的是「Muse 同步」那組專案網址和這支手機的私人 Token，連線一次就好；「同步給 Muse」開關不用打開。")
                 }
-                .listRowBackground(Theme.card)
-            } else {
+                .disabled(connecting || urlDraft.trimmingCharacters(in: .whitespaces).isEmpty || keyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
+                if let connectMessage {
+                    Label(connectMessage.message, systemImage: connectMessage.ok ? "checkmark.circle" : "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(connectMessage.ok ? Color.secondary : Color.orange)
+                }
+            } header: {
+                Text("Supabase 專案")
+            } footer: {
+                Text("網址和 publishable key 在 Supabase 專案的 Settings → API。第一次連線時，App 會自己產生一組私人 Token 綁定這個專案（只存在這支手機的鑰匙圈），之後只有這支手機能寫入。")
+            }
+            .listRowBackground(Theme.card)
+
+            if settings.canAIHubSync {
                 Section {
                     Button {
                         Task { await test() }
@@ -91,6 +115,25 @@ struct AIHubSyncSettingsView: View {
         .themedList()
         .navigationTitle("AI Hub 同步")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            urlDraft = settings.syncServerURL
+            keyDraft = settings.syncAPIKey
+        }
+    }
+
+    private func connect() async {
+        connecting = true
+        defer { connecting = false }
+        do {
+            try await sync.connect(url: urlDraft, apiKey: keyDraft)
+            urlDraft = settings.syncServerURL
+            let result = await sync.testConnection()
+            connectMessage = result.ok ? (true, "連線成功。\(result.message)") : (false, "已綁定專案，但 AI Hub 同步服務回應有問題：\(result.message)")
+            if result.ok { Haptics.success() } else { Haptics.warning() }
+        } catch {
+            connectMessage = (false, "連線失敗：\(error.localizedDescription)")
+            Haptics.error()
+        }
     }
 
     private func test() async {

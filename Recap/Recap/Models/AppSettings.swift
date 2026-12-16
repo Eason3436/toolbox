@@ -73,18 +73,15 @@ final class AppSettings {
     /// 每天最多送幾分鐘的錄音
     var whisperDailyMinutes: Int { didSet { defaults.set(whisperDailyMinutes, forKey: "whisperDailyMinutes") } }
     var canUseWhisper: Bool { whisperEnabled && !groqAPIKey.isEmpty }
-    /// 同步到自己的 Recap MCP 伺服器，讓 Claude 讀得到
-    var syncEnabled: Bool { didSet { defaults.set(syncEnabled, forKey: "syncEnabled") } }
-    /// Supabase 專案網址（https://xxxx.supabase.co）
+    /// AI Hub 的 Supabase 專案網址（https://xxxx.supabase.co）。1.9.0 以前是「Muse 同步」的設定，鍵名沒換，升級不用重填
     var syncServerURL: String { didSet { defaults.set(syncServerURL, forKey: "syncServerURL") } }
     /// Supabase 的 publishable／anon key（本來就是公開用的）
     var syncAPIKey: String { didSet { defaults.set(syncAPIKey, forKey: "syncAPIKey") } }
     /// App 自己產生、第一次連線時綁定的私人 Token（只存鑰匙圈）
     var syncToken: String { didSet { Keychain.write(syncToken, for: "syncToken") } }
-    var canSync: Bool { syncEnabled && !syncServerURL.isEmpty && !syncAPIKey.isEmpty && !syncToken.isEmpty }
-    /// 課堂整理好（轉錄、校正、筆記）後自動同步到 AI Hub
+    /// 課堂整理好（轉錄、校正、重點）後自動同步到 AI Hub
     var aihubAutoSync: Bool { didSet { defaults.set(aihubAutoSync, forKey: "aihubAutoSync") } }
-    /// AI Hub 同步用同一組 Supabase 專案網址和 Token（跟「同步給 Muse」開關無關）
+    /// 連上 AI Hub 的 Supabase 專案了（有網址和這支手機的 Token）
     var canAIHubSync: Bool { !syncServerURL.isEmpty && !syncToken.isEmpty }
     /// 課堂畫面只顯示翻譯
     var lectureShowSource: Bool { didSet { defaults.set(lectureShowSource, forKey: "lectureShowSource") } }
@@ -149,7 +146,6 @@ final class AppSettings {
         claudeAPIKey = Keychain.read("claudeAPIKey") ?? ""
         askContextTokens = defaults.integer(forKey: "askContextTokens")
         whisperEnabled = defaults.bool(forKey: "whisperEnabled")
-        syncEnabled = defaults.bool(forKey: "syncEnabled")
         syncServerURL = defaults.string(forKey: "syncServerURL") ?? ""
         syncAPIKey = defaults.string(forKey: "syncAPIKey") ?? ""
         syncToken = Keychain.read("syncToken") ?? ""

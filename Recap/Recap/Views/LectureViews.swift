@@ -430,7 +430,7 @@ struct LectureLiveView: View {
         ContentUnavailableView {
             Label(session.lecture.subject.map { $0 == .general ? "錄音中" : "\($0.title)課錄音中" } ?? "錄音中", systemImage: "waveform")
         } description: {
-            Text("中文課只錄音，比較省電。下課後會轉成文字，並整理上課重點、摘要和老師提醒的事項。")
+            Text("中文課只錄音，比較省電。下課後會轉成文字，並整理上課重點、摘要和老師提醒的事項。\n上課中想看重點，按下面的 ✨：會把最近 15 分鐘的錄音快速轉成文字再整理。")
         }
     }
 
@@ -592,8 +592,6 @@ struct LectureDetailView: View {
     /// nil：照預設（有校正版就看校正版，沒有就顯示原文）
     @State private var showSource: Bool?
     @State private var showingNotes = false
-    @State private var importingFile = false
-    @State private var notice: String?
     @State private var player = LecturePlayerModel()
     @State private var askConsent = false
 
@@ -601,12 +599,7 @@ struct LectureDetailView: View {
         if let lecture = store.lecture(id) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if let notes = lecture.claudeNotes, !notes.isEmpty {
-                        // Muse 整理好了：直接看它的筆記，下面不再重複整理
-                        MuseNotesCard(label: "Muse 課堂筆記", raw: notes, sheetTitle: lecture.displayTitle)
-                    } else {
-                        richNotesCard(lecture)
-                    }
+                    savedNotesCard(lecture)
                     if !lecture.failedParts.isEmpty { failedPartsCard(lecture) }
                     summaryCard(lecture)
                     if !lecture.audioParts.isEmpty {
@@ -671,22 +664,7 @@ struct LectureDetailView: View {
                         .disabled(queue.activeCorrection == lecture.id || lecture.correction?.state == .queued)
                     }
                     Button("重新整理重點", systemImage: "sparkles") { queue.resummarizeLecture(lecture.id) }
-                    if AIConfig.usesCloud {
-                        Button("重新製作詳細筆記", systemImage: "doc.richtext") { queue.regenerateRichNotes(lecture.id) }
-                    }
-                    Section("用其他 AI 做筆記") {
-                        exportMenuItems(lecture)
-                    }
                 } label: { Image(systemName: "ellipsis") }
-            }
-            .documentPicker(isPresented: $importingFile, types: Self.importTypes) { url in
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                let data = (try? Data(contentsOf: url)) ?? Data()
-                importNotes(String(decoding: data, as: UTF8.self), into: lecture)
-            }
-            .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-                Button("好") { notice = nil }
             }
             .alert("課堂名稱", isPresented: $renaming) {
                 TextField("例如：經濟學原理", text: $newName)
@@ -701,8 +679,6 @@ struct LectureDetailView: View {
             ContentUnavailableView("找不到這堂課", systemImage: "questionmark")
         }
     }
-
-    static let importTypes: [UTType] = [.html, .plainText, .text, .utf8PlainText] + [UTType(filenameExtension: "md")].compactMap { $0 }
 
     private func playerItems(_ lecture: Lecture) -> [LecturePlayerModel.Item] {
         lecture.orderedParts.enumerated().map { index, part in
@@ -839,67 +815,19 @@ struct LectureDetailView: View {
         .textSelection(.enabled)
     }
 
-    private func exportText(_ lecture: Lecture) -> String {
-        let transcript = lecture.bestTranscript
-        return RichNotes.exportText(lecture: lecture, transcript: transcript, memory: LearningMemory.previousLectureContext(for: lecture, in: store))
-    }
-
-    private func exportFileURL(_ lecture: Lecture) -> URL {
-        let safe = lecture.displayTitle.replacingOccurrences(of: "/", with: "-").prefix(40)
-        let url = FileManager.default.temporaryDirectory.appending(path: "\(safe)-逐字稿與提示詞.txt")
-        try? exportText(lecture).write(to: url, atomically: true, encoding: .utf8)
-        return url
-    }
-
+    /// 以前做好的筆記（詳細筆記、Muse 筆記）：已經不再產生，留著讓舊課還看得到
     @ViewBuilder
-    private func exportMenuItems(_ lecture: Lecture) -> some View {
-        Button("複製逐字稿＋提示詞", systemImage: "doc.on.doc") { copyExport(lecture) }
-            .disabled(lecture.lines.isEmpty)
-        ShareLink(item: exportFileURL(lecture)) { Label("分享成文字檔", systemImage: "square.and.arrow.up") }
-            .disabled(lecture.lines.isEmpty)
-        Button("從剪貼簿匯入筆記", systemImage: "doc.on.clipboard") { importFromClipboard(lecture) }
-        Button("從檔案匯入筆記", systemImage: "folder") { importingFile = true }
-    }
-
-    private func copyExport(_ lecture: Lecture) {
-        UIPasteboard.general.string = exportText(lecture)
-        Haptics.success()
-        notice = "已複製逐字稿和提示詞。貼給任何 AI，把它產生的 notes.html（或整段回覆）存起來，再回來按「匯入」。"
-    }
-
-    private func importFromClipboard(_ lecture: Lecture) {
-        importNotes(UIPasteboard.general.string ?? "", into: lecture)
-    }
-
-    private func importNotes(_ raw: String, into lecture: Lecture) {
-        guard let html = RichNotes.importNotes(raw), html.count > 40 else {
-            Haptics.error()
-            notice = "看不懂這份內容。請貼上 AI 產生的 HTML 或 Markdown 筆記。"
-            return
-        }
-        guard var latest = store.lecture(lecture.id) else { return }
-        latest.richNotes = html
-        latest.richNotesError = nil
-        store.upsertLecture(latest)
-        Haptics.success()
-        showingNotes = true
-        // 筆記換了：設定有開就同步到 AI Hub
-        Task { await AIHubSync.shared.autoSync() }
-    }
-
-    @ViewBuilder
-    private func richNotesCard(_ lecture: Lecture) -> some View {
-        if let html = lecture.richNotes, !html.isEmpty {
+    private func savedNotesCard(_ lecture: Lecture) -> some View {
+        if let notes = lecture.claudeNotes, !notes.isEmpty {
+            MuseNotesCard(label: "之前的課堂筆記", raw: notes, sheetTitle: lecture.displayTitle)
+        } else if let html = lecture.richNotes, !html.isEmpty {
             Button {
                 Haptics.tap()
                 showingNotes = true
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "doc.richtext").font(.title2).foregroundStyle(.tint)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("詳細課程筆記").font(.headline).foregroundStyle(.primary)
-                        Text("流程、重點、會考、補充、事實查核、單字表").font(.footnote).foregroundStyle(.secondary)
-                    }
+                    Text("之前的詳細筆記").font(.headline).foregroundStyle(.primary)
                     Spacer()
                     Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                 }
@@ -909,41 +837,6 @@ struct LectureDetailView: View {
             }
             .buttonStyle(.plain)
             .sheet(isPresented: $showingNotes) { RichNotesSheet(lecture: lecture, html: html) }
-        } else if !AIConfig.usesMuse, !AIConfig.usesCloud || lecture.richNotesError != nil, !lecture.lines.isEmpty {
-            Card {
-                Label("用任何 AI 做課程筆記", systemImage: "doc.richtext").font(.headline)
-                Text("1. 按「匯出」複製逐字稿和提示詞，貼給 ChatGPT、Claude、Gemini 等任何 AI。\n2. 把 AI 產生的 notes.html 檔案或回覆內容匯回來，這裡就會用整理好的排版顯示。")
-                    .font(.footnote).foregroundStyle(.secondary)
-                if let error = lecture.richNotesError {
-                    Label("\(AIConfig.engineName) 失敗：\(error)", systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.footnote)
-                }
-                HStack {
-                    Button("匯出", systemImage: "doc.on.doc") { copyExport(lecture) }
-                    Menu {
-                        Button("從剪貼簿貼上", systemImage: "doc.on.clipboard") { importFromClipboard(lecture) }
-                        Button("選擇檔案", systemImage: "folder") { importingFile = true }
-                    } label: {
-                        Label("匯入", systemImage: "square.and.arrow.down")
-                    }
-                    if AIConfig.usesCloud {
-                        Button("\(AIConfig.engineName) 再試") { queue.regenerateRichNotes(lecture.id) }
-                    }
-                }
-                .buttonStyle(.glass)
-            }
-        } else if AIConfig.usesCloud, lecture.summary != nil {
-            Card {
-                if let error = lecture.richNotesError {
-                    Label("課程筆記失敗：\(error)", systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.footnote)
-                    Button("再試一次") { queue.regenerateRichNotes(lecture.id) }.buttonStyle(.glass)
-                } else {
-                    HStack {
-                        ThinkingIndicator(activity: .writingNotes)
-                        Text("\(AIConfig.engineName) 正在製作詳細課程筆記…").foregroundStyle(.secondary)
-                    }
-                    Button("現在製作") { queue.kick(summaries: true) }.buttonStyle(.glass)
-                }
-            }
         }
     }
 
@@ -1010,16 +903,6 @@ struct LectureDetailView: View {
                 Button("現在整理") { queue.kick(summaries: true) }.buttonStyle(.glass)
             } else if lecture.lines.isEmpty {
                 Text("這堂課沒有辨識到內容。").foregroundStyle(.secondary)
-            } else if lecture.claudeNotes != nil {
-                // 已經有 Muse 的筆記，不再顯示整理中
-                NavigationLink(value: AskRoute(scope: .lecture(lecture.id))) {
-                    Label("對這堂課追問", systemImage: "questionmark.bubble")
-                }
-                .buttonStyle(.glass)
-            } else if AIConfig.usesMuse {
-                Label("逐字稿已交給 Muse，整理好會自動出現在上面。", systemImage: "arrow.triangle.2.circlepath")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                Button("立即同步") { Task { await RecapSync.run() } }.buttonStyle(.glass)
             } else {
                 HStack {
                     ThinkingIndicator(activity: .summarizing)

@@ -1,9 +1,11 @@
 import Foundation
 import Observation
+import Security
 
 /// 把課堂（中繼資料、校正版逐字稿、課堂筆記與重點）同步到 AI Hub，讓其他 AI 也讀得到。
 ///
-/// - 用「Muse 同步」那組 Supabase 專案網址和鑰匙圈裡的私人 Token（X-Recap-Token），網址、Token 都不在程式裡
+/// - 用使用者在「設定 → AI Hub 同步」輸入的 Supabase 專案網址和鑰匙圈裡的私人 Token（X-Recap-Token），網址、Token 都不在程式裡
+///   （1.9.0 以前這組設定在「Muse 同步」，存的位置沒變，升級後不用重新輸入）
 /// - 只送課堂，不送日常錄音、音檔、原始辨識（欄位規則在 `AIHubPayload`）
 /// - 內容沒變不重送；同一堂課重送只會更新（後端用課堂 id upsert）
 /// - 只讀本機資料、狀態另外存在 UserDefaults，失敗或離線不影響閱讀和播放
@@ -141,7 +143,7 @@ final class AIHubSync {
     @discardableResult
     func sync(only: Set<UUID>? = nil, automatic: Bool = false) async -> String {
         guard isConnected, let endpoint = AIHubPayload.endpoint(projectURL: settings.syncServerURL) else {
-            return finish("還沒連上 Supabase 專案，請先到設定 → Muse 同步連線。", record: false)
+            return finish("還沒連上 Supabase 專案，請先到設定 → AI Hub 同步連線。", record: false)
         }
         guard !isRunning else { return "同步中…" }
         resetIfProjectChanged()
@@ -244,6 +246,65 @@ final class AIHubSync {
         }
     }
 
+    // MARK: - 連線（第一次綁定）
+
+    enum ConnectError: LocalizedError {
+        case invalidURL
+        case claimedByOther
+        case unauthorized
+        case server(Int, String)
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidURL: "專案網址要是 https 開頭（例如 https://xxxx.supabase.co）。"
+            case .claimedByOther: "這個 Supabase 專案已經綁定別的裝置（Token 不同），不能再綁這支手機。"
+            case .unauthorized: "Supabase 拒絕了這個 publishable key，請確認有沒有貼錯。"
+            case .server(let code, let message): "Supabase 錯誤 \(code)：\(message)"
+            }
+        }
+    }
+
+    /// 向專案「認領」：第一次連線時 App 自己產生私人 Token（只存鑰匙圈），之後專案只接受這支手機的 Token。
+    /// 已經有 Token 就沿用（重新連線不會換 Token）。
+    func connect(url: String, apiKey: String) async throws {
+        var root = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        while root.hasSuffix("/") { root.removeLast() }
+        if root.hasSuffix("/rest/v1") { root = String(root.dropLast(8)) }
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let endpoint = URL(string: root + "/rest/v1/rpc/recap_claim"), endpoint.scheme == "https", endpoint.host != nil else {
+            throw ConnectError.invalidURL
+        }
+        let token = settings.syncToken.isEmpty ? Self.randomToken() : settings.syncToken
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 60
+        request.setValue(key, forHTTPHeaderField: "apikey")
+        // 新版 publishable key（sb_publishable_…）不是 JWT，不能放 Authorization
+        if !key.hasPrefix("sb_") { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        request.setValue(token, forHTTPHeaderField: "x-recap-token")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["token": token])
+        let (data, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        switch status {
+        case 200..<300: break
+        case 401, 403: throw ConnectError.unauthorized
+        default: throw ConnectError.server(status, String(data: data.prefix(300), encoding: .utf8) ?? "")
+        }
+        guard String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) == "true" else {
+            throw ConnectError.claimedByOther
+        }
+        settings.syncServerURL = root
+        settings.syncAPIKey = key
+        settings.syncToken = token
+    }
+
+    private nonisolated static func randomToken() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
     // MARK: - 內部
 
     private struct Prepared {
@@ -264,7 +325,7 @@ final class AIHubSync {
 
         var message: String {
             switch self {
-            case .unauthorized: "AI Hub 不認得這支手機的 Token，請到設定 → Muse 同步重新連線。"
+            case .unauthorized: "AI Hub 不認得這支手機的 Token，請到設定 → AI Hub 同步重新連線。"
             case .rejected(409, _): "AI Hub 上同一個 ID 是日常錄音，不會覆寫。"
             case .rejected(413, _): "資料太大，AI Hub 不收。"
             case .rejected(let code, let message): "AI Hub 不接受這堂課（\(code)）：\(message)"
