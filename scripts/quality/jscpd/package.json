@@ -1,0 +1,8 @@
+{
+  "name": "toolbox-quality-jscpd",
+  "private": true,
+  "description": "quality.yml 用的 jscpd（重複程式偵測）。版本與所有相依套件的 integrity 鎖在 package-lock.json；安裝一律 npm ci --ignore-scripts。",
+  "dependencies": {
+    "jscpd": "4.3.0"
+  }
+}

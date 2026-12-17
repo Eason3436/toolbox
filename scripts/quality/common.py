@@ -135,9 +135,10 @@ def read_text(path: str) -> str | None:
 
 
 def which(tool: str) -> str | None:
-    """找外部工具：QUALITY_TOOLS_DIR、/opt/swift、PATH；
+    """找外部工具：QUALITY_TOOLS_DIR、/opt/swift、scripts/quality/jscpd（npm ci 裝的）、PATH；
     swift-format 另外找 swift 本體旁邊（GitHub 的 ubuntu runner 只把 swift 放進 PATH）。"""
-    extra = [os.environ.get("QUALITY_TOOLS_DIR", ""), "/opt/swift/usr/bin"]
+    extra = [os.environ.get("QUALITY_TOOLS_DIR", ""), "/opt/swift/usr/bin",
+             str(Path(__file__).resolve().parent / "jscpd/node_modules/.bin")]
     path = os.pathsep.join([p for p in extra if p] + [os.environ.get("PATH", "")])
     found = shutil.which(tool, path=path)
     if not found and tool.startswith("swift-"):
@@ -255,6 +256,12 @@ _DOC_GENERATED = {"Secrets.xcconfig", "Info.plist", "test.log", "build.log", "ui
 DOC_PATH_SKIP: tuple[str, ...] = (".agents/", "docs/quality/baseline.md")
 
 
+def doc_token_path(token: str) -> str:
+    """文件裡反引號內的文字 → repo 路徑：去掉結尾的 /、#錨點、@（@AGENTS.md 是引入語法）、:行號。"""
+    path = token.rstrip("/").split("#")[0].removeprefix("@")
+    return re.sub(r":\d+(-\d+)?$", "", path)
+
+
 def doc_path_problems(text: str, files: list[str]) -> list[tuple[int, str]]:
     """Markdown 裡用反引號寫的 repo 路徑，找不到對應檔案的（行號, 路徑）。
 
@@ -266,8 +273,7 @@ def doc_path_problems(text: str, files: list[str]) -> list[tuple[int, str]]:
     tops = {p.split("/")[0] for p in files if "/" in p}
     problems = []
     for m in _DOC_TOKEN.finditer(text):
-        token = m.group(1).rstrip("/").split("#")[0].removeprefix("@")  # @AGENTS.md 是引入語法
-        token = re.sub(r":\d+(-\d+)?$", "", token)
+        token = doc_token_path(m.group(1))
         if not token or token.startswith(("http", "~", "$", "-", "/", ".")) and not token.startswith((".github/", ".agents/", ".claude/")):
             continue
         if any(c in token for c in "<>*{}|()=,…'\""):

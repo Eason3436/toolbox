@@ -54,6 +54,20 @@
 - 影響：Ledger 修好的 bug，LedgerMagnet 還在；兩邊各改各的，之後更難同步。
 - 建議：問使用者 LedgerMagnet 要不要跟著 Ledger 的修正。要的話每次修 Ledger 時把同樣的修正套到 LedgerMagnet（審計的「分支差異」一節列出不同的檔案）；不要的話在 `docs/apps/ledger-magnet.md` 寫明「凍結」。
 
+### TD-20　共用 iOS 測試框架的分支還沒合併，跟文件重整衝突
+
+- 位置：分支 `claude/nifty-pasteur-egu8ug`（2026-12-18 確認：從 `fce6582` 分出、10 個 commit；`main` 之後又多了 27 個 commit）。它新增 .github/ios-test/（Python 腳本、scripts/tools/frames.swift、scripts/tools/ocr.swift、swift/ToolboxUITestKit.swift）、ios-test.yml、ios-test-app.yml（這些路徑只在那個分支上，所以不加反引號），改 `aihub.yml`（UI 測試拿掉 `continue-on-error`）、`build.yml`、`.gitignore`、AI Hub 的 UI 測試，並在舊版 `CLAUDE.md` 的「建置與發佈」加了一大段說明。PR #40 沒有合併它，也沒有改它的任何檔案。
+- 影響：
+  - 舊 `CLAUDE.md` 已經拆成 `AGENTS.md`＋`docs/`（`docs/adr/0001-agents-md-single-source.md`），那段直接合併一定衝突；整段搬進 `AGENTS.md` 會超過 22,000 bytes（DOC902）。
+  - .github/ios-test/ 的 Swift 檔是命令列工具和 UI 測試輔助，`print(...)` 就是它們的輸出（例如 ToolboxUITestKit.swift 的 `TOOLBOX-MARK`），但不在 `Tests/` 或 vendored 路徑，`quality.py check` 會報 SW307（警告）。
+  - 兩個新 workflow 會被 W702～W705 檢查（`permissions`、action 釘 SHA、actionlint、zizmor）；ios-test.yml 會發佈 `ios-test-reports` release。
+- 建議（合併時一起做，要使用者同意）：
+  1. 從最新的 `main` 重開分支或 rebase，不要拿舊分支直接 merge。
+  2. `CLAUDE.md` 衝突：說明搬到 .github/ios-test/README.md 和 `docs/apps/aihub.md`（AI Hub 怎麼接入），`AGENTS.md`「建置與發佈」只加一行指過去；`CLAUDE.md` 維持 `@AGENTS.md`＋Claude 自己的補充。
+  3. .github/ios-test/ 的 Swift 工具：二選一並寫進 PR 說明：有 `print` 的那幾行加 `quality-ignore: SW307 <原因>`；或在 `scripts/quality/check.py` 把 .github/ios-test/ 當成測試輔助路徑（要加測試，會出現 Q105 要人工審查）。
+  4. TD-03：合併後 `aihub.yml` 的 UI 測試不再 `continue-on-error`，從 TD-03 拿掉 `aihub.yml` 那一項，其他 App 的單元測試照舊列著。改發佈 workflow 前先問使用者。
+  5. 新 workflow 照 `docs/quality/README.md` 的 W7xx 規則改到 CI 全綠；發佈 `ios-test-reports` 前先問使用者。
+
 ## P3
 
 ### TD-08　強制解包、`try!`、隱式解包

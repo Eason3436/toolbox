@@ -8,7 +8,8 @@
     python3 scripts/quality/quality.py tools            # 看哪些外部工具有裝
 
 只需要 Python 3.10+ 與 git。swift-format、jscpd、gitleaks、actionlint、zizmor、ruff
-有裝就用（PATH、QUALITY_TOOLS_DIR 或 /opt/swift/usr/bin），沒裝會說略過了什麼；CI 全部都裝。
+有裝就用（PATH、QUALITY_TOOLS_DIR 或 /opt/swift/usr/bin），沒裝會說略過了什麼；CI 全部都裝，
+而且用 --require-tools：工具沒裝、異常結束或報告讀不懂都算失敗（fail-closed）。
 """
 
 from __future__ import annotations
@@ -38,8 +39,9 @@ TOOLS = {
 def cmd_check(args: argparse.Namespace) -> int:
     from check import report, run_check
 
-    kept, ignored, meta = run_check(args.base, use_tools=not args.no_tools)
-    github = args.github or os.environ.get("GITHUB_ACTIONS") == "true"
+    in_ci = os.environ.get("GITHUB_ACTIONS") == "true"
+    kept, ignored, meta = run_check(args.base, use_tools=not args.no_tools, require_tools=args.require_tools or in_ci)
+    github = args.github or in_ci
     status = report(kept, ignored, meta, github)
     return 0 if args.no_fail else status
 
@@ -95,19 +97,36 @@ def compare(old: dict, new: dict) -> str:
     for c in new["synced_copies"]:
         if c["differ"]:
             worse.append(f"- 副本不一致：{c['canonical']}")
+        if c.get("missing"):
+            worse.append(f"- 副本不見了：{'、'.join(c['missing'])}")
     lines += ["### 變差", ""] + (worse or ["- 無"]) + ["", "### 變好", ""] + (better or ["- 無"])
     return "\n".join(lines) + "\n"
 
 
-def cmd_tools(_: argparse.Namespace) -> int:
+def cmd_tools(args: argparse.Namespace) -> int:
+    broken = []
     for name, version_args in TOOLS.items():
         path = which(name)
         if not path:
             print(f"{name:13} 沒有安裝")
+            broken.append(name)
             continue
-        out = subprocess.run([path, *version_args], capture_output=True, text=True, check=False)
-        version = (out.stdout or out.stderr).strip().splitlines()[0] if (out.stdout or out.stderr).strip() else "?"
+        try:
+            out = subprocess.run([path, *version_args], capture_output=True, text=True, check=False)
+        except OSError as e:
+            print(f"{name:13} 無法執行：{e}（{path}）")
+            broken.append(name)
+            continue
+        text = (out.stdout or out.stderr).strip()
+        version = text.splitlines()[0] if text else "?"
+        if out.returncode != 0:
+            print(f"{name:13} 結束碼 {out.returncode}：{version}（{path}）")
+            broken.append(name)
+            continue
         print(f"{name:13} {version}（{path}）")
+    if args.require and broken:
+        print(f"\n缺少或不能用：{'、'.join(broken)}（--require：CI 一定要全部都有）")
+        return 1
     return 0
 
 
@@ -119,6 +138,8 @@ def main() -> int:
     p.add_argument("--github", action="store_true", help="輸出 GitHub Actions 註記與摘要")
     p.add_argument("--no-tools", action="store_true", help="只跑內建規則，不呼叫外部工具")
     p.add_argument("--no-fail", action="store_true", help="有錯誤也回 0（只看報告）")
+    p.add_argument("--require-tools", action="store_true",
+                   help="外部工具沒裝也算錯誤（fail-closed；在 GitHub Actions 裡自動打開）")
     p.set_defaults(func=cmd_check)
     p = sub.add_parser("audit", help="全 repo 技術債基準")
     p.add_argument("--write", action="store_true", help="寫進 docs/quality/baseline.{json,md}")
@@ -127,6 +148,7 @@ def main() -> int:
     p.add_argument("--compare", help="跟另一份 baseline.json 比較")
     p.set_defaults(func=cmd_audit)
     p = sub.add_parser("tools", help="列出外部工具")
+    p.add_argument("--require", action="store_true", help="有工具沒裝或不能執行就回 1（CI 用）")
     p.set_defaults(func=cmd_tools)
     args = parser.parse_args()
     return args.func(args)

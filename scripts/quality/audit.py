@@ -27,7 +27,7 @@ VERY_LARGE_FILE = 800
 # 只算非測試程式碼；數字是「出現幾次」，不是「幾個問題」。
 RISK_PATTERNS: dict[str, tuple[str, str]] = {
     "force_try": (r"\btry!", "try!：失敗就當掉"),
-    "force_cast": (r"\bas!\s", "as!：轉型失敗就當掉"),
+    "force_cast": (r"\bas!", "as!：轉型失敗就當掉"),
     "fatal_error": (r"\bfatalError\(", "fatalError()"),
     "unchecked_sendable": (r"@unchecked\s+Sendable", "@unchecked Sendable：自己保證執行緒安全"),
     "nonisolated_unsafe": (r"nonisolated\(unsafe\)", "nonisolated(unsafe)"),
@@ -198,10 +198,11 @@ def duplicates() -> dict:
 
 
 def fork_drift() -> dict:
-    """Ledger 與 LedgerMagnet 是整包複製的兩個 App，記錄分叉後各自改了幾個檔案。"""
+    """Ledger 與 LedgerMagnet 是整包複製的兩個 App，記錄分叉後各自改了幾個檔案（只看 git 追蹤的檔案）。"""
     a, b = ROOT / "Ledger/Ledger", ROOT / "LedgerMagnet/Ledger"
-    files_a = {p.relative_to(a).as_posix() for p in a.rglob("*.swift")}
-    files_b = {p.relative_to(b).as_posix() for p in b.rglob("*.swift")}
+    tracked = [p for p in tracked_files() if p.endswith(".swift") and (ROOT / p).is_file()]
+    files_a = {p.removeprefix("Ledger/Ledger/") for p in tracked if p.startswith("Ledger/Ledger/")}
+    files_b = {p.removeprefix("LedgerMagnet/Ledger/") for p in tracked if p.startswith("LedgerMagnet/Ledger/")}
     differ = sorted(p for p in files_a & files_b if (a / p).read_bytes() != (b / p).read_bytes())
     shared_lines = sum(len((a / p).read_text(errors="replace").splitlines()) for p in files_a & files_b)
     return {
@@ -377,15 +378,14 @@ def workflows() -> dict:
         for i, line in enumerate(lines):
             if "gh release create" not in line:
                 continue
-            start = max(j for j in range(i + 1) if re.match(r"\s*- (name|uses):", lines[j]))
-            guard = "\n".join(lines[start:i])
+            # 分支限制可以寫在 step 的 if，也可以寫在整個 job 的 if
+            guard = "\n".join(lines[_step_start(lines, i):i]) + "\n" + _job_header(lines, i)
             if "refs/heads/main" not in guard:
                 publish_any_branch = True
         tests_soft = []
         for i, line in enumerate(lines):
             if re.match(r"\s*continue-on-error:\s*true", line):
-                start = max(j for j in range(i + 1) if re.match(r"\s*- (name|uses):", lines[j]))
-                tests_soft.append(lines[start].split(":", 1)[1].strip())
+                tests_soft.append(lines[_step_start(lines, i)].split(":", 1)[1].strip())
         unpinned = [u for u in re.findall(r"uses:\s*([^\s#]+)", text) if not re.search(r"@[0-9a-f]{40}$", u)]
         out[path.name] = {
             "triggers": triggers,
@@ -441,12 +441,27 @@ def external_tool_counts() -> dict:
     return result
 
 
+def _step_start(lines: list[str], i: int) -> int:
+    """第 i 行所在 step 的第一行（「- name:」「- uses:」「- run:」…）。"""
+    return max((j for j in range(i + 1) if re.match(r"\s*- [\w-]+:", lines[j])), default=0)
+
+
+def _job_header(lines: list[str], i: int) -> str:
+    """第 i 行所在 job 從 job id 到 steps: 之前的文字（job 層級的 if 在這裡）。"""
+    start = max((j for j in range(i + 1) if re.match(r"  [\w-]+:\s*(#.*)?$", lines[j])), default=0)
+    end = next((j for j in range(start, i + 1) if re.match(r"\s+steps:", lines[j])), i)
+    return "\n".join(lines[start:end])
+
+
 def synced_copies() -> list[dict]:
+    """檔案不見了（刪除或改名）列在 missing，不會讓審計當掉。"""
     out = []
     for group in SYNCED_COPIES:
-        canonical = (ROOT / group[0]).read_bytes()
-        differ = [p for p in group[1:] if (ROOT / p).read_bytes() != canonical]
-        out.append({"canonical": group[0], "copies": len(group) - 1, "differ": differ})
+        missing = [p for p in group if not (ROOT / p).is_file()]
+        canonical = (ROOT / group[0]).read_bytes() if group[0] not in missing else None
+        differ = [p for p in group[1:] if p not in missing and canonical is not None
+                  and (ROOT / p).read_bytes() != canonical]
+        out.append({"canonical": group[0], "copies": len(group) - 1, "differ": differ, "missing": missing})
     return out
 
 
@@ -572,8 +587,9 @@ def markdown(data: dict, date: str) -> str:
     out.append("- gitleaks（目前檔案，不含歷史）：" + (f"{len(gl)} 個" + ("：" + "、".join(f"`{x}`" for x in gl) if gl else "") if isinstance(gl, list) else gl))
     out += ["", "## 規範要求一模一樣的副本", ""]
     for c in data["synced_copies"]:
-        status = "一致" if not c["differ"] else "不一致：" + "、".join(f"`{p}`" for p in c["differ"])
-        out.append(f"- `{c['canonical']}` 與 {c['copies']} 份副本：{status}")
+        problems = [f"不一致：{'、'.join(f'`{p}`' for p in c['differ'])}"] if c["differ"] else []
+        problems += [f"不見了：{'、'.join(f'`{p}`' for p in c['missing'])}"] if c.get("missing") else []
+        out.append(f"- `{c['canonical']}` 與 {c['copies']} 份副本：{'；'.join(problems) or '一致'}")
     out += ["", "## 文件裡指向不存在的路徑", ""]
     out += [f"- {s}" for s in data["stale_doc_paths"]] or ["- 無"]
     return "\n".join(out) + "\n"

@@ -25,3 +25,5 @@ Packages/FootprintCore/.swiftpm/
 # Python（scripts/quality 等）
 __pycache__/
 *.pyc
+# 品質工具（scripts/quality/install_tools.sh 用 npm ci 裝的 jscpd）
+scripts/quality/jscpd/node_modules/
