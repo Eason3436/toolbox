@@ -4,6 +4,26 @@
 
 使用者寫繁體中文，回覆也用繁體中文。
 
+這份文件是所有 AI 共用的專案說明：Codex、Antigravity 從 `AGENTS.md`、`GEMINI.md` 被導到這裡，一樣照這份做。
+
+## Agent Skills（專案層級，2026-12-17 起）
+
+Skill 原始檔只有一份，在 `.agents/skills/`（Codex、Antigravity 原生讀這裡）；Claude Code 的 `.claude/skills/<名稱>` 是指向它的符號連結，所以本機、雲端都會自動載入。來源、釘選的 commit、授權、審查紀錄、更新方法在 `.agents/README.md`；完整使用規則與衝突處理在 `AGENTS.md`（改規則時三份一起改）。
+
+| 情況 | 動手前先讀（自動載入沒出現時直接讀這個路徑） |
+|---|---|
+| 新增或修改 Apple 原生 App 的介面（畫面、元件、導覽、版面、配色、字體、圖示、動畫、觸覺回饋、深色模式、Liquid Glass、Widget、Live Activity、App Intents 介面）、介面審查 | `.agents/skills/apple-design/SKILL.md` |
+| 撰寫、修改或審查 Swift／SwiftUI 程式（含修 bug、新功能） | `.agents/skills/swiftui-pro/SKILL.md` |
+| 介面廉價、AI 感、要「去 AI 味」；做網頁、HTML artifact、Figma | `.agents/skills/de-ai-ui/SKILL.md` |
+
+- 先完整讀 SKILL.md，再照它的說明只載入需要的 `references/`；同時碰到好幾種就都讀（改 SwiftUI 畫面＝`apple-design`＋`swiftui-pro`）。回覆時用一句話說讀了哪些 Skill。
+- Skill 的建議是檢查標準，不是改程式的授權：只改任務範圍內的東西，範圍外的問題（例如舊 API）列給使用者決定。
+- **優先順序（衝突時上面的贏）**：① 使用者這次明確的要求、這份文件記錄的專案限制與使用者決定（SideStore、不加第三方套件、各 App 的 Swift 語言模式與最低 iOS 版本、已選定的配色主題與介面）；使用者要求違反 HIG 時照做，但先說明違反哪一條 ② **Apple HIG：Apple 原生 App 的最高設計規範** ③ `apple-design` ④ `swiftui-pro` ⑤ `de-ai-ui`。
+- `apple-design` 沒附 Apple 的 HIG 原文（Apple 的文字不在 MIT 範圍、repo 是公開的，不轉載）；需要原文時讀 `https://developer.apple.com/design/human-interface-guidelines/<頁面名稱>`。
+- `de-ai-ui` 是為網頁寫的，用在原生 App 時只用不違反 HIG 的部分：系統字型＋Dynamic Type（不指定 Inter、MiSans 等）、SF Symbols（不換 Lucide）、`.monospacedDigit()`、系統間距與同心圓角（不硬套 8px 栅格）、各 App 自己的配色檔、Liquid Glass 只在控制層；它的詞庫是簡體，寫出來一律繁體中文台灣用語。
+- `apple-design` 說「不要 App 內外觀切換」：Recap、EnRecall、Ledger 的配色主題是使用者要的，不要移除。`swiftui-pro` 預設 iOS 27／Swift 6.4：不要因此改任何 App 的 deployment target 或 Swift 語言模式。
+- 新增 Skill：放 `.agents/skills/<名稱>/`，`ln -s ../../.agents/skills/<名稱> .claude/skills/<名稱>`，再把觸發時機加進 `AGENTS.md`、`CLAUDE.md`、`GEMINI.md`。不要全域安裝、不要在 `.claude/skills/` 放第二份、不要直接改上游檔案。
+
 ## 分支：所有 App 都在 main
 
 2026-11-08 起，所有 App 都已合併進 `main`，各自在自己的資料夾。下表的「App 分支」是合併當下的快照，之後不會自動更新；新工作直接從 `main` 開分支、改完開 PR 合回 `main`。
@@ -185,7 +205,7 @@ AI 截圖管理（對標 Pixel Screenshots），完全離線：PhotoKit 同步�
 - **使用者不付費 API**（包括 Claude API）。可以用 Apple 裝置端模型（Foundation Models）、Gemini 免費額度、Groq 免費額度。例外：EnRecall 的助理是使用者 2026-11-23 自己要求改用 Claude API 的
 - 盡量用 Apple 原生框架，不加第三方套件（例外要先問使用者，例如 PulsoIcon）
 - App 圖示用 Icon Composer 格式（`AppIcon.icon`，Liquid Glass）
-- 使用者喜歡 Apple 原生、HIG 風格的介面，不要「AI 感」
+- 使用者喜歡 Apple 原生、HIG 風格的介面，不要「AI 感」。**Apple HIG 是所有原生 App 的最高設計規範**；動介面前先讀 `apple-design` Skill（見上方「Agent Skills」）
 - 動畫要有目的（回饋、引導、維持空間脈絡），時間要短，而且可以中斷（用 SwiftUI 的 spring／`withAnimation`，不要用固定延遲串動畫）
 - 方向用 leading／trailing，不要用 left／right；有方向性的圖示（返回、播放進度、箭頭）要能在 RTL 語系鏡像。數字、金額、日期與時間軸用 `formatted()`／`FormatStyle` 依語系處理，不要手動拼字串
 - 觸覺回饋用系統的 `sensoryFeedback`／`UIFeedbackGenerator`（success、warning、error、selection、impact），要跟視覺事件同步，不要過度使用
