@@ -1,0 +1,116 @@
+# 品質檢查（docs/quality/README.md、docs/adr/0002、0003）
+# - PR 與 push：只檢查這次新增或修改的行（舊程式的問題不會讓它失敗）
+# - 每週一與手動：全 repo 審計，跟 docs/quality/baseline.json 比較
+# 只讀權限、不用 secrets、不發佈：Fork 來的 PR 也能安全地跑。
+name: Quality
+
+on:
+  pull_request:
+  push:
+    branches: ["**"]
+  schedule:
+    - cron: "17 1 * * 1" # 每週一 09:17（台北）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+env:
+  RUFF_VERSION: "0.16.9"
+  ZIZMOR_VERSION: "1.33.1"
+  JSCPD_VERSION: "4.3.0"
+  GITLEAKS_VERSION: "v8.28.0"
+  ACTIONLINT_VERSION: "v1.7.7"
+
+jobs:
+  check:
+    name: 檢查新增的程式
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false
+
+      - name: 安裝工具
+        # 版本都固定在最上面的 env；不用第三方 action 安裝
+        run: | # zizmor: ignore[adhoc-packages]
+          python -m pip install --disable-pip-version-check --quiet "ruff==$RUFF_VERSION" "zizmor==$ZIZMOR_VERSION"
+          npm install --global --no-audit --no-fund "jscpd@$JSCPD_VERSION"
+          go install "github.com/zricethezav/gitleaks/v8@$GITLEAKS_VERSION"
+          go install "github.com/rhysd/actionlint/cmd/actionlint@$ACTIONLINT_VERSION"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: 工具版本
+        run: python3 scripts/quality/quality.py tools
+
+      - name: 品質工具的單元測試
+        run: python3 -m unittest discover -s scripts/quality/tests
+
+      - name: 檢查新增或修改的行
+        env:
+          # PR：跟 PR 的 base 比；push 到 main：跟上一個 commit 比；其他分支：跟 main 的分岔點比
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.ref == 'refs/heads/main' && github.event.before || '') }}
+        run: |
+          ARGS=(--github)
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            ARGS+=(--base "$BASE")
+          fi
+          python3 scripts/quality/quality.py check "${ARGS[@]}"
+
+  audit:
+    name: 全 repo 審計
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false
+
+      - name: 安裝工具
+        # 版本都固定在最上面的 env；不用第三方 action 安裝
+        run: | # zizmor: ignore[adhoc-packages]
+          python -m pip install --disable-pip-version-check --quiet "ruff==$RUFF_VERSION" "zizmor==$ZIZMOR_VERSION"
+          npm install --global --no-audit --no-fund "jscpd@$JSCPD_VERSION"
+          go install "github.com/zricethezav/gitleaks/v8@$GITLEAKS_VERSION"
+          go install "github.com/rhysd/actionlint/cmd/actionlint@$ACTIONLINT_VERSION"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: 審計並跟基準比較
+        run: |
+          python3 scripts/quality/quality.py audit --compare docs/quality/baseline.json > audit.md
+          cat audit.md >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/quality/quality.py audit --json > audit.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quality-audit
+          path: |
+            audit.md
+            audit.json
+          retention-days: 30

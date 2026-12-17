@@ -1,0 +1,26 @@
+# 編輯器共用格式（Xcode 16+、VS Code、Cursor、JetBrains 都會讀）。說明：docs/quality/README.md
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{yml,yaml,json,toml}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.{patch,diff}]
+trim_trailing_whitespace = false
+insert_final_newline = unset
+
+# 上游原文，不要重新排版
+[.agents/skills/**]
+trim_trailing_whitespace = unset
+insert_final_newline = unset
+indent_size = unset

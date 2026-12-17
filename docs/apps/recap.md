@@ -1,0 +1,25 @@
+# Recap（`Recap/`）
+
+> 改這個 App 前先讀這份；共用規則（工作流程、品質檢查、限制）在根目錄 `AGENTS.md`。
+> 內容是 2026-12-17 從 `CLAUDE.md` 原文搬來的，之後這個 App 的現況只更新這裡。
+
+- 原始碼：`Recap/`
+- Workflow：`.github/workflows/recap.yml`
+- 更新日誌：`Recap/Recap/Views/ChangelogView.swift`（每次更新加一筆，同步改 `project.yml` 的 `MARKETING_VERSION`）
+
+## 現況與決定
+
+全天錄音 → 裝置端轉文字 → AI 每日摘要，加上課堂模式。
+- 背景錄音（AVAudioEngine，5 分鐘一段 m4a，中斷自動恢復）、SpeechAnalyzer 轉錄、Foundation Models 分段摘要 → 每日 Recap
+- 課堂模式：英文即時字幕＋中文即時翻譯；中文課只錄音，下課後轉錄。課表（使用者自己貼上，不要寫死在程式裡，repo 是公開的）決定科目，課後筆記
+- AI 供應者：Apple 裝置端 / Gemini（免費額度）/ **Claude**（1.2.0，使用者 2026-12-02 要求；用使用者自己在 App 輸入的 API Key，存鑰匙圈，不進 repo／IPA）；Groq Whisper（免費額度，有每日分鐘上限）提升辨識。Claude：`AI/ClaudeClient.swift`，URLSession 直接打 Messages API（串流 SSE），模型 `claude-sonnet-5-5`（使用者指定）；簡單摘要（最近 N 分鐘重點、每段錄音重點、追問關鍵詞）用 `AIConfig.$light` 切到 `claude-haiku-5-5`（使用者 2026-12-02 指定，Haiku 不送 fallbacks）；「最近 N 分鐘重點」再按一次只送上次之後的新內容（`QuickRecap` 記住上次整理到哪），只送逐字稿文字、不送音檔；`AIConfig.cloudGenerate` 依供應者分派，`usesCloud` = Gemini 或 Claude；追問帶入上限 `askContextTokens`（設定可調）；用量累計 `ClaudeUsage`
+- 追問（附引用來源；1.5.0 起 `Views/AskView.swift` 版面照 EnRecall 助理：主色漸層、空白時一句話、依範圍換的建議列、玻璃輸入列，標題切範圍）、Siri App Intents、Live Activity／動態島（widget extension `com.eason3436.recap.widget`）、匯入音訊、完整備份還原（`.recapbackup`）、更新紀錄頁 `Views/ChangelogView.swift`（每次更新加一筆）
+- 舊的 Muse／Supabase 同步（`Recap/supabase/schema.sql`）1.9.0 已移除，只剩 `recap_claim` 綁 Token 還在用（AI Hub 同步）
+- 介面（1.1.0，2026-12-02 依設計畫布的合併版，連結在 AI Hub `project.toolbox_repo`）：今天頁＝深色錄音卡＋一天色帶（`DayRibbon`）＋Recap＋待辦／下一節課＋追問，時間軸是一張張卡片（`MomentCard`，待辦直接加提醒事項／行事曆，課堂也在時間軸）；上課畫面「閱讀／字幕」兩種模式（`LectureLiveView`，預設在設定 → 外觀）；即時字幕時螢幕不熄（`isIdleTimerDisabled`），15 秒沒碰進專注畫面（藏導覽列／分頁列／控制列，只留字幕＋摘要鍵，`Theme.oled` 純黑）；課堂的最近 N 分鐘重點會整理「老師提問」（`LectureQA`，英文問題附英文答）；紀錄頁最上面熱度月曆（`ActivityCalendar`）。元件在 `Views/DayViews.swift`
+- 配色：`Views/Theme.swift`（`AppPalette` 9 組、淺色／深色各一套，跟 EnRecall 同一批色票；`ThemeStore` 存 UserDefaults；畫面用 `Theme.bg/card/accent/hero/lecture/rec…`，顏色只寫在這個檔案）。List／Form 用 `.themedList()`＋各 Section `.listRowBackground(Theme.card)`
+- iOS 27、**Swift 5 語言模式**（刻意選的，避免音訊 tap callback 的 Swift 6 isolation crash）
+- 1.5.1：裝在 LiveContainer 裡時，錄音的即時動態改用 LC 的通用格式（`Services/LiveActivityManager.swift`＋`Services/LCLiveActivityAttributes.swift` 副本），沒有暫停／停止按鈕，點了打開 Recap
+- 1.7.0（使用者 2026-12-06 的「逐字稿校正、多錄音檔及提醒事項移除」規劃書）：**Claude 逐句校正**（`AI/TranscriptCorrector.swift`）：結構化輸出 `{segments:[{id,text,review}]}`，片段 ID 日常＝行號、課堂＝`LiveLine.id`，依 token 分批（前後文唯讀）、驗證 ID 完整、改太多就留原文標待核對；批次結果快取在 Caches/Corrections（重試不重複付費）；`CorrectionInfo` 記版本（`transcriptRevision` 雜湊）、模型、時間、jobID，原文改了舊結果作廢。原文 `transcript`／`LiveLine.source` 永遠不覆蓋，校正寫在 `correctedTranscript`（一行對一行）／`LiveLine.corrected`。只用 Claude（`ProcessingQueue.autoCorrect`＝Claude＋設定開＋`CorrectionConsent` 同意過），Claude 校正接手後不再跑舊的 Gemini／裝置端整段改寫。**多錄音檔課堂**：`ImportAudioView` 多選、暫存區、拖動排序、取消不建資料；`AudioPart` 加 `name`／`transcribed`／`error`，首尾相接（`AudioImporter.layout`），`Lecture.locate` 累計時間 → 檔案；每個檔案各自轉文字、單獨重試（`retryPart`），有失敗時 `LectureSummary.incomplete`；`LecturePlayerModel` 串播。**移除提醒事項**（EventKit reminders、權限說明、`AddTodoToRemindersIntent`），行事曆保留。測試 `Tests/CorrectionTests.swift`。1.7.1（使用者要求逐字稿乾淨）：校正規則第 2 版（`TranscriptCorrector.rulesVersion`，`CorrectionInfo.rules`）：全形標點、刪口頭禪／重複／雜訊（整句雜訊回空字串＝`LiveLine.isCleared`，日常是空行，顯示和摘要都跳過；變短不擋、變長太多才擋；一批七成以上被清空才算失敗）；review 只標重要但不確定的詞，問號點了有說明（`ReviewMark`）
+- 1.8.0（AI Hub 任務 `ai-hub:collab:ios:recap:sync-to-aihub`，2026-12-16）：**同步課堂到 AI Hub**。後端是 AI Hub 那個 Supabase 專案的 Edge Function `recap-sync`（另一個 AI 部署，規格在 AI Hub 任務 ac4e3f2b 的 checkpoint）；App 用「設定 → AI Hub 同步」的 `syncServerURL`＋鑰匙圈 `syncToken`（X-Recap-Token；1.9.0 以前在「Muse 同步」）組出 `<專案>/functions/v1/recap-sync`，網址和 Token 不進 repo。`Services/AIHubPayload.swift`（純 Foundation，白名單欄位：只送課堂，不送音檔、原文 `transcript`、日常錄音；校正版＝Claude 逐句校正且 `correctionIsCurrent`，`transcript_version`＝`claude-rules<N>-src<原文版本>`，沒有就送舊的合併稿 `recap-merged-v1`；`lecture_note`＝`richNotes` 經 `AI/NotesMarkdown.swift` 轉 Markdown，沒有就用重點；錄音 ID 找不到用 `lecture:<UUID>`）、`Services/AIHubSync.swift`（內容雜湊去重、一批最多 20 堂、批次被拒改逐堂、401／4xx／5xx／離線分開處理，狀態存 UserDefaults `aihubSync.*`，刪音檔前記住錄音 ID）、`Views/AIHubSyncViews.swift`（設定 → AI Hub 同步：自動同步開關 `aihubAutoSync` 預設關、測試連線 GET /status、補傳；課堂頁最下面單堂同步）。`ProcessingQueue.runLoop` 結束時 `autoSync()`。測試 `Tests/AIHubSyncTests.swift`（純邏輯也能在 Linux 跑：把 `NotesMarkdown.swift`、`AIHubPayload.swift` 和測試放進暫時的 SwiftPM 套件）
+- 1.9.0（使用者 2026-12-16 要求）：**移除詳細課程筆記**（`RichNotes.generate`、`buildRichNotes`、「重新製作詳細筆記」、「用其他 AI 做筆記」匯出／匯入都刪了），課堂只整理重點摘要；`RichNotes.swift` 只剩顯示舊筆記（`richNotes`／`claudeNotes`／`claudeRecap` 欄位留著，舊課還看得到，不要再加回產生筆記）。**移除 Muse 同步**（RecapSync.swift 刪掉、`syncEnabled`／`canSync` 刪掉、AI 供應者 `.muse` 刪掉，存的 "muse" 讀回來變 Apple）；Supabase 專案網址、publishable key、連線（`rpc/recap_claim` 綁 Token）搬到「設定 → AI Hub 同步」（`AIHubSync.connect`），UserDefaults／鑰匙圈的鍵名（`syncServerURL`、`syncAPIKey`、`syncToken`）沒換。**中文課（只錄音）的「最近 15 分鐘重點」**：`QuickRecap.recordedLectureText` 先 `flushCurrentSegment()`（課堂模式也可以，這堂課會多一個音檔），把最近 N 分鐘錄音用 `AudioClipper` 切成 5 分鐘一段、同時 3 段在裝置上轉文字（`QuickChunk`），再送摘要；再按一次只轉上次之後的錄音（`lastAudioEnd`）。快速逐字稿不存進課堂，下課後照常完整轉文字
+- HealthMi 曾經內嵌在 Recap，已移除（免費帳號拿不到 HealthKit 權限），除非使用者要求不要加回去

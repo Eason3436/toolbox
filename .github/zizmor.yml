@@ -1,0 +1,9 @@
+# zizmor（GitHub Actions 資安檢查）設定。說明：docs/quality/README.md
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # GitHub 官方 action 可以用版本標籤；其他第三方一律釘 commit SHA。
+        actions/*: ref-pin
+        github/*: ref-pin
+        "*": hash-pin
