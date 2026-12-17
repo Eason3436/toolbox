@@ -57,7 +57,9 @@ jobs:
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - name: 工具版本
-        run: python3 scripts/quality/quality.py tools
+        run: |
+          swift --version || true
+          python3 scripts/quality/quality.py tools
 
       - name: 品質工具的單元測試
         run: python3 -m unittest discover -s scripts/quality/tests

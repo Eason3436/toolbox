@@ -135,10 +135,16 @@ def read_text(path: str) -> str | None:
 
 
 def which(tool: str) -> str | None:
-    """找外部工具：PATH、QUALITY_TOOLS_DIR、Linux 上的 /opt/swift。"""
+    """找外部工具：QUALITY_TOOLS_DIR、/opt/swift、PATH；
+    swift-format 另外找 swift 本體旁邊（GitHub 的 ubuntu runner 只把 swift 放進 PATH）。"""
     extra = [os.environ.get("QUALITY_TOOLS_DIR", ""), "/opt/swift/usr/bin"]
     path = os.pathsep.join([p for p in extra if p] + [os.environ.get("PATH", "")])
-    return shutil.which(tool, path=path)
+    found = shutil.which(tool, path=path)
+    if not found and tool.startswith("swift-"):
+        swift = shutil.which("swift", path=path)
+        if swift:
+            found = shutil.which(tool, path=str(Path(swift).resolve().parent))
+    return found
 
 
 # ---------------------------------------------------------------- Swift
