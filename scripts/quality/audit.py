@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 
 from common import (
-    APPS, IDENTIFIER, ROOT, SYNCED_COPIES, App, app_for, doc_path_problems, git, is_test,
+    APPS, DOC_PATH_SKIP, IDENTIFIER, ROOT, SYNCED_COPIES, App, app_for, doc_path_problems, git, is_test,
     is_vendored, read_text, swift_code_only, tracked_files, which,
 )
 
@@ -453,8 +453,7 @@ def synced_copies() -> list[dict]:
 def stale_doc_paths() -> list[str]:
     files = tracked_files()
     stale = []
-    # .agents/README.md 在講上游 repo 的檔案，不檢查
-    for doc in (p for p in files if p.endswith(".md") and not p.startswith(".agents/")):
+    for doc in (p for p in files if p.endswith(".md") and not p.startswith(DOC_PATH_SKIP)):
         for line, token in doc_path_problems(read_text(doc) or "", files):
             stale.append(f"{doc}:{line} `{token}`")
     return sorted(set(stale))

@@ -241,7 +241,12 @@ _DOC_TOKEN = re.compile(r"`([^`\s]+)`")
 # 只看原始碼與設定檔；.json 多半是執行期或後端的資料檔，不在 repo 裡
 _DOC_EXTENSIONS = (".swift", ".yml", ".yaml", ".md", ".py", ".ts", ".sql", ".patch", ".toml", ".sh", ".entitlements")
 # 由 CI 或 XcodeGen 產生、不在 repo 裡的檔案
-_DOC_GENERATED = {"Secrets.xcconfig", "Info.plist", "test.log", "build.log", "ui-test.log", "build-test.log"}
+_DOC_GENERATED = {"Secrets.xcconfig", "Info.plist", "test.log", "build.log", "ui-test.log", "build-test.log",
+                  "baseline.md", "baseline.json"}  # 後兩個由 quality.py audit --write 產生
+
+
+# 不檢查文件路徑的 Markdown：上游原文（.agents/ 在講上游 repo 的檔案）、審計自動產生的報告（會引用失效路徑）
+DOC_PATH_SKIP: tuple[str, ...] = (".agents/", "docs/quality/baseline.md")
 
 
 def doc_path_problems(text: str, files: list[str]) -> list[tuple[int, str]]:

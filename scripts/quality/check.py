@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from common import (
-    APPS, ROOT, SYNCED_COPIES, app_for, doc_path_problems, git, is_test, is_vendored,
+    APPS, DOC_PATH_SKIP, ROOT, SYNCED_COPIES, app_for, doc_path_problems, git, is_test, is_vendored,
     read_text, swift_code_only, tracked_files, which,
 )
 
@@ -332,7 +332,7 @@ AGENTS_MD_LIMIT = 32 * 1024  # Codex 的 project_doc_max_bytes 預設值
 
 
 def doc_rules(change: Change, files: list[str]) -> list[Finding]:
-    if not change.path.endswith(".md") or is_vendored(change.path):
+    if not change.path.endswith(".md") or is_vendored(change.path) or change.path.startswith(DOC_PATH_SKIP):
         return []
     out = [Finding(change.path, n, "DOC901", f"`{token}` 不存在：改成正確路徑，或東西已刪就更新文件")
            for n, token in doc_path_problems(change.text or "", files) if n in change.added]

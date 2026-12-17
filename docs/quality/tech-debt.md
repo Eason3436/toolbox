@@ -58,7 +58,7 @@
 
 ### TD-08　強制解包、`try!`、隱式解包
 
-- 非測試程式：強制解包 126（Ledger 33、LedgerMagnet 28、Toolbox 15、DrivePlayer 13、AI Hub 12、Recap 12、Atmos 7…）、`try!` 13、隱式解包 2。
+- 非測試程式：強制解包 125（Ledger 33、LedgerMagnet 28、Toolbox 15、DrivePlayer 13、AI Hub 12、Recap 12、Atmos 7…）、`try!` 13、隱式解包 2。
 - 建議：改到那一行時順便改（新的已經被 SW301／SW303／SW304 擋）。
 
 ### TD-09　下層引用畫面的型別
@@ -78,7 +78,7 @@
 
 ### TD-12　沒用到的程式
 
-- 確認過的：AI Hub `LoginView` 的 `backend`、Recap `TodayView` 的 `SegmentRow`／`LectureRow`、EnRecall `ExamCountsLine`。另有 27 個只出現一次的私有成員（沒逐一確認，可能是 SwiftUI 用反射或字串用到）。
+- 確認過的：AI Hub `LoginView` 的 `backend`、Recap `TodayView` 的 `SegmentRow`／`LectureRow`、EnRecall `ExamCountsLine`。另有 15 個只出現一次的私有成員（沒逐一確認：property wrapper，例如 `@UIApplicationDelegateAdaptor`、`@Environment`，只宣告也有作用）。
 - 建議：刪之前在 CI 編譯確認；一次一個 App。
 
 ### TD-13　Python 腳本的 ruff 問題
@@ -109,7 +109,7 @@
 
 ### TD-18　需要留意的並行寫法
 
-- `Task.detached` 31、`@unchecked Sendable` 25、`nonisolated(unsafe)` 8、`DispatchQueue` 11、`String(format:)` 43。
+- `Task.detached` 31、`@unchecked Sendable` 25、`nonisolated(unsafe)` 8、`DispatchQueue` 11、`String(format:)` 46（各 App 的數字在 `docs/quality/baseline.md`）。
 - 建議：哪天要把某個 Swift 5 的 App 改成 Swift 6 模式時一起看（改語言模式要使用者同意）；新的 `@unchecked Sendable` 要寫原因（SW306）。
 
 ### TD-19　Edge Function 的 TypeScript 沒有 lint
