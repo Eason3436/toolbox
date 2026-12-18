@@ -27,3 +27,12 @@ __pycache__/
 *.pyc
 # 品質工具（scripts/quality/install_tools.sh 用 npm ci 裝的 jscpd）
 scripts/quality/jscpd/node_modules/
+# impeccable Skill（.agents/skills/impeccable）：引擎執行檔與工作暫存，不進 repo（見 .agents/README.md）
+**/skills/impeccable/scripts/bin/
+**/.impeccable/config.local.json
+**/.impeccable/hook.cache.json
+**/.impeccable/hook.pending.json
+**/.impeccable/*.png
+**/.impeccable/review/
+**/.impeccable/questions/
+**/.impeccable/live/
