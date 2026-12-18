@@ -48,3 +48,4 @@
 | [0004](0004-leave-release-workflows.md) | 這次不改既有的發佈 workflow | 已採用 |
 | [0005](0005-independent-apps.md) | 各 App 是獨立專案，不建共用模組（補記） | 已採用 |
 | [0006](0006-swiftdata-store-location.md) | SwiftData 一定指定檔案位置（補記） | 已採用 |
+| [0007](0007-impeccable-skill-scripts.md) | Impeccable Skill 連同上游腳本一起收進 repo | 已採用 |
