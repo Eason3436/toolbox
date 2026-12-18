@@ -1,0 +1,1194 @@
+{
+ "apps": {
+  "AIHub": {
+   "code_lines": 19134,
+   "files": 97,
+   "large_files": [
+    {
+     "lines": 1049,
+     "path": "AIHub/Packages/HubKit/Sources/HubKit/Models/CollaborationTask.swift"
+    },
+    {
+     "lines": 758,
+     "path": "AIHub/AIHub/Features/MemoryGraph/MemoryGraphView.swift"
+    },
+    {
+     "lines": 732,
+     "path": "AIHub/AIHub/Features/Tasks/CollaborationTaskDetailView.swift"
+    },
+    {
+     "lines": 623,
+     "path": "AIHub/AIHub/Features/Agents/AgentManageView.swift"
+    },
+    {
+     "lines": 622,
+     "path": "AIHub/AIHub/Debug/FixtureMemories.swift"
+    },
+    {
+     "lines": 615,
+     "path": "AIHub/AIHub/Features/Tasks/TaskCenterView.swift"
+    },
+    {
+     "lines": 594,
+     "path": "AIHub/AIHub/Features/Memories/MemoryLibraryView.swift"
+    },
+    {
+     "lines": 580,
+     "path": "AIHub/Packages/HubKit/Sources/HubKit/Models/AgentManagement.swift"
+    },
+    {
+     "lines": 539,
+     "path": "AIHub/Packages/HubKit/Sources/HubKit/Models/Memory.swift"
+    }
+   ],
+   "lines": 21989,
+   "risks": {
+    "dispatch_queue": 0,
+    "fatal_error": 0,
+    "force_cast": 0,
+    "force_try": 0,
+    "foreground_color": 0,
+    "nonisolated_unsafe": 0,
+    "print": 0,
+    "sleep_nanoseconds": 0,
+    "string_format": 0,
+    "task_detached": 2,
+    "unchecked_sendable": 5
+   },
+   "settings": {
+    "deployment_target": "26.0",
+    "marketing_version": "0.6.0",
+    "remote_packages": [],
+    "strict_concurrency": "complete",
+    "swift_version": "6.0"
+   },
+   "test_cases": 267,
+   "test_files": 15,
+   "test_lines": 4927
+  },
+  "Atmos": {
+   "code_lines": 3222,
+   "files": 33,
+   "large_files": [],
+   "lines": 3969,
+   "risks": {
+    "dispatch_queue": 0,
+    "fatal_error": 0,
+    "force_cast": 0,
+    "force_try": 0,
+    "foreground_color": 0,
+    "nonisolated_unsafe": 0,
+    "print": 0,
+    "sleep_nanoseconds": 0,
+    "string_format": 2,
+    "task_detached": 0,
+    "unchecked_sendable": 2
+   },
+   "settings": {
+    "deployment_target": "26.0",
+    "marketing_version": "0.1.0",
+    "remote_packages": [],
+    "strict_concurrency": null,
+    "swift_version": "5.0"
+   },
+   "test_cases": 57,
+   "test_files": 8,
+   "test_lines": 816
+  },
+  "DrivePlayer": {
+   "code_lines": 9911,
+   "files": 63,
+   "large_files": [
+    {
+     "lines": 932,
+     "path": "DrivePlayer/Packages/Core/Sources/Core/TrueHD/TrueHDDecoder.swift"
+    },
+    {
+     "lines": 759,
+     "path": "DrivePlayer/App/UI/Detail/DetailComponents.swift"
+    },
+    {
+     "lines": 611,
+     "path": "DrivePlayer/App/Player/PlayerView.swift"
+    }
+   ],
+   "lines": 11672,
+   "risks": {
+    "dispatch_queue": 0,
+    "fatal_error": 3,
+    "force_cast": 0,
+    "force_try": 2,
+    "foreground_color": 0,
+    "nonisolated_unsafe": 1,
+    "print": 0,
+    "sleep_nanoseconds": 0,
+    "string_format": 2,
+    "task_detached": 1,
+    "unchecked_sendable": 3
+   },
+   "settings": {
+    "deployment_target": "18.0",
+    "marketing_version": "0.6.1",
+    "remote_packages": [
+     {
+      "name": "GoogleSignIn",
+      "pin": "version",
+      "url": "https://github.com/google/GoogleSignIn-iOS"
+     }
+    ],
+    "strict_concurrency": "complete",
+    "swift_version": "6.0"
+   },
+   "test_cases": 100,
+   "test_files": 7,
+   "test_lines": 1065
+  },
+  "EnRecall": {
+   "code_lines": 17553,
+   "files": 103,
+   "large_files": [
+    {
+     "lines": 904,
+     "path": "EnRecall/EnRecall/Features/Dictionary/WordDetailSheet.swift"
+    },
+    {
+     "lines": 771,
+     "path": "EnRecall/EnRecall/Features/Review/ReviewView.swift"
+    },
+    {
+     "lines": 741,
+     "path": "EnRecall/EnRecall/Features/Assistant/ChatComponents/ToolCards.swift"
+    },
+    {
+     "lines": 635,
+     "path": "EnRecall/EnRecall/Features/Exam/ExamListDetailView.swift"
+    },
+    {
+     "lines": 579,
+     "path": "EnRecall/EnRecall/Features/Home/HomeView.swift"
+    },
+    {
+     "lines": 540,
+     "path": "EnRecall/EnRecall/Features/Handout/HandoutView.swift"
+    },
+    {
+     "lines": 533,
+     "path": "EnRecall/EnRecall/Services/Handout/HandoutHTML.swift"
+    },
+    {
+     "lines": 516,
+     "path": "EnRecall/EnRecall/Features/Quiz/QuizView.swift"
+    }
+   ],
+   "lines": 21571,
+   "risks": {
+    "dispatch_queue": 0,
+    "fatal_error": 0,
+    "force_cast": 0,
+    "force_try": 6,
+    "foreground_color": 0,
+    "nonisolated_unsafe": 0,
+    "print": 1,
+    "sleep_nanoseconds": 0,
+    "string_format": 3,
+    "task_detached": 9,
+    "unchecked_sendable": 1
+   },
+   "settings": {
+    "deployment_target": "27.0",
+    "marketing_version": "0.31.0",
+    "remote_packages": [
+     {
+      "name": "Libraries.dev",
+      "pin": "branch",
+      "url": "https://github.com/Jakubantalik/Libraries.dev"
+     }
+    ],
+    "strict_concurrency": null,
+    "swift_version": "5.0"
+   },
+   "test_cases": 92,
+   "test_files": 5,
+   "test_lines": 1821
+  },
+  "HealthMi": {
+   "code_lines": 0,
+   "files": 0,
+   "large_files": [],
+   "lines": 0,
+   "risks": {},
+   "settings": {},
+   "test_cases": 0,
+   "test_files": 0,
+   "test_lines": 0
+  },
+  "Ledger": {
+   "code_lines": 14710,
+   "files": 64,
+   "large_files": [
+    {
+     "lines": 755,
+     "path": "Ledger/Ledger/Views/Accounts/AccountsView.swift"
+    },
+    {
+     "lines": 666,
+     "path": "Ledger/Ledger/Views/Calendar/SpendingInsightView.swift"
+    },
+    {
+     "lines": 593,
+     "path": "Ledger/Ledger/Views/Components/ChartCards.swift"
+    },
+    {
+     "lines": 588,
+     "path": "Ledger/Ledger/Models/Models.swift"
+    },
+    {
+     "lines": 584,
+     "path": "Ledger/Ledger/Views/Assets/AssetDetailView.swift"
+    },
+    {
+     "lines": 522,
+     "path": "Ledger/Ledger/Views/Transactions/MerchantViews.swift"
+    },
+    {
+     "lines": 518,
+     "path": "Ledger/Ledger/Views/Transactions/EntryEditor.swift"
+    }
+   ],
+   "lines": 16684,
+   "risks": {
+    "dispatch_queue": 5,
+    "fatal_error": 1,
+    "force_cast": 0,
+    "force_try": 0,
+    "foreground_color": 0,
+    "nonisolated_unsafe": 0,
+    "print": 0,
+    "sleep_nanoseconds": 0,
+    "string_format": 7,
+    "task_detached": 1,
+    "unchecked_sendable": 0
+   },
+   "settings": {
+    "deployment_target": "27.0",
+    "marketing_version": "1.17.0",
+    "remote_packages": [
+     {
+      "name": "SVGPath",
+      "pin": "version",
+      "url": "https://github.com/nicklockwood/SVGPath.git"
+     },
+     {
+      "name": "Libraries.dev",
+      "pin": "branch",
+      "url": "https://github.com/Jakubantalik/Libraries.dev"
+     }
+    ],
+    "strict_concurrency": null,
+    "swift_version": "5.0"
+   },
+   "test_cases": 25,
+   "test_files": 2,
+   "test_lines": 315
+  },
+  "LedgerMagnet": {
+   "code_lines": 14979,
+   "files": 67,
+   "large_files": [
+    {
+     "lines": 755,
+     "path": "LedgerMagnet/Ledger/Views/Accounts/AccountsView.swift"
+    },
+    {
+     "lines": 666,
+     "path": "LedgerMagnet/Ledger/Views/Calendar/SpendingInsightView.swift"
+    },
+    {
+     "lines": 593,
+     "path": "LedgerMagnet/Ledger/Views/Components/ChartCards.swift"
+    },
+    {
+     "lines": 588,
+     "path": "LedgerMagnet/Ledger/Models/Models.swift"
+    },
+    {
+     "lines": 584,
+     "path": "LedgerMagnet/Ledger/Views/Assets/AssetDetailView.swift"
+    },
+    {
+     "lines": 522,
+     "path": "LedgerMagnet/Ledger/Views/Transactions/MerchantViews.swift"
+    },
+    {
+     "lines": 518,
+     "path": "LedgerMagnet/Ledger/Views/Transactions/EntryEditor.swift"
+    },
+    {
+     "lines": 504,
+     "path": "LedgerMagnet/Ledger/Views/Settings/SettingsView.swift"
+    }
+   ],
+   "lines": 16996,
+   "risks": {
+    "dispatch_queue": 5,
+    "fatal_error": 1,
+    "force_cast": 0,
+    "force_try": 0,
+    "foreground_color": 0,
+    "nonisolated_unsafe": 0,
+    "print": 0,
+    "sleep_nanoseconds": 0,
+    "string_format": 7,
+    "task_detached": 1,
+    "unchecked_sendable": 0
+   },
+   "settings": {
+    "deployment_target": "27.0",
+    "marketing_version": "1.17.1",
+    "remote_packages": [
+     {
+      "name": "SVGPath",
+      "pin": "version",
+      "url": "https://github.com/nicklockwood/SVGPath.git"
+     },
+     {
+      "name": "Libraries.dev",
+      "pin": "branch",
+      "url": "https://github.com/Jakubantalik/Libraries.dev"
+     }
+    ],
+    "strict_concurrency": null,
+    "swift_version": "5.0"
+   },
+   "test_cases": 20,
+   "test_files": 2,
+   "test_lines": 169
+  },
+  "LiveContainer": {
+   "code_lines": 1488,
+   "files": 6,
+   "large_files": [],
+   "lines": 1892,
+   "risks": {
+    "dispatch_queue": 0,
+    "fatal_error": 0,
+    "force_cast": 0,
+    "force_try": 0,
+    "foreground_color": 4,
+    "nonisolated_unsafe": 0,
+    "print": 0,
+    "sleep_nanoseconds": 2,
+    "string_format": 0,
+    "task_detached": 0,
+    "unchecked_sendable": 0
+   },
+   "settings": {
+    "deployment_target": "17.0",
+    "marketing_version": "1.0",
+    "remote_packages": [],
+    "strict_concurrency": null,
+    "swift_version": "5.0"
+   },
+   "test_cases": 0,
+   "test_files": 1,
+   "test_lines": 171
+  },
+  "Recap": {
+   "code_lines": 12648,
+   "files": 60,
+   "large_files": [
+    {
+     "lines": 1009,
+     "path": "Recap/Recap/Views/SettingsView.swift"
+    },
+    {
+     "lines": 915,
+     "path": "Recap/Recap/Views/LectureViews.swift"
+    },
+    {
+     "lines": 804,
+     "path": "Recap/Recap/Services/ProcessingQueue.swift"
+    },
+    {
+     "lines": 696,
+     "path": "Recap/Recap/AI/Summarizer.swift"
+    },
+    {
+     "lines": 508,
+     "path": "Recap/Recap/Views/TodayView.swift"
+    }
+   ],
+   "lines": 14785,
+   "risks": {
+    "dispatch_queue": 0,
+    "fatal_error": 0,
+    "force_cast": 0,
+    "force_try": 0,
+    "foreground_color": 0,
+    "nonisolated_unsafe": 6,
+    "print": 0,
+    "sleep_nanoseconds": 0,
+    "string_format": 9,
+    "task_detached": 5,
+    "unchecked_sendable": 4
+   },
+   "settings": {
+    "deployment_target": "27.0",
+    "marketing_version": "1.9.0",
+    "remote_packages": [
+     {
+      "name": "Libraries.dev",
+      "pin": "branch",
+      "url": "https://github.com/Jakubantalik/Libraries.dev"
+     }
+    ],
+    "strict_concurrency": null,
+    "swift_version": "5.0"
+   },
+   "test_cases": 36,
+   "test_files": 3,
+   "test_lines": 436
+  },
+  "Screenshots": {
+   "code_lines": 3372,
+   "files": 28,
+   "large_files": [],
+   "lines": 3903,
+   "risks": {
+    "dispatch_queue": 0,
+    "fatal_error": 0,
+    "force_cast": 0,
+    "force_try": 1,
+    "foreground_color": 0,
+    "nonisolated_unsafe": 1,
+    "print": 0,
+    "sleep_nanoseconds": 0,
+    "string_format": 0,
+    "task_detached": 0,
+    "unchecked_sendable": 0
+   },
+   "settings": {
+    "deployment_target": "27.0",
+    "marketing_version": "1.0.0",
+    "remote_packages": [],
+    "strict_concurrency": "complete",
+    "swift_version": "6.0"
+   },
+   "test_cases": 22,
+   "test_files": 1,
+   "test_lines": 173
+  },
+  "Sweep": {
+   "code_lines": 3359,
+   "files": 32,
+   "large_files": [],
+   "lines": 3971,
+   "risks": {
+    "dispatch_queue": 1,
+    "fatal_error": 0,
+    "force_cast": 1,
+    "force_try": 2,
+    "foreground_color": 0,
+    "nonisolated_unsafe": 0,
+    "print": 0,
+    "sleep_nanoseconds": 0,
+    "string_format": 1,
+    "task_detached": 5,
+    "unchecked_sendable": 0
+   },
+   "settings": {
+    "deployment_target": "27.0",
+    "marketing_version": "1.4.0",
+    "remote_packages": [],
+    "strict_concurrency": null,
+    "swift_version": "5.0"
+   },
+   "test_cases": 16,
+   "test_files": 1,
+   "test_lines": 173
+  },
+  "Toolbox": {
+   "code_lines": 11688,
+   "files": 58,
+   "large_files": [
+    {
+     "lines": 828,
+     "path": "Toolbox/Operations/MoreMediaOperations.swift"
+    },
+    {
+     "lines": 741,
+     "path": "Toolbox/Operations/Downscale/DownscaleTranscoder.swift"
+    },
+    {
+     "lines": 657,
+     "path": "Toolbox/Operations/Documents/DocumentFormats.swift"
+    },
+    {
+     "lines": 562,
+     "path": "Toolbox/Operations/Documents/DocumentOperations.swift"
+    },
+    {
+     "lines": 553,
+     "path": "Packages/FootprintCore/Sources/FootprintCore/Repair.swift"
+    },
+    {
+     "lines": 502,
+     "path": "Toolbox/Views/Footprint/FootprintResultView.swift"
+    }
+   ],
+   "lines": 13710,
+   "risks": {
+    "dispatch_queue": 0,
+    "fatal_error": 0,
+    "force_cast": 0,
+    "force_try": 2,
+    "foreground_color": 0,
+    "nonisolated_unsafe": 0,
+    "print": 1,
+    "sleep_nanoseconds": 2,
+    "string_format": 15,
+    "task_detached": 7,
+    "unchecked_sendable": 10
+   },
+   "settings": {
+    "deployment_target": "26.0",
+    "marketing_version": "0.1.0",
+    "remote_packages": [],
+    "strict_concurrency": null,
+    "swift_version": "5.0"
+   },
+   "test_cases": 38,
+   "test_files": 3,
+   "test_lines": 608
+  }
+ },
+ "coupling": {
+  "AIHub": {
+   "cycles": [
+    [
+     "Core",
+     "DesignSystem"
+    ]
+   ],
+   "edges": {
+    "App → Core": 8,
+    "App → Debug": 1,
+    "App → DesignSystem": 3,
+    "App → Features": 12,
+    "Core → DesignSystem": 2,
+    "Debug → App": 1,
+    "Debug → Core": 2,
+    "DesignSystem → Core": 3,
+    "Features → App": 9,
+    "Features → Core": 8,
+    "Features → DesignSystem": 26
+   },
+   "lower_to_ui": [
+    "Core → DesignSystem（HubLogoMark、HubSpacing）"
+   ]
+  },
+  "Atmos": {
+   "cycles": [],
+   "edges": {
+    "App → Features": 3,
+    "App → Services": 8,
+    "Features → App": 1,
+    "Features → Services": 8,
+    "Features → Shared": 3
+   },
+   "lower_to_ui": []
+  },
+  "DrivePlayer": {
+   "cycles": [
+    [
+     "Data",
+     "Metadata",
+     "Player",
+     "UI"
+    ]
+   ],
+   "edges": {
+    "(根目錄) → Auth": 2,
+    "(根目錄) → Data": 6,
+    "(根目錄) → Drive": 1,
+    "(根目錄) → Metadata": 3,
+    "(根目錄) → Player": 2,
+    "(根目錄) → Streaming": 1,
+    "(根目錄) → UI": 4,
+    "(根目錄) → Util": 3,
+    "Auth → Util": 1,
+    "Data → Drive": 4,
+    "Data → UI": 1,
+    "Data → Util": 1,
+    "Drive → Auth": 2,
+    "Metadata → Data": 3,
+    "Player → Drive": 1,
+    "Player → Metadata": 1,
+    "Player → Streaming": 1,
+    "Player → UI": 1,
+    "Player → Util": 4,
+    "UI → (根目錄)": 1,
+    "UI → Auth": 2,
+    "UI → Data": 5,
+    "UI → Drive": 1,
+    "UI → Metadata": 2,
+    "UI → Player": 1,
+    "UI → Util": 6
+   },
+   "lower_to_ui": [
+    "Data → UI（DriveFolderRef）"
+   ]
+  },
+  "EnRecall": {
+   "cycles": [
+    [
+     "DesignSystem",
+     "Features",
+     "Models",
+     "Services"
+    ]
+   ],
+   "edges": {
+    "App → DesignSystem": 1,
+    "App → Features": 13,
+    "App → Models": 6,
+    "App → Services": 12,
+    "DesignSystem → Features": 12,
+    "DesignSystem → Models": 6,
+    "DesignSystem → Services": 10,
+    "Features → App": 4,
+    "Features → DesignSystem": 18,
+    "Features → Models": 17,
+    "Features → Services": 63,
+    "Models → Services": 1,
+    "Services → App": 1,
+    "Services → Features": 1,
+    "Services → Models": 17
+   },
+   "lower_to_ui": [
+    "Services → Features（ChatSession）"
+   ]
+  },
+  "Ledger": {
+   "cycles": [
+    [
+     "Services",
+     "Views"
+    ]
+   ],
+   "edges": {
+    "App → Intents": 1,
+    "App → Models": 5,
+    "App → Services": 7,
+    "App → Views": 11,
+    "Intents → Models": 2,
+    "Intents → Services": 3,
+    "Services → Models": 24,
+    "Services → Views": 2,
+    "Views → App": 1,
+    "Views → Models": 28,
+    "Views → Services": 26
+   },
+   "lower_to_ui": [
+    "Services → Views（AmountInputLogic、PriceRange）"
+   ]
+  },
+  "LedgerMagnet": {
+   "cycles": [
+    [
+     "Magnet",
+     "Services",
+     "Views"
+    ]
+   ],
+   "edges": {
+    "App → Intents": 1,
+    "App → Magnet": 1,
+    "App → Models": 5,
+    "App → Services": 7,
+    "App → Views": 11,
+    "Intents → Models": 2,
+    "Intents → Services": 3,
+    "Magnet → Models": 1,
+    "Magnet → Views": 2,
+    "Services → Models": 24,
+    "Services → Views": 2,
+    "Views → App": 1,
+    "Views → Magnet": 1,
+    "Views → Models": 28,
+    "Views → Services": 26
+   },
+   "lower_to_ui": [
+    "Services → Views（AmountInputLogic、PriceRange）"
+   ]
+  },
+  "Recap": {
+   "cycles": [
+    [
+     "AI",
+     "Audio",
+     "Intents",
+     "Models",
+     "Services",
+     "Speech",
+     "Views"
+    ]
+   ],
+   "edges": {
+    "AI → Models": 7,
+    "AI → Views": 1,
+    "App → Models": 3,
+    "App → Services": 4,
+    "App → Shared": 1,
+    "App → Views": 1,
+    "Audio → Models": 2,
+    "Intents → AI": 1,
+    "Intents → App": 1,
+    "Intents → Models": 7,
+    "Intents → Services": 1,
+    "Intents → Shared": 3,
+    "Intents → Views": 2,
+    "Models → AI": 5,
+    "Models → Intents": 1,
+    "Models → Views": 1,
+    "Services → AI": 16,
+    "Services → Audio": 4,
+    "Services → Intents": 1,
+    "Services → Models": 17,
+    "Services → Shared": 2,
+    "Services → Speech": 3,
+    "Speech → Audio": 2,
+    "Speech → Models": 2,
+    "Views → AI": 21,
+    "Views → App": 2,
+    "Views → Intents": 4,
+    "Views → Models": 14,
+    "Views → Services": 10,
+    "Views → Speech": 1,
+    "Widget → Shared": 5
+   },
+   "lower_to_ui": [
+    "AI → Views（SegmentRoute）",
+    "Models → Views（TimetableEntry）"
+   ]
+  },
+  "Screenshots": {
+   "cycles": [
+    [
+     "Models",
+     "Services"
+    ]
+   ],
+   "edges": {
+    "App → Models": 2,
+    "App → Services": 3,
+    "App → Shared": 1,
+    "App → Views": 1,
+    "Intents → App": 1,
+    "Intents → Services": 1,
+    "Models → Services": 1,
+    "Services → Models": 7,
+    "Services → Shared": 2,
+    "ShareExtension → Shared": 1,
+    "Views → App": 3,
+    "Views → Models": 7,
+    "Views → Services": 8,
+    "Views → Shared": 1
+   },
+   "lower_to_ui": []
+  },
+  "Sweep": {
+   "cycles": [],
+   "edges": {
+    "App → Features": 4,
+    "App → Models": 2,
+    "App → Services": 3,
+    "Features → App": 1,
+    "Features → Models": 4,
+    "Features → Services": 11,
+    "Services → Models": 4
+   },
+   "lower_to_ui": []
+  },
+  "Toolbox": {
+   "cycles": [
+    [
+     "Engine",
+     "Operations"
+    ]
+   ],
+   "edges": {
+    "App → Engine": 4,
+    "App → Views": 1,
+    "Engine → Operations": 54,
+    "Footprint → Engine": 1,
+    "Intents → Engine": 7,
+    "Operations → Engine": 10,
+    "Services → Engine": 3,
+    "Services → LiveContainer": 1,
+    "Services → Operations": 4,
+    "Views → App": 1,
+    "Views → Engine": 15,
+    "Views → Footprint": 2,
+    "Views → Operations": 4,
+    "Views → Services": 4
+   },
+   "lower_to_ui": []
+  }
+ },
+ "duplicates": {
+  "clones": 14,
+  "duplicated_lines": 989,
+  "lines": 121541,
+  "percentage": 0.81,
+  "scope": "Swift，不含 LedgerMagnet（整包複製，另列）與 vendor；最少 10 行／80 token",
+  "status": "ok",
+  "top": [
+   {
+    "a": "EnRecall/EnRecall/App/AppDatabase.swift:15",
+    "b": "Sweep/Sweep/App/AppDatabase.swift:15",
+    "lines": 49
+   },
+   {
+    "a": "AIHub/AIHub/DesignSystem/MarkdownView.swift:155",
+    "b": "Ledger/Ledger/Views/Components/Components.swift:200",
+    "lines": 45
+   },
+   {
+    "a": "Atmos/Atmos/Services/LiveContainer/LiveContainerBridge.swift:1",
+    "b": "EnRecall/EnRecall/Services/LiveContainer/LiveContainerBridge.swift:1",
+    "lines": 33
+   },
+   {
+    "a": "Screenshots/Screenshots/Services/ThumbnailService.swift:32",
+    "b": "Sweep/Sweep/Services/ImageLoader.swift:34",
+    "lines": 18
+   },
+   {
+    "a": "EnRecall/EnRecall/DesignSystem/Components/Basics.swift:258",
+    "b": "Ledger/Ledger/Views/Components/Components.swift:214",
+    "lines": 17
+   },
+   {
+    "a": "AIHub/AIHub/Features/Tasks/TaskBoardView.swift:66",
+    "b": "AIHub/AIHub/Features/Tasks/TaskCenterView.swift:331",
+    "lines": 14
+   },
+   {
+    "a": "AIHub/Packages/HubKit/Tests/HubKitTests/APIClientTests.swift:221",
+    "b": "AIHub/Packages/HubKit/Tests/HubKitTests/AgentManagementTests.swift:291",
+    "lines": 14
+   },
+   {
+    "a": "EnRecall/EnRecall/DesignSystem/Components/DetailTabs.swift:321",
+    "b": "EnRecall/EnRecall/DesignSystem/Components/DetailTabs.swift:303",
+    "lines": 14
+   },
+   {
+    "a": "Ledger/Ledger/Views/Assets/AssetDetailView.swift:298",
+    "b": "Ledger/Ledger/Views/Components/ChartCards.swift:87",
+    "lines": 14
+   },
+   {
+    "a": "DrivePlayer/App/Data/Models.swift:238",
+    "b": "DrivePlayer/App/Data/Models.swift:157",
+    "lines": 13
+   },
+   {
+    "a": "AIHub/AIHub/Features/Memories/MemoryLibraryView.swift:532",
+    "b": "AIHub/AIHub/Features/Tasks/TaskCenterView.swift:339",
+    "lines": 12
+   },
+   {
+    "a": "Recap/Recap/Views/AudioPlayerView.swift:253",
+    "b": "Recap/Recap/Views/AudioPlayerView.swift:80",
+    "lines": 12
+   },
+   {
+    "a": "AIHub/Packages/HubKit/Sources/HubKit/Models/WorkspaceDetail.swift:130",
+    "b": "AIHub/Packages/HubKit/Sources/HubKit/Models/WorkspaceDetail.swift:97",
+    "lines": 11
+   },
+   {
+    "a": "DrivePlayer/App/UI/Home/PosterGridView.swift:109",
+    "b": "DrivePlayer/App/UI/Home/PosterGridView.swift:91",
+    "lines": 11
+   }
+  ]
+ },
+ "ledger_fork": {
+  "differ": [
+   "App/LedgerApp.swift",
+   "Services/ReceiptService.swift",
+   "Views/Components/Components.swift",
+   "Views/Components/Header.swift",
+   "Views/Settings/ChangelogView.swift",
+   "Views/Settings/SettingsStyle.swift",
+   "Views/Settings/SettingsView.swift",
+   "Views/Transactions/EntriesView.swift"
+  ],
+  "only_ledger": [
+   "Services/ReceiptLayoutParser.swift"
+  ],
+  "only_magnet": [
+   "Magnet/MagnetField.swift",
+   "Magnet/MagnetMath.swift",
+   "Magnet/MagnetSettingsView.swift",
+   "Magnet/Magnetic.swift"
+  ],
+  "shared_lines": 18090,
+  "shared_swift_files": 67
+ },
+ "schema": 1,
+ "source_commit": "806b845",
+ "stale_doc_paths": [
+  "EnRecall/supabase/DEPLOY.md:203 `EnRecall/supabase/functions/enrecall-mcp/index.ts`",
+  "EnRecall/supabase/DEPLOY.md:373 `EnRecall/supabase/functions/enrecall-mcp/index.ts`"
+ ],
+ "swift_format": {
+  "per_app": {
+   "AIHub": {
+    "NeverForceUnwrap": 12
+   },
+   "Atmos": {
+    "NeverForceUnwrap": 7
+   },
+   "DrivePlayer": {
+    "NeverForceUnwrap": 13,
+    "NeverUseForceTry": 2,
+    "NeverUseImplicitlyUnwrappedOptionals": 1
+   },
+   "EnRecall": {
+    "NeverUseForceTry": 6,
+    "NeverUseImplicitlyUnwrappedOptionals": 1
+   },
+   "Ledger": {
+    "NeverForceUnwrap": 33
+   },
+   "LedgerMagnet": {
+    "NeverForceUnwrap": 28
+   },
+   "LiveContainer": {
+    "NeverForceUnwrap": 2
+   },
+   "Recap": {
+    "NeverForceUnwrap": 12
+   },
+   "Screenshots": {
+    "NeverForceUnwrap": 2,
+    "NeverUseForceTry": 1
+   },
+   "Sweep": {
+    "NeverForceUnwrap": 1,
+    "NeverUseForceTry": 2
+   },
+   "Toolbox": {
+    "NeverForceUnwrap": 15,
+    "NeverUseForceTry": 2
+   }
+  },
+  "status": "ok"
+ },
+ "synced_copies": [
+  {
+   "canonical": "LiveContainer/overlay/LiveContainerSwiftUI/LCLiveActivityAttributes.swift",
+   "copies": 3,
+   "differ": []
+  },
+  {
+   "canonical": "LiveContainer/LiveActivityWidget/LCWidgetSnapshot.swift",
+   "copies": 2,
+   "differ": []
+  }
+ ],
+ "tools": {
+  "actionlint": 0,
+  "gitleaks": [],
+  "ruff": {
+   "B905": 1,
+   "E401": 1,
+   "E741": 3,
+   "F401": 1
+  },
+  "zizmor": {
+   "artipacked（Medium）": 16,
+   "excessive-permissions（High）": 4,
+   "template-injection（High）": 2,
+   "template-injection（Informational）": 3
+  }
+ },
+ "unused": {
+  "private_examples": [
+   "AIHub/AIHub/Features/Login/LoginView.swift:11 var backend",
+   "AIHub/AIHub/Features/Memories/MemoriesView.swift:7 var store",
+   "DrivePlayer/App/UI/Home/CategoryViews.swift:107 var states",
+   "Ledger/Ledger/Views/Assets/AssetsView.swift:11 var groupNames",
+   "Ledger/Ledger/Views/Calendar/SpendingInsightView.swift:230 func miniBar",
+   "Ledger/Ledger/Views/Transactions/EntriesView.swift:30 var pieIncome",
+   "LedgerMagnet/Ledger/Views/Assets/AssetsView.swift:11 var groupNames",
+   "LedgerMagnet/Ledger/Views/Calendar/SpendingInsightView.swift:230 func miniBar",
+   "LedgerMagnet/Ledger/Views/Transactions/EntriesView.swift:30 var pieIncome",
+   "Recap/Recap/AI/LiveTranslator.swift:12 var fallbackSession",
+   "Recap/Recap/App/RecapApp.swift:5 var appDelegate",
+   "Recap/Recap/Views/ImportAudioView.swift:197 var settings",
+   "Recap/Recap/Views/LectureViews.swift:220 var subjectRow",
+   "Recap/Widget/RecapWidgets.swift:77 func symbol",
+   "Toolbox/Services/PhotoLibrary.swift:4 class Box"
+  ],
+  "private_unused": 15,
+  "type_examples": [
+   "EnRecall/EnRecall/Features/Exam/ExamComponents.swift:107 struct ExamCountsLine",
+   "Recap/Recap/Views/TodayView.swift:454 struct SegmentRow",
+   "Recap/Recap/Views/TodayView.swift:486 struct LectureRow"
+  ],
+  "type_unused": 3
+ },
+ "workflows": {
+  "aihub.yml": {
+   "permissions": "contents: write",
+   "publishes_from_any_branch": false,
+   "soft_fail_steps": [
+    "UI tests (fixtures + screenshots)"
+   ],
+   "triggers": [
+    "push",
+    "workflow_dispatch"
+   ],
+   "unpinned_actions": 7
+  },
+  "atmos.yml": {
+   "permissions": "contents: write",
+   "publishes_from_any_branch": true,
+   "soft_fail_steps": [],
+   "triggers": [
+    "push",
+    "workflow_dispatch"
+   ],
+   "unpinned_actions": 4
+  },
+  "build.yml": {
+   "permissions": "contents: write",
+   "publishes_from_any_branch": false,
+   "soft_fail_steps": [],
+   "triggers": [
+    "push",
+    "workflow_dispatch"
+   ],
+   "unpinned_actions": 4
+  },
+  "driveplayer.yml": {
+   "permissions": "contents: write",
+   "publishes_from_any_branch": true,
+   "soft_fail_steps": [],
+   "triggers": [
+    "push",
+    "workflow_dispatch"
+   ],
+   "unpinned_actions": 4
+  },
+  "enrecall.yml": {
+   "permissions": "contents: write",
+   "publishes_from_any_branch": true,
+   "soft_fail_steps": [
+    "Unit tests (simulator)"
+   ],
+   "triggers": [
+    "push",
+    "workflow_dispatch"
+   ],
+   "unpinned_actions": 3
+  },
+  "healthmi.yml": {
+   "permissions": "contents: write",
+   "publishes_from_any_branch": true,
+   "soft_fail_steps": [],
+   "triggers": [
+    "push",
+    "workflow_dispatch"
+   ],
+   "unpinned_actions": 2
+  },
+  "ledger-magnet.yml": {
+   "permissions": "contents: write",
+   "publishes_from_any_branch": true,
+   "soft_fail_steps": [
+    "Unit tests (simulator)"
+   ],
+   "triggers": [
+    "push",
+    "workflow_dispatch"
+   ],
+   "unpinned_actions": 3
+  },
+  "ledger.yml": {
+   "permissions": "contents: write",
+   "publishes_from_any_branch": true,
+   "soft_fail_steps": [
+    "Unit tests (simulator)"
+   ],
+   "triggers": [
+    "push",
+    "workflow_dispatch"
+   ],
+   "unpinned_actions": 3
+  },
+  "livecontainer.yml": {
+   "permissions": "contents: write",
+   "publishes_from_any_branch": true,
+   "soft_fail_steps": [],
+   "triggers": [
+    "push",
+    "workflow_dispatch"
+   ],
+   "unpinned_actions": 2
+  },
+  "quality.yml": {
+   "permissions": "contents: read",
+   "publishes_from_any_branch": false,
+   "soft_fail_steps": [],
+   "triggers": [
+    "push",
+    "pull_request",
+    "workflow_dispatch",
+    "schedule"
+   ],
+   "unpinned_actions": 7
+  },
+  "recap.yml": {
+   "permissions": "contents: write",
+   "publishes_from_any_branch": true,
+   "soft_fail_steps": [
+    "Unit tests (simulator)"
+   ],
+   "triggers": [
+    "push",
+    "pull_request",
+    "workflow_dispatch"
+   ],
+   "unpinned_actions": 3
+  },
+  "screenshots.yml": {
+   "permissions": "contents: write",
+   "publishes_from_any_branch": true,
+   "soft_fail_steps": [
+    "Unit tests (simulator)"
+   ],
+   "triggers": [
+    "workflow_dispatch"
+   ],
+   "unpinned_actions": 3
+  },
+  "sweep.yml": {
+   "permissions": "contents: write",
+   "publishes_from_any_branch": true,
+   "soft_fail_steps": [
+    "Unit tests (simulator)"
+   ],
+   "triggers": [
+    "push",
+    "workflow_dispatch"
+   ],
+   "unpinned_actions": 3
+  }
+ }
+}

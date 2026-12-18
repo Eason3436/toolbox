@@ -1,0 +1,31 @@
+# gitleaks 設定：預設規則＋這個 repo 特有的機密格式。
+# repo 是公開的：Supabase 專案網址（含專案 ref）、金鑰、token 都不能進來。說明：docs/quality/README.md
+title = "Toolbox repo"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "supabase-project-url"
+description = "Supabase 專案網址（含專案 ref）"
+regex = '''https://[a-z0-9]{20}\.supabase\.(?:co|in)\b'''
+keywords = ["supabase"]
+
+[[rules]]
+id = "supabase-jwt"
+description = "Supabase anon／service_role JWT"
+regex = '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}'''
+keywords = ["eyjhbgcioijiuzi1niisinr5cci6ikpxvcj9"]
+
+[[rules]]
+id = "supabase-api-key"
+description = "Supabase publishable／secret key"
+regex = '''\bsb_(?:publishable|secret)_[A-Za-z0-9_-]{20,}'''
+keywords = ["sb_publishable_", "sb_secret_"]
+
+[[allowlists]]
+description = "測試用的假資料與上游 Skill 原文"
+paths = [
+  '''^AIHub/Packages/HubKit/Tests/HubKitTests/Fixtures/''',
+  '''^\.agents/skills/''',
+]

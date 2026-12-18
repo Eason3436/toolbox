@@ -1,29 +1,13 @@
 # GEMINI.md
 
-給 Antigravity（及其他讀 `GEMINI.md` 的 Gemini 工具）的接手說明。使用者寫繁體中文，回覆也用繁體中文（台灣用語、全形標點）。
+@AGENTS.md
 
-## 先讀這兩份
+上面那行是 Gemini CLI 的引入語法，會把 `AGENTS.md` 整份載入。Antigravity 不展開 `@AGENTS.md`，而是自己載入根目錄的 `AGENTS.md` 和這份檔案，每個檔案只讀前 24,000 bytes（所以 `AGENTS.md` 要在 22,000 bytes 以下，見 `docs/adr/0001-agents-md-single-source.md`）。如果沒看到它的內容，**先讀根目錄的 `AGENTS.md`**：所有 AI 共用的規範（開發流程、搜尋現有實作、品質檢查、Agent Skills、建置與發佈、限制、AI Hub 協作）只寫在那裡，這個檔案不重寫。改某個 App 前讀 `docs/apps/<app>.md`。
 
-1. **`CLAUDE.md`**：完整的專案說明、各 App 現況、建置與發佈、限制與慣例、AI Hub 共同記憶規則。不只給 Claude，所有 AI 都照它做。**這個 repo 是公開的**，金鑰、專案網址、個人資料都不能進 repo。
-2. **`AGENTS.md`**：Agent Skills 的完整使用規則與衝突處理。
+使用者寫繁體中文，回覆也用繁體中文（台灣用語、全形標點）。
 
-## Agent Skills（專案層級）
+## 只給 Antigravity／Gemini 的補充
 
-Skill 只有一份，在 `.agents/skills/`（Antigravity 原生讀這個資料夾；來源、授權、審查紀錄見 `.agents/README.md`）。
-
-| 情況 | 動手前先讀 |
-|---|---|
-| 新增或修改 Apple 原生 App 的介面（畫面、元件、導覽、版面、配色、字體、圖示、動畫、深色模式、Liquid Glass、Widget、Live Activity）、介面審查 | `.agents/skills/apple-design/SKILL.md` |
-| 撰寫、修改或審查 Swift／SwiftUI 程式 | `.agents/skills/swiftui-pro/SKILL.md` |
-| 介面廉價、AI 感、要「去 AI 味」；做網頁、HTML、Figma | `.agents/skills/de-ai-ui/SKILL.md` |
-
-- 先完整讀 SKILL.md，再照它的說明只載入需要的 `references/`；同時碰到好幾種就都讀。回覆時用一句話說讀了哪些 Skill。
-- Skill 的建議是檢查標準，不是改程式的授權：只改任務範圍內的東西，範圍外的問題列給使用者。
-
-**優先順序（衝突時上面的贏）**：
-
-1. 使用者這次明確的要求，以及 `CLAUDE.md` 的專案限制與使用者決定（SideStore、不加第三方套件、各 App 的 Swift 語言模式與最低 iOS 版本、已選定的配色主題等）。使用者要求違反 HIG 時照做，但先說明違反哪一條。
-2. **Apple HIG：Apple 原生 App 的最高設計規範。** 需要原文時讀 `https://developer.apple.com/design/human-interface-guidelines/<頁面名稱>`（Skill 沒有附 Apple 原文）。
-3. `apple-design` → 4. `swiftui-pro` → 5. `de-ai-ui`（原生 App 只用不違反 HIG 的部分：系統字型＋Dynamic Type、SF Symbols、`.monospacedDigit()`、系統間距與圓角、Liquid Glass 只在控制層、文案用繁體中文）。
-
-細節（每個 Skill 跟專案衝突的地方）見 `AGENTS.md` 的「衝突時怎麼辦」。
+- **Skills**：Antigravity 原生讀 `.agents/skills/`。什麼時候讀哪個 Skill、衝突時誰優先，照 `AGENTS.md` 的「Agent Skills」。
+- **AI Hub**：有 `AI_Hub_V2` 的工具就照 `AGENTS.md` 的「AI Hub 協作」認領任務、更新 checkpoint、交接；沒有就照同一節的「連不上時」在回覆最後列出未同步的內容。
+- 終端機指令只在這個 repo 裡跑；不要改 Git 設定、遠端或 GitHub 帳號。

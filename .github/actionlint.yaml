@@ -1,0 +1,5 @@
+self-hosted-runner:
+  # 這個 repo 用的 macOS runner 映像標籤（Xcode 27／macOS 26）
+  labels:
+    - xcode-27
+    - macos-26

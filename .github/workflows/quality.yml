@@ -1,0 +1,117 @@
+# 品質檢查（docs/quality/README.md、docs/adr/0002、0003）
+# - PR 與 push：只檢查這次新增或修改的行（舊程式的問題不會讓它失敗）
+# - 每週一與手動：全 repo 審計，跟 docs/quality/baseline.json 比較
+# 只讀權限、不用 secrets、不發佈：Fork 來的 PR 也能安全地跑。
+name: Quality
+
+on:
+  pull_request:
+  push:
+    branches: ["**"]
+  schedule:
+    - cron: "17 1 * * 1" # 每週一 09:17（台北）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: 檢查新增的程式
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false
+
+      - name: 安裝工具
+        # 版本固定、來源驗證（雜湊、lockfile、Go checksum database、SHA-256），npm 不跑 lifecycle script：
+        # 見 scripts/quality/install_tools.sh 的說明
+        run: |
+          bash scripts/quality/install_tools.sh "$RUNNER_TEMP/quality-tools"
+          echo "QUALITY_TOOLS_DIR=$RUNNER_TEMP/quality-tools/bin:$RUNNER_TEMP/quality-tools/swift/usr/bin" >> "$GITHUB_ENV"
+
+      - name: 工具版本
+        # 少任何一個工具、或工具跑不起來就失敗（CI 不能在沒檢查的情況下通過）
+        run: python3 scripts/quality/quality.py tools --require
+
+      - name: 品質工具的單元測試
+        run: python3 -m unittest discover -s scripts/quality/tests
+
+      - name: 檢查新增或修改的行
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        # PR：跟 PR 的 base 比；push 到 main：跟上一個 commit 比；其他分支：跟 main 的分岔點比。
+        # 比較基準拿不到（例如 force push 後舊 commit 不見了）時 quality.py 直接失敗，不會變成空比較而通過。
+        # --require-tools：工具缺少或執行失敗都算錯誤（GitHub Actions 上本來就會自動打開，這裡寫明）
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            BASE="$PR_BASE"
+          elif [ "$REF" = refs/heads/main ]; then
+            BASE="$BEFORE"
+          else
+            BASE=origin/main
+          fi
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            git fetch --no-tags origin "$BASE" || true
+          fi
+          python3 scripts/quality/quality.py check --github --require-tools --base "$BASE"
+
+  audit:
+    name: 全 repo 審計
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false
+
+      - name: 安裝工具
+        # 版本固定、來源驗證（雜湊、lockfile、Go checksum database、SHA-256），npm 不跑 lifecycle script：
+        # 見 scripts/quality/install_tools.sh 的說明
+        run: |
+          bash scripts/quality/install_tools.sh "$RUNNER_TEMP/quality-tools"
+          echo "QUALITY_TOOLS_DIR=$RUNNER_TEMP/quality-tools/bin:$RUNNER_TEMP/quality-tools/swift/usr/bin" >> "$GITHUB_ENV"
+
+      - name: 審計並跟基準比較
+        run: |
+          python3 scripts/quality/quality.py audit --compare docs/quality/baseline.json > audit.md
+          cat audit.md >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/quality/quality.py audit --json > audit.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quality-audit
+          path: |
+            audit.md
+            audit.json
+          retention-days: 30

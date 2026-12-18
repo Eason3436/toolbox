@@ -8,7 +8,7 @@
 | Antigravity（App／CLI） | `.agents/skills/`（舊版的 `.agent/skills/` 也相容） | 原生支援，不用設定 |
 | Claude Code（本機／雲端） | `.claude/skills/` | `.claude/skills/<名稱>` 是指向 `../../.agents/skills/<名稱>` 的相對符號連結 |
 
-使用規則（什麼時候讀、衝突時誰優先）寫在根目錄的 `AGENTS.md`，`CLAUDE.md`、`GEMINI.md` 有同樣的精簡版。
+使用規則（什麼時候讀、衝突時誰優先）只寫在根目錄的 `AGENTS.md`；`CLAUDE.md`、`GEMINI.md` 用 `@AGENTS.md` 引用它，不另寫一份。
 
 ## 已安裝
 
@@ -18,7 +18,7 @@
 | `swiftui-pro` | [twostraws/swiftui-agent-skill](https://github.com/twostraws/swiftui-agent-skill) | `f2920b63995263f57b3e198674e89a602efba6d2`（2026-10-26） | MIT（© 2026 Paul Hudson）；見 `swiftui-pro/LICENSE` | SwiftUI／Swift 程式審查 |
 | `de-ai-ui` | [tinydesign-wq/chris-skills](https://github.com/tinydesign-wq/chris-skills) | `16a248fb9cab6c9ebb033fe638c5f867304c4d50`（2026-12-09） | MIT（© 2026 吴哲轩Chris）；見 `de-ai-ui/LICENSE` | 去除 AI 生成介面的廉價感（主要針對網頁、Figma） |
 
-檔案都是上游原文，**沒有改過**；專案自己的規則只寫在 `AGENTS.md`／`CLAUDE.md`／`GEMINI.md`，更新上游時直接覆蓋即可。
+檔案都是上游原文，**沒有改過**；專案自己的規則只寫在 `AGENTS.md`，更新上游時直接覆蓋即可。
 
 ### 從上游取了哪些檔案
 
@@ -43,7 +43,7 @@
    ```sh
    ln -s ../../.agents/skills/<名稱> .claude/skills/<名稱>
    ```
-   並把觸發時機加進 `AGENTS.md`、`CLAUDE.md`、`GEMINI.md`。
+   並把觸發時機加進 `AGENTS.md` 的 Skill 表格（`CLAUDE.md`、`GEMINI.md` 引用它，不用改）。
 4. 不要直接改上游檔案；要客製化就寫在 `AGENTS.md` 的規則裡。不要用 `npx skills add` 之類的全域安裝。
 
 ## Windows 注意
@@ -55,4 +55,4 @@ git config core.symlinks true
 git checkout -- .claude/skills
 ```
 
-即使連結壞了，`CLAUDE.md` 也寫了每個 Skill 在 `.agents/skills/` 的完整路徑，Claude 仍會直接去讀。
+即使連結壞了，`AGENTS.md`（`CLAUDE.md` 會引用）也寫了每個 Skill 在 `.agents/skills/` 的完整路徑，Claude 仍會直接去讀。

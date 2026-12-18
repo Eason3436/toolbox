@@ -1,0 +1,7 @@
+# Python 腳本（scripts/、各 App 的 scripts／tools）的 lint 設定。說明：docs/quality/README.md
+target-version = "py310"
+line-length = 120
+
+[lint]
+# 只開會抓到真錯誤的規則；風格不擋。
+select = ["E4", "E7", "E9", "F", "B"]
