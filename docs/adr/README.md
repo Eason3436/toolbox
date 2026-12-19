@@ -49,3 +49,4 @@
 | [0005](0005-independent-apps.md) | 各 App 是獨立專案，不建共用模組（補記） | 已採用 |
 | [0006](0006-swiftdata-store-location.md) | SwiftData 一定指定檔案位置（補記） | 已採用 |
 | [0007](0007-impeccable-skill-scripts.md) | Impeccable Skill 連同上游腳本一起收進 repo | 已採用 |
+| [0008](0008-footprint-route-sources.md) | 足跡修復的路線來源：本機 OSM 為主，Apple 地圖只做暫時參考 | 已採用 |

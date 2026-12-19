@@ -31,7 +31,7 @@ struct FootprintResultView: View {
                 panel(result)
             } else {
                 ContentUnavailableView("沒有可以修復的路段", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
-                                       description: Text("這份足跡沒有在道路上移動的段落。"))
+                                       description: Text("這份足跡沒有可以修復的移動段落。"))
             }
         }
         .tbGroundBackground()
@@ -66,6 +66,9 @@ struct FootprintResultView: View {
             Text(exportError ?? "")
         }
         .onAppear { focus(on: segmentIndex) }
+        .onDisappear { model.clearReference() }
+        .onChange(of: selectedLeg) { model.clearReference() }
+        .onChange(of: segmentIndex) { model.clearReference() }
         .sensoryFeedback(.selection, trigger: selectedLeg)
         .sensoryFeedback(.impact(weight: .light), trigger: model.history.count)
     }
@@ -108,6 +111,11 @@ struct FootprintResultView: View {
                                                    dash: leg.status.isRepaired ? [] : [2, 6]))
                 }
             }
+            if let ref = model.reference, ref.segment == segmentIndex {
+                // Apple 地圖參考線：只暫時顯示，跟修復結果分開畫。
+                MapPolyline(coordinates: ref.coordinates.map(\.clLocation))
+                    .stroke(Color.tbInk.opacity(0.55), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round, dash: [10, 6]))
+            }
             if !editing {
                 ForEach(Array(segment.anchors.enumerated()).filter { $0.offset == 0 || $0.offset == segment.anchors.count - 1 }, id: \.offset) { i, a in
                     Annotation(i == 0 ? "起點" : "終點", coordinate: (compare == "before" ? a.point.coordinate : a.corrected).clLocation) {
@@ -145,13 +153,28 @@ struct FootprintResultView: View {
         }
         if let k = selectedLeg, segment.legs.indices.contains(k) {
             let leg = segment.legs[k]
+            ForEach(leg.vias.indices, id: \.self) { v in
+                if let p = proxy.convert(leg.vias[v].clLocation, to: .named("map")) {
+                    DragHandle(position: p, style: .via) { end in
+                        guard let c = proxy.convert(end, from: .named("map")) else { return }
+                        model.moveVia(segment: segmentIndex, leg: k, via: v, to: Coordinate(latitude: c.latitude, longitude: c.longitude))
+                    }
+                    .contextMenu {
+                        Button("移除控制點", systemImage: "minus.circle", role: .destructive) {
+                            model.removeVia(segment: segmentIndex, leg: k, via: v)
+                        }
+                    }
+                    .accessibilityLabel("控制點 \((v + 1).formatted())")
+                    .accessibilityAction(named: "移除控制點") { model.removeVia(segment: segmentIndex, leg: k, via: v) }
+                }
+            }
             let mid = midpoint(of: leg.geometry)
             if let p = proxy.convert(mid.clLocation, to: .named("map")) {
-                DragHandle(position: p, style: .via) { end in
+                DragHandle(position: p, style: .newVia) { end in
                     guard let c = proxy.convert(end, from: .named("map")) else { return }
                     model.addVia(segment: segmentIndex, leg: k, near: mid, to: Coordinate(latitude: c.latitude, longitude: c.longitude))
                 }
-                .accessibilityLabel("拖曳路線，指定要經過的地方")
+                .accessibilityLabel("拖曳路線，加一個控制點")
             }
         }
     }
@@ -265,7 +288,7 @@ struct FootprintResultView: View {
         let r = result.report
         return HStack(spacing: 0) {
             stat("\(r.repairedLegs.formatted())/\(r.legs.formatted())", "修好的段")
-            stat("\(r.snapped.formatted())", "吸回道路的點")
+            stat("\(r.snapped.formatted())", "吸回路網的點")
             stat(Measurement(value: r.medianOffset, unit: UnitLength.meters).formatted(.measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(0)))), "中位偏移")
             stat("\(r.inferredPoints.formatted())", "補上的點")
         }
@@ -299,7 +322,7 @@ struct FootprintResultView: View {
                 .font(.subheadline)
                 .foregroundStyle(Color.tbInk)
             PrimaryButton(title: "匯出 GPX", systemImage: "square.and.arrow.up") { export() }
-            Text("原始點的時間不變；補上的點時間依道路預估車速推算，不是當時的實際路況。" + (model.roadNote.isEmpty ? "" : "\n" + model.roadNote))
+            Text("原始點的時間不變；補上的點是推估的路線，時間依預估通行時間分配，不是實際紀錄或當時的速度。飛機、渡輪和沒有路網的地方保留原軌跡。" + (model.roadNote.isEmpty ? "" : "\n" + model.roadNote))
                 .font(.caption)
                 .foregroundStyle(Color.tbInkSecondary)
         }
@@ -308,28 +331,12 @@ struct FootprintResultView: View {
     @ViewBuilder
     private var editPanel: some View {
         if let segment, let k = selectedLeg, segment.legs.indices.contains(k) {
-            let leg = segment.legs[k]
-            VStack(alignment: .leading, spacing: 10) {
-                Text(legSummary(segment, k))
-                    .font(.subheadline)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.tbInk)
-                if let note = leg.status.note {
-                    Text(note).font(.subheadline).foregroundStyle(Color.tbWarning)
-                }
-                HStack(spacing: 10) {
-                    Button("保留原樣") { model.keepStraight(segment: segmentIndex, leg: k) }
-                        .buttonStyle(.glass)
-                    Button("重設這段") { model.resetLeg(segment: segmentIndex, leg: k) }
-                        .buttonStyle(.glass)
-                    Spacer()
-                    Button("取消選取") { withAnimation(.snappy) { selectedLeg = nil } }
-                }
-                .font(.subheadline.weight(.medium))
+            FootprintLegEditor(model: model, segmentIndex: segmentIndex, leg: k) {
+                withAnimation(.snappy) { selectedLeg = nil }
             }
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                Text("拖曳圓點把原始點移到正確位置（時間不變）。點一下路線選取那段，再拖中間的方塊指定經過的路。")
+                Text("拖曳圓點把原始點移到正確位置（時間不變）。點一下路線選取那段，可以改交通方式、手繪，或拖中間的方塊加控制點。")
                     .font(.subheadline)
                     .foregroundStyle(Color.tbInkSecondary)
                 Button("整段重設") { model.resetSegment(segmentIndex) }
@@ -337,15 +344,6 @@ struct FootprintResultView: View {
                     .font(.subheadline.weight(.medium))
             }
         }
-    }
-
-    private func legSummary(_ s: SegmentResult, _ k: Int) -> String {
-        let a = s.anchors[k].point.time, b = s.anchors[k + 1].point.time
-        let leg = s.legs[k]
-        let distance = Measurement(value: leg.length, unit: UnitLength.meters)
-            .formatted(.measurement(width: .abbreviated, usage: .road))
-        return a.formatted(date: .omitted, time: .standard) + " → " + b.formatted(date: .omitted, time: .standard)
-            + " · " + distance + (leg.mode.map { " · " + $0.label } ?? "")
     }
 
     private var issuesSheet: some View {
@@ -362,7 +360,7 @@ struct FootprintResultView: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(issue.note).foregroundStyle(Color.tbInk)
-                                Text(legSummary(result.segments[issue.segment], issue.leg))
+                                Text(FootprintLegEditor.summary(result.segments[issue.segment], issue.leg))
                                     .font(.subheadline)
                                     .monospacedDigit()
                                     .foregroundStyle(Color.tbInkSecondary)
@@ -413,7 +411,7 @@ struct FootprintResultView: View {
 
 /// 可以拖曳的把手。拖曳時跟著手指，放開才回報（一次重新找路）。
 private struct DragHandle: View {
-    enum Style { case anchor, manual, via }
+    enum Style { case anchor, manual, via, newVia }
     let position: CGPoint
     let style: Style
     let onDrop: (CGPoint) -> Void
@@ -443,6 +441,8 @@ private struct DragHandle: View {
             Circle().fill(Color.tbAccent).stroke(Color.tbSurface, lineWidth: 2).frame(width: 16, height: 16)
         case .via:
             RoundedRectangle(cornerRadius: 4).fill(Color.tbInk).stroke(Color.tbSurface, lineWidth: 2).frame(width: 18, height: 18)
+        case .newVia:
+            RoundedRectangle(cornerRadius: 4).fill(Color.tbSurface).stroke(Color.tbInk, lineWidth: 2).frame(width: 16, height: 16)
         }
     }
 }

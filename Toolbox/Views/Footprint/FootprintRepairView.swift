@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import FootprintCore
 
-/// 足跡修復：匯入 Google 時間軸 JSON／GPX → 選路網 → 依實際道路修正偏移、補回缺少的路線 → 比較、手動修正 → 匯出 GPX。
+/// 足跡修復：匯入 Google 時間軸 JSON／GPX → 選路網 → 依交通方式用道路或軌道修正偏移、補回缺少的路線 → 比較、手動修正 → 匯出 GPX。
 struct FootprintRepairView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model = FootprintModel()
@@ -85,11 +85,14 @@ struct FootprintRepairView: View {
     private var introSection: some View {
         Section {
             Label {
-                Text("把偏離道路的定位點吸回實際道路，缺少的路段依路網補回來。")
+                Text("把偏離的定位點吸回實際道路或軌道，缺少的路段依路網補回來。步行、自行車、汽機車用道路，火車、高鐵、捷運、單軌用軌道。")
             } icon: { Image(systemName: "point.topleft.down.to.point.bottomright.curvepath") }
             Label {
-                Text("原始定位點的時間一律不改；補上的點依道路預估車速，在前後兩個原始時間之間分配。")
+                Text("原始定位點的時間一律不改；補上的點依預估通行時間，在前後兩個原始時間之間分配，是推估，不是實際速度。")
             } icon: { Image(systemName: "clock.badge.checkmark") }
+            Label {
+                Text("飛機、渡輪，以及航廈、車站裡沒有路網的地方保留原軌跡，不硬吸到旁邊的馬路；可以在結果裡手繪修正。")
+            } icon: { Image(systemName: "airplane.departure") }
             Label {
                 Text("全部在這台裝置上處理，不會上傳足跡。原檔不動，另存新的 GPX。")
             } icon: { Image(systemName: "lock") }
@@ -200,8 +203,8 @@ struct FootprintRepairView: View {
             Text("路網").foregroundStyle(Color.tbInkSecondary)
         } footer: {
             Text(model.roadSource == .file
-                 ? "到 download.openstreetmap.fr、Geofabrik 或 BBBike 下載地區的 .osm.pbf，存到「檔案」後加入。比對完全在這台裝置上，不連網。"
-                 : "道路資料 © OpenStreetMap 貢獻者（ODbL）。")
+                 ? "到 download.openstreetmap.fr、Geofabrik 或 BBBike 下載地區的 .osm.pbf，存到「檔案」後加入。道路、軌道、航廈與車站範圍都從這個檔案讀，比對完全在這台裝置上，不連網。"
+                 : "道路、軌道與航廈範圍 © OpenStreetMap 貢獻者（ODbL）。")
                 .foregroundStyle(Color.tbInkSecondary)
         }
     }
@@ -229,10 +232,17 @@ struct FootprintRepairView: View {
         } header: {
             Text("設定").foregroundStyle(Color.tbInkSecondary)
         } footer: {
-            Text(model.spacing == .corners
-                 ? "只放道路轉折點，讓匯入的 App 自己畫平滑的線，檔案最小。"
-                 : "轉折點之外再補點，給不會自己沿路畫線的 App 用。")
-                .foregroundStyle(Color.tbInkSecondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(model.spacing == .corners
+                     ? "只放道路轉折點，讓匯入的 App 自己畫平滑的線，檔案最小。"
+                     : "轉折點之外再補點，給不會自己沿路畫線的 App 用。")
+                if model.document?.activities.isEmpty == false {
+                    Text("交通方式依時間軸的活動類型；修好後可以在結果裡逐段改。")
+                } else if model.fallback == .automatic {
+                    Text("沒有活動類型時依速度和附近的路網推測，可能猜錯；修好後可以在結果裡逐段改。")
+                }
+            }
+            .foregroundStyle(Color.tbInkSecondary)
         }
     }
 

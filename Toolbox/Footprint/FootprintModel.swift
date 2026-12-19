@@ -3,7 +3,8 @@ import Observation
 import FootprintCore
 
 /// 足跡修復器的狀態：匯入 → 路網 → 修復 → 比較／手動修正 → 匯出。
-/// 足跡只在這台裝置上處理；只有使用者按「下載道路」並同意後，才會送出方格範圍（不含足跡）。
+/// 足跡只在這台裝置上處理；只有使用者按「下載道路」並同意後，才會送出方格範圍（不含足跡）；
+/// 使用者要求看 Apple 地圖參考路線並同意後，才會送出那一段的兩個端點（不含時間）。
 @Observable
 @MainActor
 final class FootprintModel {
@@ -32,12 +33,14 @@ final class FootprintModel {
     }
 
     enum FallbackChoice: String, CaseIterable {
-        case automatic, car, walking
+        case automatic, car, walking, cycling, train
         var label: String {
             switch self {
             case .automatic: return "依速度判斷"
             case .car: return "都當汽機車"
             case .walking: return "都當步行"
+            case .cycling: return "都當自行車"
+            case .train: return "都當火車"
             }
         }
         var fallback: RepairOptions.Fallback {
@@ -45,6 +48,8 @@ final class FootprintModel {
             case .automatic: return .automatic
             case .car: return .fixed(.car)
             case .walking: return .fixed(.walking)
+            case .cycling: return .fixed(.cycling)
+            case .train: return .fixed(.train)
             }
         }
     }
@@ -81,6 +86,11 @@ final class FootprintModel {
     private var engine: RepairEngine?
     /// 這次用的路網說明（顯示 OSM 授權用）。
     var roadNote = ""
+    /// Apple 地圖參考路線：只暫時顯示，不放進修復結果、復原紀錄或匯出的檔案。
+    var reference: AppleMapsReference.Route?
+    var referenceLoading = false
+    var referenceError: String?
+    private var referenceTask: Task<Void, Never>?
 
     var options: RepairOptions {
         var o = RepairOptions()
@@ -194,7 +204,6 @@ final class FootprintModel {
         task = Task {
             do {
                 let profiles = RepairEngine.profiles(for: document, options: options)
-                guard !profiles.isEmpty else { throw FootprintError("這份足跡沒有可以在道路上修的移動段（只有飛機、火車、渡輪或未知）。") }
                 let extract: OSMExtract
                 switch source {
                 case .file:
@@ -202,7 +211,7 @@ final class FootprintModel {
                     extract = try await RoadMapStore.load(map, for: document) { p in
                         Task { @MainActor in self.progress = p * 0.8 }
                     }
-                    roadNote = "路網：\(map.lastPathComponent)（© OpenStreetMap 貢獻者）"
+                    roadNote = "路網：\(map.lastPathComponent)（道路、軌道 © OpenStreetMap 貢獻者）"
                 case .download:
                     extract = try await RoadDownloader.download(for: document) { done, total in
                         Task { @MainActor in
@@ -210,7 +219,7 @@ final class FootprintModel {
                             self.status = "下載道路 \(done)/\(total)…"
                         }
                     }
-                    roadNote = "路網：OpenStreetMap（© OpenStreetMap 貢獻者）"
+                    roadNote = "路網：OpenStreetMap 道路與軌道（© OpenStreetMap 貢獻者）"
                 }
                 try Task.checkCancellation()
                 status = "比對道路…"
@@ -227,6 +236,7 @@ final class FootprintModel {
                 self.engine = engine
                 self.result = result
                 self.history = []
+                self.reference = nil
                 phase = .done
                 progress = 1
             } catch is CancellationError {
@@ -259,8 +269,82 @@ final class FootprintModel {
         result = r
     }
 
+    /// 改交通方式：只改這幾段，用對應的路網（道路或軌道）重新匹配。
+    func setMode(segment: Int, legs: ClosedRange<Int>, mode: TravelMode) {
+        edit { $0.setMode(&$1, segment: segment, legs: legs, mode: mode) }
+        clearReference()
+    }
+
+    /// 跟這段相鄰、交通方式一樣的連續段（一起改用）。
+    func sameModeRun(segment s: Int, containing k: Int) -> ClosedRange<Int> {
+        guard let legs = result?.segments[s].legs, legs.indices.contains(k) else { return k...k }
+        let mode = legs[k].mode
+        var lo = k, hi = k
+        while lo > 0, legs[lo - 1].mode == mode { lo -= 1 }
+        while hi + 1 < legs.count, legs[hi + 1].mode == mode { hi += 1 }
+        return lo...hi
+    }
+
+    func drawManually(segment: Int, leg: Int) {
+        edit { $0.drawManually(&$1, segment: segment, leg: leg) }
+    }
+
+    func followNetwork(segment: Int, leg: Int) {
+        edit { $0.followNetwork(&$1, segment: segment, leg: leg) }
+    }
+
+    func moveVia(segment: Int, leg: Int, via: Int, to c: Coordinate) {
+        edit { $0.moveVia(&$1, segment: segment, leg: leg, via: via, to: c) }
+    }
+
+    func removeVia(segment: Int, leg: Int, via: Int) {
+        edit { $0.removeVia(&$1, segment: segment, leg: leg, via: via) }
+    }
+
+    // MARK: Apple 地圖參考路線（只顯示，不儲存）
+
+    /// 這段可以向 Apple 地圖要參考路線嗎（只有開車、步行、自行車；軌道、飛機、船沒有）。
+    func canRequestReference(segment s: Int, leg k: Int) -> Bool {
+        guard let segs = result?.segments, segs.indices.contains(s), segs[s].legs.indices.contains(k) else { return false }
+        return AppleMapsReference.transportType(for: segs[s].legs[k].mode) != nil
+    }
+
+    /// 使用者同意後才呼叫：送出這段兩端的座標（修正後的位置，不含時間）給 Apple 地圖。
+    func requestReference(segment s: Int, leg k: Int) {
+        guard let segs = result?.segments, segs.indices.contains(s), segs[s].legs.indices.contains(k),
+              let type = AppleMapsReference.transportType(for: segs[s].legs[k].mode) else { return }
+        let a = segs[s].anchors[k].corrected, b = segs[s].anchors[k + 1].corrected
+        referenceTask?.cancel()
+        reference = nil
+        referenceError = nil
+        referenceLoading = true
+        referenceTask = Task {
+            do {
+                let route = try await AppleMapsReference.route(from: a, to: b, type: type, segment: s, leg: k)
+                try Task.checkCancellation()
+                reference = route
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                referenceError = AppleMapsReference.message(for: error)
+            }
+            referenceLoading = false
+        }
+    }
+
+    /// 修正、復原、換段或離開畫面時清掉（參考線不跟著存）。
+    func clearReference() {
+        referenceTask?.cancel()
+        referenceTask = nil
+        referenceLoading = false
+        reference = nil
+        referenceError = nil
+    }
+
     func moveAnchor(segment: Int, anchor: Int, to c: Coordinate) {
         edit { $0.moveAnchor(&$1, segment: segment, anchor: anchor, to: c) }
+        clearReference()  // 端點換了，參考線對不上
     }
 
     func addVia(segment: Int, leg: Int, near: Coordinate, to c: Coordinate) {
@@ -277,6 +361,7 @@ final class FootprintModel {
 
     func resetSegment(_ segment: Int) {
         edit { $0.resetSegment(&$1, segment: segment) }
+        clearReference()
     }
 
     var canUndo: Bool { !history.isEmpty }
@@ -284,6 +369,7 @@ final class FootprintModel {
     func undo() {
         guard let last = history.popLast() else { return }
         result = last
+        clearReference()
     }
 
     // MARK: 匯出
