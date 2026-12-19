@@ -51,10 +51,10 @@
 2. **讀說明**：`docs/apps/<app>.md`，跨 App 再讀 `docs/architecture.md`、`docs/api-contracts.md`。
 3. **先搜尋現有實作**（下一節，必做）。
 4. **讀 Skills**：碰到介面或 Swift 程式先讀對應的 Skill（見「Agent Skills」）。
-5. **小範圍修改**：照「修改原則」。
+5. **分支修改**：從最新 `main` 開獨立分支，照「修改原則」。
 6. **本機檢查**：`python3 scripts/quality/quality.py check`；純 Swift 套件在 Linux 也能跑 `swift test`（見 `docs/quality/README.md`）。
 7. **更新文件**：`docs/apps/<app>.md` 的現況、更新日誌＋`MARKETING_VERSION`；新的重大決定寫 ADR；不修的問題寫進 `docs/quality/tech-debt.md`。
-8. **分支與 PR**：從 `main` 開分支，改完開 PR 合回 `main`，照 `.github/pull_request_template.md` 填。CI 的 `quality.yml` 會再檢查；App 能不能編譯看各 App 的 workflow。
+8. **PR**：禁止直接 push `main`；照 `docs/quality/git-workflow.md` 建 PR、跑 CI、審查與合併。
 9. **收工**：照「AI Hub 協作」第 6 步。
 
 舊分支（`ui-check`、`claude/project-thread-*`、合併前各 App 的分支）都不要再用。
