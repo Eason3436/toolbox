@@ -131,6 +131,12 @@
 - `EnRecall/supabase/functions/claude-proxy/index.ts`（Deno）只有機密掃描。
 - 建議：要改這個檔案時，在 `quality.yml` 加 `deno lint`。
 
+### TD-21　足跡修復讀不到 relation 畫的航廈範圍
+
+- 位置：`Packages/FootprintCore/Sources/FootprintCore/OSMData.swift`、`OSMPBF.swift`：`OSMArea` 只從封閉的 way 建立，multipolygon relation 沒讀。
+- 影響：用 relation 畫的大型航廈、車站範圍不會被認出來；室內步行仍會因為「附近沒有可走的路網」保留原軌跡，不會吸到公路，但範圍內有步道時不會限定只走步道。
+- 建議：PBF 與 Overpass 都加讀 `type=multipolygon` 的 relation（外環組合），`AreaIndex` 支援多個外環；用公開的合成資料加測試。
+
 ## 已處理
 
 （還沒有。修好的項目移到這裡，寫「YYYY-MM-DD，PR #NN」。）
