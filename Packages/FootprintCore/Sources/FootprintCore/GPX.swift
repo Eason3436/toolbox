@@ -47,6 +47,8 @@ public enum GPX {
         private var status: String?
         private var original: Coordinate?
         private var manual = false
+        private var source: RouteSource?
+        private var mode: TravelMode?
 
         func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
                     qualifiedName: String?, attributes: [String: String] = [:]) {
@@ -63,7 +65,7 @@ public enum GPX {
                 if let lat = attributes["lat"].flatMap(Double.init), let lon = attributes["lon"].flatMap(Double.init) {
                     current = (lat, lon)
                 } else { current = nil }
-                time = nil; ele = nil; status = nil; original = nil; manual = false
+                time = nil; ele = nil; status = nil; original = nil; manual = false; source = nil; mode = nil
             case "original" where namespaceURI == GPX.repairNamespace:
                 if let lat = attributes["lat"].flatMap(Double.init), let lon = attributes["lon"].flatMap(Double.init) {
                     original = Coordinate(latitude: lat, longitude: lon)
@@ -85,6 +87,8 @@ public enum GPX {
             case "ele" where parent == "trkpt": ele = Double(value)
             case "status" where namespaceURI == GPX.repairNamespace: status = value
             case "manual" where namespaceURI == GPX.repairNamespace: manual = value == "true"
+            case "source" where namespaceURI == GPX.repairNamespace: source = RouteSource(rawValue: value)
+            case "mode" where namespaceURI == GPX.repairNamespace: mode = TravelMode(rawValue: value)
             case "trkpt":
                 defer { current = nil }
                 guard let (lat, lon) = current, !tracks.isEmpty, !tracks[tracks.count - 1].segments.isEmpty else { return }
@@ -93,7 +97,8 @@ public enum GPX {
                 guard coordinate.isValid else { skipped += 1; return }
                 let kind: TrackPoint.Kind = status == "inferred" ? .inferred : .original
                 let point = TrackPoint(coordinate: coordinate, time: date, timeText: time, elevation: ele,
-                                       kind: kind, originalCoordinate: original, isManual: manual)
+                                       kind: kind, originalCoordinate: original, isManual: manual,
+                                       routeSource: kind == .inferred ? source : nil, mode: kind == .inferred ? mode : nil)
                 let t = tracks.count - 1, s = tracks[t].segments.count - 1
                 tracks[t].segments[s].points.append(point)
             default: break
@@ -117,8 +122,9 @@ public enum GPX {
         if options.includeRepairTags { out += " xmlns:repair=\"\(repairNamespace)\"" }
         out += ">\n"
         out += "  <metadata>\n"
-        let note = options.includeRepairTags ? "（擴充標記 status = inferred）" : ""
-        out += "    <desc>原始定位點的時間未修改；依路網補上的點\(note)時間是依道路預估速度估算，不是實際紀錄。</desc>\n"
+        let note = options.includeRepairTags ? "（擴充標記 status = inferred，source 是路線來源）" : ""
+        out += "    <desc>原始定位點的時間未修改；補上的點\(note)位置是依路網推估或手繪的路線，"
+            + "時間是依預估通行時間在前後兩個原始時間之間分配，不是實際紀錄，也不代表當時的速度。</desc>\n"
         out += "    <copyright author=\"OpenStreetMap contributors\"><license>https://www.openstreetmap.org/copyright</license></copyright>\n"
         out += "  </metadata>\n"
         for track in document.tracks {
@@ -135,6 +141,10 @@ public enum GPX {
                         let status = p.kind == .inferred ? "inferred" : (moved ? "snapped" : "original")
                         out += "<extensions><repair:status>\(status)</repair:status>"
                         if p.isManual { out += "<repair:manual>true</repair:manual>" }
+                        if p.kind == .inferred {
+                            if let source = p.routeSource { out += "<repair:source>\(source.rawValue)</repair:source>" }
+                            if let mode = p.mode { out += "<repair:mode>\(mode.rawValue)</repair:mode>" }
+                        }
                         if moved, let o = p.originalCoordinate {
                             out += "<repair:original lat=\"\(fmt(o.latitude))\" lon=\"\(fmt(o.longitude))\"/>"
                         }

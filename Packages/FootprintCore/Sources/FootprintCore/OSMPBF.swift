@@ -235,14 +235,12 @@ public enum OSMPBF {
             guard let keys, let vals, let refs else { return }
             let k = try Proto(buf, keys).packedAll().map { Int($0) }
             let v = try Proto(buf, vals).packedAll().map { Int($0) }
-            // 先只看 highway，不是道路就不解碼其他東西。
-            guard let hi = k.firstIndex(where: { equals($0, "highway") }), hi < v.count else { return }
-            let highway = string(v[hi])
-            guard OSMExtract.highwayValues.contains(highway) else { return }
+            // 先用字串表比對，不是道路、軌道或交通設施範圍就不解碼其他東西（一般建築物很多）。
+            guard zip(k, v).contains(where: { isInteresting($0, $1) }) else { return }
             var tags: [String: String] = [:]
             for (a, b) in zip(k, v) {
                 let key = string(a)
-                if OSMExtract.keptKeys.contains(key) { tags[key] = string(b) }
+                if OSMExtract.keptKeys.contains(key) || OSMExtract.areaKeys.contains(key) { tags[key] = string(b) }
             }
             var rr = Proto(buf, refs)
             var list: [Int64] = []
@@ -252,6 +250,21 @@ public enum OSMPBF {
                 list.append(ref)
             }
             extract.addWay(id: id, refs: list, tags: tags)
+        }
+
+        /// 這個標籤值得讀：道路、軌道，或航廈／車站／廣場範圍。
+        func isInteresting(_ key: Int, _ value: Int) -> Bool {
+            if equals(key, "highway") {
+                return OSMExtract.highwayValues.contains(string(value)) || equals(value, "pedestrian")
+            }
+            if equals(key, "railway") { return OSMExtract.railwayValues.contains(string(value)) || equals(value, "station") }
+            if equals(key, "aeroway") { return equals(value, "terminal") || equals(value, "aerodrome") }
+            if equals(key, "building") {
+                return equals(value, "train_station") || equals(value, "transportation") || equals(value, "terminal")
+            }
+            if equals(key, "public_transport") { return equals(value, "station") }
+            if equals(key, "place") { return equals(value, "square") }
+            return false
         }
     }
 }

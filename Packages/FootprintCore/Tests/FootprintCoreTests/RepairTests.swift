@@ -111,8 +111,14 @@ final class RepairTests: XCTestCase {
         XCTAssertTrue(flight.segments[0].legs[0].status.note?.contains("飛機") ?? false)
         XCTAssertEqual(flight.output().allPoints.count, 2)
 
-        let gap = engine.repair(document([point(0, 0, 0), point(5000, 0, 4000)], mode: .car))
+        // 依速度猜的交通方式：超過 30 分鐘不補
+        var guess = RepairOptions()
+        guess.fallback = .automatic
+        let gap = engine.repair(document([point(0, 0, 0), point(5000, 0, 4000)], mode: nil), options: guess)
         XCTAssertTrue(gap.segments[0].legs[0].status.note?.contains("間隔太久") ?? false)
+        // 有活動資料：允許到 6 小時，再長就不補
+        let long = engine.repair(document([point(0, 0, 0), point(5000, 0, 7 * 3600)], mode: .car))
+        XCTAssertTrue(long.segments[0].legs[0].status.note?.contains("間隔太久") ?? false)
 
         // 有活動資料，但這段時間不在任何移動裡（停留）
         var doc = document([point(0, 0, 0), point(5000, 0, 600)], mode: nil)

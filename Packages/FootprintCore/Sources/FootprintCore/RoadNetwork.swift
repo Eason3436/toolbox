@@ -108,8 +108,8 @@ public struct RoadNetwork: Sendable {
         return Geo.interpolate(coordinates[Int(e.from)], coordinates[Int(e.to)], position.fraction)
     }
 
-    /// 半徑內的候選位置：每條路、每個方向只留最近的一段，依距離排序。
-    public func candidates(near p: Coordinate, radius: Double, limit: Int = 12) -> [Candidate] {
+    /// 半徑內的候選位置：每條路、每個方向只留最近的一段，依距離排序。`allowed` 之外的路不算。
+    public func candidates(near p: Coordinate, radius: Double, limit: Int = 12, allowed: RoadClass.Mask = .all) -> [Candidate] {
         let (cx, cy) = cell(p)
         let r = Int((radius / Self.cellSize).rounded(.up))
         var best: [Int64: Candidate] = [:]
@@ -119,6 +119,7 @@ public struct RoadNetwork: Sendable {
                 guard let list = grid[key(x, y)] else { continue }
                 for i in list where seen.insert(i).inserted {
                     let e = edges[Int(i)]
+                    guard allowed.contains(e.roadClass) else { continue }
                     let (d, f) = Geo.project(p, onto: coordinates[Int(e.from)], coordinates[Int(e.to)])
                     guard d <= radius else { continue }
                     // 同一條路同方向只留最近的一段。
@@ -154,8 +155,25 @@ public struct Candidate: Sendable {
     public var distance: Double
 }
 
-public enum RoadClass: UInt8, Sendable {
+public enum RoadClass: UInt8, Sendable, CaseIterable {
     case motorway, trunk, primary, secondary, tertiary, minor, residential, service, track, path, steps
+    // 軌道（`railway=*`）
+    case rail, highSpeedRail, subway, lightRail, monorail, tram, funicular
+
+    /// 只能步行的路（人行道、步道、階梯、室內通道、月台）。
+    public var isFootPath: Bool { self == .path || self == .steps }
+
+    /// 一組道路類型。
+    public struct Mask: Sendable, Hashable {
+        public var bits: UInt32
+        public init(bits: UInt32) { self.bits = bits }
+        public init(_ classes: some Sequence<RoadClass>) {
+            bits = classes.reduce(0) { $0 | 1 << UInt32($1.rawValue) }
+        }
+        public static let all = Mask(bits: .max)
+        public static let footPaths = Mask([.path, .steps])
+        public func contains(_ c: RoadClass) -> Bool { bits & (1 << UInt32(c.rawValue)) != 0 }
+    }
 }
 
 /// OSM 標籤 → 能不能走、方向、預估速度。
@@ -167,6 +185,11 @@ struct RoadRule {
     var roadClass: RoadClass
 
     init?(tags: [String: String], profile: RoadProfile) {
+        if profile == .rail {
+            guard let rail = Self(railTags: tags) else { return nil }
+            self = rail
+            return
+        }
         guard let highway = tags["highway"] else { return nil }
         let base = highway.hasSuffix("_link") ? String(highway.dropLast(5)) : highway
         let isLink = highway.hasSuffix("_link")
@@ -221,9 +244,11 @@ struct RoadRule {
             if let f = value("foot"), no.contains(f) { return nil }
             if let a = value("access"), a == "no", !(value("foot").map(yes.contains) ?? false) { return nil }
             speed = (base == "steps" ? 2.2 : 4.8) / 3.6
+        case .rail:
+            return nil
         case .bike:
             guard base != "motorway", base != "busway" else { return nil }
-            let pedestrianOnly: Set<String> = ["footway", "pedestrian", "steps", "corridor", "bridleway"]
+            let pedestrianOnly: Set<String> = ["footway", "pedestrian", "steps", "corridor", "bridleway", "platform"]
             if pedestrianOnly.contains(base), !(value("bicycle").map(yes.contains) ?? false) { return nil }
             if let b = value("bicycle"), no.contains(b) { return nil }
             if let a = value("access"), a == "no", !(value("bicycle").map(yes.contains) ?? false) { return nil }
@@ -240,6 +265,31 @@ struct RoadRule {
                 else if ["yes", "true", "1"].contains(oneway ?? "") || (oneway == nil && roundabout) { backward = false }
             }
         }
+    }
+
+    /// 軌道：類型與預估速度（含停站的平均速度，不是最高速）。雙向。
+    init?(railTags tags: [String: String]) {
+        guard let railway = tags["railway"]?.lowercased() else { return nil }
+        // 調車場的股道不是客運路線
+        if tags["service"]?.lowercased() == "yard" { return nil }
+        let kmh: Double
+        switch railway {
+        case "rail", "narrow_gauge":
+            if tags["highspeed"]?.lowercased() == "yes" {
+                roadClass = .highSpeedRail; kmh = 220
+            } else {
+                roadClass = .rail; kmh = railway == "rail" ? 75 : 55
+            }
+        case "subway": roadClass = .subway; kmh = 35
+        case "light_rail": roadClass = .lightRail; kmh = 32
+        case "monorail": roadClass = .monorail; kmh = 30
+        case "tram": roadClass = .tram; kmh = 18
+        case "funicular": roadClass = .funicular; kmh = 12
+        default: return nil
+        }
+        var limit = kmh
+        if let tagged = Self.maxspeed(tags["maxspeed"]) { limit = min(max(tagged * 0.8, 5), kmh * 1.5) }
+        speed = limit / 3.6
     }
 
     /// "50"、"50 mph"、"JP:urban"（沒有數字就不用）。

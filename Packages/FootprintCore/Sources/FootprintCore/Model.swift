@@ -3,15 +3,17 @@ import Foundation
 /// 交通方式（來自 Google 時間軸的活動類型，或使用者指定）。
 public enum TravelMode: String, Codable, Sendable, CaseIterable {
     case walking, running, cycling, motorcycling, car, bus
-    case train, subway, tram, ferry, flying, stationary, unknown
+    case train, highSpeedRail, subway, monorail, tram
+    case ferry, flying, cableCar, stationary, unknown
 
-    /// 能在道路上匹配的路網類型；鐵道、船、飛機、未知都不修。
+    /// 用哪一種路網匹配；船、飛機、纜車、停留、未知沒有對應的路網，一律不修（保留原軌跡）。
     public var profile: RoadProfile? {
         switch self {
         case .walking, .running: return .foot
         case .cycling: return .bike
         case .motorcycling, .car, .bus: return .car
-        default: return nil
+        case .train, .highSpeedRail, .subway, .monorail, .tram: return .rail
+        case .ferry, .flying, .cableCar, .stationary, .unknown: return nil
         }
     }
 
@@ -24,12 +26,47 @@ public enum TravelMode: String, Codable, Sendable, CaseIterable {
         case .car: return "汽車"
         case .bus: return "公車"
         case .train: return "火車"
+        case .highSpeedRail: return "高鐵"
         case .subway: return "捷運／地鐵"
+        case .monorail: return "單軌"
         case .tram: return "電車"
         case .ferry: return "渡輪"
         case .flying: return "飛機"
+        case .cableCar: return "纜車"
         case .stationary: return "停留"
         case .unknown: return "未知"
+        }
+    }
+
+    /// 合理的最高平均速度（m/s）。補上的路線比這個還快，就當作找錯路。
+    public var maxSpeed: Double {
+        switch self {
+        case .walking: return 3.5
+        case .running: return 6.5
+        case .cycling: return 15
+        case .motorcycling, .car, .bus: return 50
+        case .train: return 50
+        case .highSpeedRail: return 95
+        case .subway: return 30
+        case .monorail: return 25
+        case .tram: return 22
+        case .ferry: return 25
+        case .flying: return 300
+        case .cableCar: return 12
+        case .stationary, .unknown: return 50
+        }
+    }
+
+    /// 軌道交通：這種交通方式能走哪些軌道、偏好哪些（權重越小越偏好；沒列 = 不能走）。
+    /// 例如捷運不會走到旁邊的高鐵軌道上，單軌只走單軌。
+    public var railWeights: [RoadClass: Float]? {
+        switch self {
+        case .train: return [.rail: 1, .highSpeedRail: 1.2, .lightRail: 1.3, .subway: 2]
+        case .highSpeedRail: return [.highSpeedRail: 1, .rail: 1.5]
+        case .subway: return [.subway: 1, .lightRail: 1.2, .rail: 2]
+        case .monorail: return [.monorail: 1]
+        case .tram: return [.tram: 1, .lightRail: 1.2, .funicular: 1]
+        default: return nil
         }
     }
 
@@ -43,9 +80,12 @@ public enum TravelMode: String, Codable, Sendable, CaseIterable {
         case "motorcycling", "in motorcycle", "motorcycle", "in two wheeler", "moped", "scooter": return .motorcycling
         case "in passenger vehicle", "in vehicle", "in car", "driving", "in taxi", "taxi", "car", "in road vehicle": return .car
         case "in bus", "bus": return .bus
-        case "in train", "train", "in rail vehicle", "in high speed train": return .train
-        case "in subway", "subway", "metro", "in metro": return .subway
-        case "in tram", "tram", "in cable car", "in funicular", "in gondola lift": return .tram
+        case "in train", "train", "in rail vehicle", "in commuter train": return .train
+        case "in high speed train", "high speed train", "high speed rail": return .highSpeedRail
+        case "in subway", "subway", "metro", "in metro", "in light rail", "light rail": return .subway
+        case "in monorail", "monorail": return .monorail
+        case "in tram", "tram", "in funicular", "funicular": return .tram
+        case "in cable car", "in gondola lift", "cable car", "gondola": return .cableCar
         case "in ferry", "ferry", "sailing", "boating", "in boat": return .ferry
         case "flying", "in plane", "plane", "in airplane": return .flying
         case "still", "stationary": return .stationary
@@ -57,14 +97,27 @@ public enum TravelMode: String, Codable, Sendable, CaseIterable {
 /// 路網類型。
 public enum RoadProfile: String, Codable, Sendable, CaseIterable {
     case car, bike, foot
+    /// 鐵路、高鐵、捷運、輕軌、單軌、路面電車（OSM `railway=*`）。
+    case rail
 
     public var label: String {
         switch self {
         case .car: return "汽機車"
         case .bike: return "自行車"
         case .foot: return "步行"
+        case .rail: return "軌道"
         }
     }
+}
+
+/// 路線（補上的點）是從哪裡來的。匯出的 GPX 會標記，讓之後看得出哪些是推估的。
+public enum RouteSource: String, Codable, Sendable, Hashable {
+    /// 本機 OSM 道路網（汽機車、自行車、步行）
+    case osmRoad = "osm-road"
+    /// 本機 OSM 軌道網
+    case osmRail = "osm-rail"
+    /// 使用者手繪（直線連接控制點，不經過路網）
+    case manual = "manual"
 }
 
 /// 一個定位點。
@@ -87,9 +140,13 @@ public struct TrackPoint: Codable, Sendable, Hashable {
     public var originalCoordinate: Coordinate?
     /// 使用者手動拖曳過。
     public var isManual: Bool
+    /// 補上的點：路線來源與交通方式（原始點是 nil）。
+    public var routeSource: RouteSource?
+    public var mode: TravelMode?
 
     public init(coordinate: Coordinate, time: Date, timeText: String? = nil, elevation: Double? = nil,
-                kind: Kind = .original, originalCoordinate: Coordinate? = nil, isManual: Bool = false) {
+                kind: Kind = .original, originalCoordinate: Coordinate? = nil, isManual: Bool = false,
+                routeSource: RouteSource? = nil, mode: TravelMode? = nil) {
         self.coordinate = coordinate
         self.time = time
         self.timeText = timeText ?? ISOTime.format(time)
@@ -97,6 +154,8 @@ public struct TrackPoint: Codable, Sendable, Hashable {
         self.kind = kind
         self.originalCoordinate = originalCoordinate
         self.isManual = isManual
+        self.routeSource = routeSource
+        self.mode = mode
     }
 }
 

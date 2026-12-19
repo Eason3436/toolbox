@@ -20,9 +20,25 @@ public final class Router {
     /// 找路的成本：0 = 只看預估時間，1 = 只看距離。稀疏定位點之間用混合，避免為了快一點繞遠路。
     public var distanceWeight: Float = 0.8
     private let referenceSpeed: Float = 10
+    /// 各道路類型的成本倍數（`RoadClass.rawValue` 為索引）；無限大 = 不能走。
+    /// 軌道用：例如捷運偏好 subway，不能走到高鐵軌道上。
+    public private(set) var classWeights = [Float](repeating: 1, count: RoadClass.allCases.count)
+    /// 能走的類型（候選位置也只找這些）。
+    public private(set) var allowed: RoadClass.Mask = .all
+
+    /// 設定能走的類型與偏好；nil = 全部都能走、沒有偏好。
+    public func setClassWeights(_ weights: [RoadClass: Float]?) {
+        guard let weights else {
+            classWeights = [Float](repeating: 1, count: RoadClass.allCases.count)
+            allowed = .all
+            return
+        }
+        classWeights = RoadClass.allCases.map { weights[$0] ?? .infinity }
+        allowed = RoadClass.Mask(weights.keys)
+    }
 
     @inline(__always) private func weight(_ e: RoadNetwork.Edge) -> Float {
-        e.seconds * (1 - distanceWeight) + e.length / referenceSpeed * distanceWeight
+        (e.seconds * (1 - distanceWeight) + e.length / referenceSpeed * distanceWeight) * classWeights[Int(e.roadClass.rawValue)]
     }
 
     public init(network: RoadNetwork) {
@@ -147,7 +163,9 @@ public final class Router {
             for e in network.outgoing(u) {
                 let edge = network.edges[Int(e)]
                 let v = Int(edge.to)
-                let nc = c + weight(edge)
+                let w = weight(edge)
+                guard w.isFinite else { continue }
+                let nc = c + w
                 if stamp[v] != round || nc < cost[v] {
                     stamp[v] = round
                     cost[v] = nc

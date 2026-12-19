@@ -21,7 +21,24 @@ public struct MapMatcher {
             case .car: return Parameters(radius: 60, sigma: 15)
             case .bike: return Parameters(radius: 45, sigma: 12)
             case .foot: return Parameters(radius: 40, sigma: 10)
+            case .rail: return defaults(for: .train)
             }
+        }
+
+        /// 軌道的定位點常常很不準（地下、高架、時間軸只記車站位置），半徑放大；
+        /// 但只會找對應的軌道類型，不會因此吸到道路上。
+        public static func defaults(for mode: TravelMode) -> Parameters {
+            var p: Parameters
+            switch mode {
+            case .train, .highSpeedRail: p = Parameters(radius: 250, sigma: 60)
+            case .subway: p = Parameters(radius: 350, sigma: 100)
+            case .monorail: p = Parameters(radius: 150, sigma: 40)
+            case .tram: p = Parameters(radius: 80, sigma: 20)
+            default: return defaults(for: mode.profile ?? .car)
+            }
+            p.betaBase = 50
+            p.betaFactor = 0.1
+            return p
         }
     }
 
@@ -35,14 +52,19 @@ public struct MapMatcher {
         public var choices: [Candidate?]
         /// 連續選到的點之間的路徑：key 是前一個點的索引，value 是（下一個點的索引, 路徑）。
         public var paths: [Int: (next: Int, path: RoutePath)]
+        /// 每個觀測點附近有沒有可以吸附的路。
+        public var hasCandidates: [Bool]
     }
 
     let router: Router
     let parameters: Parameters
+    /// 每個位置能吸附哪些道路類型（例如航廈、車站範圍裡的步行點只能吸附人行步道）。
+    let allowedAt: ((Coordinate) -> RoadClass.Mask)?
 
-    public init(router: Router, parameters: Parameters) {
+    public init(router: Router, parameters: Parameters, allowedAt: ((Coordinate) -> RoadClass.Mask)? = nil) {
         self.router = router
         self.parameters = parameters
+        self.allowedAt = allowedAt
     }
 
     public func match(_ observations: [Observation]) -> Match {
@@ -50,8 +72,10 @@ public struct MapMatcher {
         var choices = [Candidate?](repeating: nil, count: n)
         var paths: [Int: (next: Int, path: RoutePath)] = [:]
         let net = router.network
-        let candidates = observations.map {
-            net.candidates(near: $0.coordinate, radius: parameters.radius, limit: parameters.candidateLimit)
+        let candidates = observations.map { o -> [Candidate] in
+            var mask = router.allowed
+            if let allowedAt { mask.bits &= allowedAt(o.coordinate).bits }
+            return net.candidates(near: o.coordinate, radius: parameters.radius, limit: parameters.candidateLimit, allowed: mask)
         }
 
         // 一條鏈：連續可以接起來的觀測點。back[k][c] = (前一步在鏈裡的位置, 前一步的候選)。
@@ -120,7 +144,7 @@ public struct MapMatcher {
             }
         }
         finishChain()
-        return Match(choices: choices, paths: paths)
+        return Match(choices: choices, paths: paths, hasCandidates: candidates.map { !$0.isEmpty })
     }
 
     /// 轉移的對數機率。

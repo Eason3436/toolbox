@@ -12,7 +12,10 @@ public struct CoverageTiles: Sendable, Hashable {
     }
 
     /// 涵蓋每個點，以及會修的相鄰兩點之間的連線；再往外擴 `margin` 公尺。
-    public init(document: FootprintDocument, size: Double, margin: Double, maxGap: TimeInterval = 1800) {
+    /// 兩點距離很遠時（時間軸常常整段只剩頭尾兩點），實際路線可能偏離直線很多，
+    /// 走廊寬度跟著距離放大（`corridor` × 距離，最多 `maxCorridor` 公尺）。
+    public init(document: FootprintDocument, size: Double, margin: Double, maxGap: TimeInterval = RepairOptions.maxActivityGap,
+                corridor: Double = 0.15, maxCorridor: Double = 8000) {
         self.size = size
         for track in document.tracks {
             for segment in track.segments {
@@ -23,9 +26,10 @@ public struct CoverageTiles: Sendable, Hashable {
                     let q = pts[i + 1]
                     guard q.time.timeIntervalSince(p.time) <= maxGap else { continue }
                     let d = Geo.distance(p.coordinate, q.coordinate)
-                    let steps = Int(d / max(200, margin))
+                    let width = max(margin, min(maxCorridor, corridor * d))
+                    let steps = Int(d / max(200, width))
                     if steps > 0 {
-                        for s in 1...steps { cover(Geo.interpolate(p.coordinate, q.coordinate, Double(s) / Double(steps + 1)), margin: margin) }
+                        for s in 1...steps { cover(Geo.interpolate(p.coordinate, q.coordinate, Double(s) / Double(steps + 1)), margin: width) }
                     }
                 }
             }
@@ -75,11 +79,16 @@ public struct CoverageTiles: Sendable, Hashable {
 public enum OverpassQuery {
     public static func roads(in box: BoundingBox) -> String {
         let s = String(format: "%.5f,%.5f,%.5f,%.5f", box.minLatitude, box.minLongitude, box.maxLatitude, box.maxLongitude)
-        return "[out:xml][timeout:90];way[\"highway\"](\(s));(._;>;);out body;"
+        // 道路、客運軌道，以及航廈、車站、廣場範圍（用來避免把室內步行吸到旁邊的公路）。
+        let rail = "subway|rail|narrow_gauge|light_rail|monorail|tram|funicular"
+        return "[out:xml][timeout:90];(way[\"highway\"](\(s));way[\"railway\"~\"^(\(rail)|station)$\"](\(s));"
+            + "way[\"aeroway\"~\"^(terminal|aerodrome)$\"](\(s));way[\"building\"~\"^(train_station|transportation|terminal)$\"](\(s));"
+            + "way[\"public_transport\"=\"station\"](\(s));way[\"place\"=\"square\"](\(s)););(._;>;);out body;"
     }
 
     /// 快取檔名（方格的左下角）。
     public static func cacheName(for box: BoundingBox) -> String {
-        String(format: "roads_%.3f_%.3f_%.3f.osm", box.minLatitude, box.minLongitude, box.maxLatitude - box.minLatitude)
+        // v2：加了軌道與車站範圍，舊快取（只有道路）不再使用。
+        String(format: "roads2_%.3f_%.3f_%.3f.osm", box.minLatitude, box.minLongitude, box.maxLatitude - box.minLatitude)
     }
 }

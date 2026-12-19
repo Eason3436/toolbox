@@ -146,8 +146,19 @@ final class ParsingTests: XCTestCase {
         XCTAssertEqual(TravelMode.parse("in bus").profile, .car)
         XCTAssertNil(TravelMode.parse("FLYING").profile)
         XCTAssertNil(TravelMode.parse("IN_FERRY").profile)
-        XCTAssertNil(TravelMode.parse("IN_TRAIN").profile)
+        // 軌道交通用軌道路網，不會用道路。
+        XCTAssertEqual(TravelMode.parse("IN_TRAIN").profile, .rail)
+        XCTAssertEqual(TravelMode.parse("IN_SUBWAY"), .subway)
+        XCTAssertEqual(TravelMode.parse("IN_HIGH_SPEED_TRAIN"), .highSpeedRail)
+        XCTAssertEqual(TravelMode.parse("in monorail"), .monorail)
+        XCTAssertEqual(TravelMode.parse("IN_TRAM").profile, .rail)
+        XCTAssertNil(TravelMode.parse("IN_CABLE_CAR").profile)
+        XCTAssertNil(TravelMode.parse("STILL").profile)
         XCTAssertEqual(TravelMode.parse("whatever"), .unknown)
+        // 每種軌道交通只走自己的軌道
+        XCTAssertNil(TravelMode.subway.railWeights?[.highSpeedRail])
+        XCTAssertEqual(TravelMode.monorail.railWeights?.keys.map { $0 }, [.monorail])
+        XCTAssertNil(TravelMode.car.railWeights)
     }
 
     // MARK: 解壓
