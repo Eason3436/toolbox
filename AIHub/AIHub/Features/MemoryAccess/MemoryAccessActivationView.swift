@@ -38,13 +38,6 @@ struct MemoryAccessActivationView: View {
                     Button("啟用權限限制", systemImage: "checkmark.shield") { isConfirming = true }
                         .disabled(access.isWriting || state.unownedCount > 0)
                         .accessibilityIdentifier("activateMemoryAccessButton")
-                        .confirmationDialog("啟用權限限制？", isPresented: $isConfirming, titleVisibility: .visible) {
-                            Button("啟用", action: activate)
-                                .accessibilityIdentifier("confirmActivateMemoryAccess")
-                            Button("取消", role: .cancel) {}
-                        } message: {
-                            Text(confirmation)
-                        }
                 } footer: {
                     if state.unownedCount > 0 {
                         Text("還不能啟用：伺服器上有 \(state.unownedCount.formatted()) 筆記憶沒有擁有者，無法套用權限。要先由後端確認歸屬。")
@@ -53,6 +46,14 @@ struct MemoryAccessActivationView: View {
                     }
                 }
             }
+        }
+        // 掛在整個畫面上：掛在清單最底的那一列，列重建時視窗可能不會出現。
+        .alert("啟用權限限制？", isPresented: $isConfirming) {
+            Button("啟用", action: activate)
+                .accessibilityIdentifier("confirmActivateMemoryAccess")
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text(confirmation)
         }
         .hubNotice($notice)
         .accessibilityIdentifier("memoryAccessActivation")

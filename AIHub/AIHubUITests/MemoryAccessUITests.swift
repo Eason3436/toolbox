@@ -6,6 +6,15 @@ final class MemoryAccessUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// 失敗時留下當時的畫面（跟 AIHubUITests 同一種寫法）。
+    override func tearDownWithError() throws {
+        guard (testRun?.failureCount ?? 0) > 0 else { return }
+        let png = MainActor.assumeIsolated { XCUIScreen.main.screenshot().pngRepresentation }
+        guard let dir = ProcessInfo.processInfo.environment["SCREENSHOT_DIR"], !dir.isEmpty else { return }
+        let test = name.filter { $0.isLetter || $0.isNumber }
+        try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("zz-failed-\(test).png"))
+    }
+
     @MainActor
     private func launch(_ extra: [String] = [], tab: String) -> XCUIApplication {
         let app = XCUIApplication()
@@ -61,9 +70,13 @@ final class MemoryAccessUITests: XCTestCase {
 
         app.navigationBars.buttons.firstMatch.tap()
         find(app, "memoryAccessActivationLink").tap()
+        sleep(1)
         snapshot("83-access-activation")
         find(app, "activateMemoryAccessButton", scrolling: true).tap()
-        app.buttons["啟用"].firstMatch.tap()
+        let confirm = app.alerts.buttons["啟用"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "啟用前要確認")
+        snapshot("83b-access-activation-confirm")
+        confirm.tap()
         text(app, "已啟用權限限制")
 
         app.navigationBars.buttons.firstMatch.tap()
@@ -89,6 +102,7 @@ final class MemoryAccessUITests: XCTestCase {
         find(app, "saveMemoryAccessButton").tap()
         app.alerts.buttons["套用"].firstMatch.tap()
         text(app, "權限已在其他地方更新")
+        sleep(1)
         snapshot("86-access-conflict-dark")
     }
 
