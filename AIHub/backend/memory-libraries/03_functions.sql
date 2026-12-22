@@ -51,8 +51,11 @@ language sql stable security definer set search_path = '' as $$
       from ai_hub.memory_library_subjects s
       join ai_hub.memory_acl_settings t on t.owner_id = s.owner_id
       where s.memory_id = p_memory
-    -- 擁有者還沒建立設定＝還沒導入；記憶不存在＝拒絕。
-    ), exists (select 1 from ai_hub.memory_library_subjects s where s.memory_id = p_memory)) end;
+    -- 尚未導入的具名擁有者維持原行為。無法歸屬時，只要有人啟用就拒絕。
+    ), exists (select 1 from ai_hub.memory_library_subjects s where s.memory_id = p_memory
+      and (s.owner_id is not null or not exists (
+        select 1 from ai_hub.memory_acl_settings active where active.mode = 'enforce'
+      )))) end;
 $$;
 
 -- 單筆存取的入口。沒有讀取權限時跟「不存在」同一個訊息，不洩漏 ID 是否存在。
@@ -81,6 +84,11 @@ declare
   v_mode text;
   v_library uuid;
 begin
+  if p_owner is null and exists (
+    select 1 from ai_hub.memory_acl_settings t where t.mode = 'enforce'
+  ) then
+    raise exception 'owner required' using errcode = 'AH403';
+  end if;
   select t.mode into v_mode from ai_hub.memory_acl_settings t where t.owner_id = p_owner for share;
   if coalesce(v_mode, 'off') = 'off' and p_library is null then return null; end if;
   select l.id into v_library from ai_hub.memory_libraries l
@@ -278,6 +286,10 @@ begin
       raise exception 'acl revision mismatch' using errcode = 'AH409';
     end if;
     if v_settings.mode = 'off' then
+      -- 未歸屬的舊記憶可能涉及限定授權。先核對歸屬，不自動轉移或撤銷。
+      if exists (select 1 from ai_hub.memory_library_subjects s where s.owner_id is null) then
+        raise exception 'unresolved memory ownership' using errcode = 'AH409';
+      end if;
       update ai_hub.memory_acl_settings t
       set mode = 'enforce', activated_at = now(), acl_revision = t.acl_revision + 1 where t.owner_id = p_user;
       insert into ai_hub.memory_access_audit (owner_id, actor, action, before_value, after_value)
