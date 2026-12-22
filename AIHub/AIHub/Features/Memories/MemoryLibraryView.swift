@@ -78,7 +78,9 @@ struct MemoryLibraryView: View {
         }
         .environment(\.editMode, .constant(model.isSelecting ? .active : .inactive))
         .onChange(of: model.isSelecting) { selection = [] }
-        .safeAreaInset(edge: .bottom) {
+        // 識別碼要放在底部操作列之前，放在後面會蓋掉操作列按鈕自己的識別碼。
+        .accessibilityIdentifier("memoryLibrary")
+        .safeAreaBar(edge: .bottom) {
             if model.isSelecting {
                 MemorySelectionBar(count: selectedMemories.count, cancel: { model.isSelecting = false }) {
                     moveTarget = MemoryMoveTarget(selectedMemories)
@@ -97,7 +99,6 @@ struct MemoryLibraryView: View {
             }
         }
         .hubNotice($notice)
-        .accessibilityIdentifier("memoryLibrary")
     }
 
     /// 只算目前列表上的：換了篩選之後，看不到的記憶不會被一起移動。

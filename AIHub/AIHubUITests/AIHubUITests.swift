@@ -45,6 +45,8 @@ final class AIHubUITests: XCTestCase {
     @MainActor
     private func tab(_ app: XCUIApplication, _ title: String) {
         let button = app.tabBars.buttons[title]
+        // 往下捲動後分頁列會縮成一顆，往回捲才會展開。
+        if !button.waitForExistence(timeout: 3) { app.swipeDown() }
         XCTAssertTrue(button.waitForExistence(timeout: 10), "找不到分頁：\(title)")
         button.tap()
     }
@@ -283,7 +285,7 @@ final class AIHubUITests: XCTestCase {
         tab(app, "設定")
         let row = app.descendants(matching: .any)["agentRow-\(id)"]
         // 同品牌有多個連線時收在群組裡（Agent Registry），先展開。
-        let group = app.descendants(matching: .any)["agentGroup-\(id)"]
+        let group = app.descendants(matching: .any)["agentGroup-\(id)"].firstMatch
         if !row.waitForExistence(timeout: 5), group.exists {
             group.tap()
         }
@@ -841,7 +843,7 @@ final class AIHubUITests: XCTestCase {
     func testAgentGroupsExpand() {
         let app = launch()
         tab(app, "設定")
-        let group = app.descendants(matching: .any)["agentGroup-claude"]
+        let group = app.descendants(matching: .any)["agentGroup-claude"].firstMatch
         XCTAssertTrue(group.waitForExistence(timeout: 10), "Claude 家族要收成一列")
         XCTAssertFalse(app.descendants(matching: .any)["agentRow-claude_code"].exists, "收起時看不到子連線")
         snapshot("72-agent-groups")

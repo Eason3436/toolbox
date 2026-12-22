@@ -49,7 +49,9 @@ struct MemoryAccessEditorView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom) {
+        // 識別碼要放在底部操作列之前，放在後面會蓋掉操作列按鈕自己的識別碼。
+        .accessibilityIdentifier("memoryAccessEditor")
+        .safeAreaBar(edge: .bottom) {
             if draft.hasChanges {
                 MemoryAccessSaveBar(
                     changeCount: draft.changes.count,
@@ -80,7 +82,6 @@ struct MemoryAccessEditorView: View {
             Button("取消", role: .cancel) {}
         }
         .hubNotice($notice)
-        .accessibilityIdentifier("memoryAccessEditor")
     }
 
     private var library: MemoryLibrary? {
