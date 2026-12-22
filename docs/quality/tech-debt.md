@@ -68,6 +68,12 @@
   4. TD-03：合併後 `aihub.yml` 的 UI 測試不再 `continue-on-error`，從 TD-03 拿掉 `aihub.yml` 那一項，其他 App 的單元測試照舊列著。改發佈 workflow 前先問使用者。
   5. 新 workflow 照 `docs/quality/README.md` 的 W7xx 規則改到 CI 全綠；發佈 `ios-test-reports` 前先問使用者。
 
+### TD-21　AI Hub 的 UI 測試偶爾逾時
+
+- 位置：`AIHub/AIHubUITests/AIHubUITests.swift`。2026-12-22 五輪裡有四輪各一項「Timed out while evaluating UI query」（記憶編輯與還原兩次、記憶衝突、權限請求各一次），每輪不同項、同一項在別輪會過；0.6.0 的分支也發生過（伺服器錯誤重試）。逾時的時候 App 是閒置的。
+- 影響：不能只看一輪就判斷有沒有回歸。0.7.0 之前的 `main` 那輪沒有發生，還沒排除 0.7.0 讓它更常出現。
+- 建議：實機確認記憶列表和編輯畫面沒有停頓；再用 Instruments 或拿掉 `safeAreaBar` 的對照版本找原因，不要只加長逾時。
+
 ## P3
 
 ### TD-08　強制解包、`try!`、隱式解包
