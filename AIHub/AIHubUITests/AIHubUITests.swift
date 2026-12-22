@@ -45,8 +45,8 @@ final class AIHubUITests: XCTestCase {
     @MainActor
     private func tab(_ app: XCUIApplication, _ title: String) {
         let button = app.tabBars.buttons[title]
-        // 往下捲動後分頁列會縮成一顆，往回捲才會展開。
-        if !button.waitForExistence(timeout: 3) { app.swipeDown() }
+        // 往下捲動後分頁列會縮成目前分頁的一顆圖示，點它才會展開。
+        if !button.waitForExistence(timeout: 3) { app.tabBars.buttons.firstMatch.tap() }
         XCTAssertTrue(button.waitForExistence(timeout: 10), "找不到分頁：\(title)")
         button.tap()
     }

@@ -56,7 +56,7 @@ final class MemoryAccessUITests: XCTestCase {
         find(app, "saveMemoryAccessButton").tap()
         text(app, "新增權限")
         snapshot("82-access-confirm")
-        app.alerts.buttons["套用"].tap()
+        app.alerts.buttons["套用"].firstMatch.tap()
         text(app, "已更新權限")
 
         app.navigationBars.buttons.firstMatch.tap()
@@ -87,7 +87,7 @@ final class MemoryAccessUITests: XCTestCase {
         text(app, "受權限模式限制")
         snapshot("85-agent-access-dark")
         find(app, "saveMemoryAccessButton").tap()
-        app.alerts.buttons["套用"].tap()
+        app.alerts.buttons["套用"].firstMatch.tap()
         text(app, "權限已在其他地方更新")
         snapshot("86-access-conflict-dark")
     }
@@ -123,7 +123,7 @@ final class MemoryAccessUITests: XCTestCase {
         let field = app.alerts.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText("Travel")
-        app.alerts.buttons["新增"].tap()
+        app.alerts.buttons["新增"].firstMatch.tap()
         text(app, "已新增記憶庫")
         text(app, "Travel")
         snapshot("90-library-created")
