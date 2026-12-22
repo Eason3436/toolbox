@@ -52,19 +52,21 @@ language sql stable security definer set search_path = public, extensions as $$
 $$;
 revoke all on function public.ledger_token_ok(text) from public, anon, authenticated;
 
--- 第一次連線時認領；已經有主人就只接受同一個 Token。新主人會清掉舊資料（ID 是用舊 Token 算的，對不上）
+-- 連線時確認這支手機有沒有登記過。只查、不登記：publishable key 不是秘密，不能讓任何人搶先綁定。
+-- 登記由管理員在 SQL Editor 做一次（README「登記手機」）
 create or replace function public.ledger_claim(token text) returns boolean
-language plpgsql security definer set search_path = public, extensions as $$
-declare h text := encode(digest(coalesce(token, ''), 'sha256'), 'hex');
-begin
-  if length(coalesce(token, '')) < 32 then return false; end if;
-  if exists (select 1 from public.ledger_owner) then
-    return exists (select 1 from public.ledger_owner where token_hash = h);
-  end if;
-  delete from public.ledger_entries;
-  insert into public.ledger_owner (token_hash) values (h);
-  return true;
-end;
+language sql stable security definer set search_path = public, extensions as $$
+  select public.ledger_token_ok(token);
+$$;
+
+-- ledger_claim 沒過時，讓 App 分得出「還沒登記」和「登記的是另一支手機」。不回傳雜湊
+create or replace function public.ledger_binding_status(token text) returns text
+language sql stable security definer set search_path = public, extensions as $$
+  select case
+    when public.ledger_token_ok(token) then 'bound'
+    when exists (select 1 from public.ledger_owner) then 'other'
+    else 'unregistered'
+  end;
 $$;
 
 -- 新增／更新 entries（JSON 陣列，欄位同 ledger_entries），刪除 removed 裡的 ID
@@ -125,10 +127,12 @@ end;
 $$;
 
 revoke all on function public.ledger_claim(text) from public;
+revoke all on function public.ledger_binding_status(text) from public;
 revoke all on function public.ledger_push(text, jsonb, text[]) from public;
 revoke all on function public.ledger_reset(text) from public;
 revoke all on function public.ledger_disconnect(text) from public;
 grant execute on function public.ledger_claim(text) to anon, authenticated;
+grant execute on function public.ledger_binding_status(text) to anon, authenticated;
 grant execute on function public.ledger_push(text, jsonb, text[]) to anon, authenticated;
 grant execute on function public.ledger_reset(text) to anon, authenticated;
 grant execute on function public.ledger_disconnect(text) to anon, authenticated;
@@ -162,4 +166,4 @@ comment on column public.ledger_entries.recurring is '是否來自帳單／訂�
 comment on column public.ledger_entries.items is '發票品項 [{name, quantity, price}]（預設不上傳）';
 comment on column public.ledger_entries.updated_at is '這一列最後同步的時間（不是交易時間）';
 comment on view public.ledger_monthly is '每月 × 收支 × 分類的合計（不含轉帳）';
-comment on table public.ledger_owner is '綁定的手機 Token 雜湊；last_push_at 是 App 最後一次同步。要換手機重新綁定時清空這張表（delete from ledger_owner）。';
+comment on table public.ledger_owner is '綁定的手機 Token 雜湊；last_push_at 是 App 最後一次同步。由管理員登記，App 不能自己寫入；換手機的做法見 Ledger/supabase/README.md。';

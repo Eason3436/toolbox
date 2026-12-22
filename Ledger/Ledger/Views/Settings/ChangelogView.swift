@@ -14,6 +14,13 @@ enum Changelog {
     static var current: String { releases.first?.version ?? "" }
 
     static let releases: [Release] = [
+        Release(version: "1.18.1", date: "2026-12-23", title: "修正 Supabase 首次連線", items: [
+            "同步到 Supabase 頁多了「這支手機的登記碼」，複製給專案管理員登記後就能連線",
+            "修正：連線失敗後每次重試都換一組識別，登記了也對不上；現在每支手機固定同一組",
+            "修正：還沒登記的手機被說成「已經綁定別的手機」",
+            "等待登記時不用重填網址和 key",
+            "修正：雲端登記被更換後，手機無法中斷連線",
+        ]),
         Release(version: "1.18.0", date: "2026-12-11", title: "同步到 Supabase", items: [
             "設定 → 同步到 Supabase：把交易放到自己的 Supabase，Claude 用 Supabase 連接器就能讀取、分析",
             "只上傳分析需要的：金額、類型、分類、日期（可選只到週或月）；不會上傳幾點幾分、位置、分店地址、通知原文、卡號和餘額",

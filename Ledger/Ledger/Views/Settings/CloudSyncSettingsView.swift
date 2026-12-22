@@ -12,6 +12,8 @@ struct CloudSyncSettingsView: View {
     @State private var confirmDisconnect = false
     @State private var confirmReupload = false
     @State private var privacyChanged = false
+    @State private var deviceCode: String?
+    @State private var codeCopied = false
 
     var body: some View {
         Form {
@@ -57,7 +59,33 @@ struct CloudSyncSettingsView: View {
                 } header: {
                     SettingsHeader("連線")
                 } footer: {
-                    Text("先在 Supabase 專案執行 Ledger/supabase/schema.sql。這組 key 只能把資料送上去，讀不到任何資料；網址和 key 存在 iPhone 鑰匙圈。")
+                    Text("這組 key 只能把資料送上去，讀不到任何資料；網址和 key 存在 iPhone 鑰匙圈。")
+                }
+                .settingsRow()
+
+                Section {
+                    if let deviceCode {
+                        Text(deviceCode)
+                            .font(.footnote.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .accessibilityLabel("登記碼")
+                            .accessibilityValue(deviceCode)
+                        Button {
+                            UIPasteboard.general.string = deviceCode
+                            codeCopied = true
+                        } label: {
+                            SettingsRowLabel(codeCopied ? "已複製登記碼" : "複製登記碼", codeCopied ? "checkmark" : "doc.on.doc")
+                        }
+                    } else {
+                        Text(CloudSyncError.keychain.localizedDescription)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    SettingsHeader("這支手機的登記碼")
+                } footer: {
+                    Text("第一次連線前，要由專案管理員登記這組登記碼。每支手機的登記碼固定不變，也不能用來登入。")
                 }
                 .settingsRow()
             }
@@ -125,6 +153,10 @@ struct CloudSyncSettingsView: View {
         .settingsStyle()
         .navigationTitle("Supabase")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            guard !connected else { return }
+            loadConnectionForm()
+        }
         .onChange(of: privacy) { _, value in
             value.save()
             privacyChanged = true
@@ -150,6 +182,15 @@ struct CloudSyncSettingsView: View {
             Text("雲端的記帳資料會全部刪除，這個動作無法復原。手機裡的資料不受影響。")
         }
         .sensoryFeedback(.success, trigger: connected) { !$0 && $1 }
+        .sensoryFeedback(.success, trigger: codeCopied) { !$0 && $1 }
+    }
+
+    /// 帶出登記碼，和上次填過、還在等登記的網址與 key
+    private func loadConnectionForm() {
+        deviceCode = try? LedgerCloud.deviceCode()
+        let draft = LedgerCloud.draft
+        if urlText.isEmpty { urlText = draft.url }
+        if keyText.isEmpty { keyText = draft.apiKey }
     }
 
     @ViewBuilder
@@ -193,9 +234,11 @@ struct CloudSyncSettingsView: View {
         working = true
         errorText = nil
         do {
-            try await LedgerCloud.disconnect()
+            let cloudDeleted = try await LedgerCloud.disconnect()
             connected = false
-            status = nil
+            codeCopied = false
+            status = cloudDeleted ? nil : "已在手機上中斷。雲端不接受這支手機的登記，所以雲端資料沒有刪除。"
+            loadConnectionForm()
         } catch {
             errorText = "刪除失敗：\(error.localizedDescription)"
         }
@@ -238,7 +281,7 @@ enum CloudPreview {
         case let items as [[String: Any]]:
             return items.compactMap { $0["name"] as? String }.joined(separator: "、")
         default:
-            return "\(value!)"
+            return value.map { "\($0)" }
         }
     }
 }

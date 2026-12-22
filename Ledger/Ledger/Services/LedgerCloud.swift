@@ -210,16 +210,24 @@ enum CloudRow {
 
 enum CloudSyncError: LocalizedError {
     case notConfigured
+    case invalidKey
     case unauthorized
-    case claimedByOther
+    case notBound(CloudBinding)
+    case missingFunction
+    case keychain
     case badURL
     case server(Int, String)
 
     var errorDescription: String? {
         switch self {
         case .notConfigured: "還沒連上 Supabase。"
-        case .unauthorized: "Supabase 不接受這支手機的 Token，請重新連線。"
-        case .claimedByOther: "這個 Supabase 已經綁定別的手機。要換成這支，請先清空 ledger_owner 資料表再連一次。"
+        case .invalidKey: "Supabase 不接受這組 key，請檢查 publishable key。"
+        case .unauthorized: "Supabase 不接受這支手機的登記，請中斷連線後重新登記。"
+        case .notBound(.unregistered): "這支手機還沒登記。把登記碼交給管理員，登記好再按一次「連線」。"
+        case .notBound(.otherPhone): "這個專案登記的是另一支手機，要換成這支得由管理員更換登記。"
+        case .notBound: "這支手機還沒登記，或專案登記的是另一支手機。請把登記碼交給管理員確認。"
+        case .missingFunction: "專案裡找不到記帳用的函式，請先在專案執行 schema.sql。"
+        case .keychain: "鑰匙圈暫時不能用，請解鎖 iPhone 後再試一次。"
         case .badURL: "網址要是 https:// 開頭的 Supabase 專案網址。"
         case .server(let code, let message): "Supabase 錯誤 \(code)：\(message)"
         }
@@ -240,38 +248,76 @@ enum LedgerCloud {
 
     // MARK: 連線
 
-    /// 產生私人 Token 向專案認領（只存雜湊）；第一次認領會清掉雲端舊資料
+    /// 給管理員登記用的登記碼（Token 的雜湊，不是 Token）
+    static func deviceCode() throws -> String {
+        CloudBinding.deviceCode(token: try deviceToken())
+    }
+
+    /// 上次填過、還沒連上的網址和 key（等管理員登記時不用重填）
+    static var draft: (url: String, apiKey: String) {
+        (CloudKeychain.get(.draftURL) ?? "", CloudKeychain.get(.draftAPIKey) ?? "")
+    }
+
+    /// 確認這支手機已經由管理員登記；沒登記就丟出 notBound，Token 留著，登記後再連一次即可
     static func connect(url: String, apiKey: String) async throws {
         let root = try normalized(url)
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw CloudSyncError.notConfigured }
-        let token = CloudKeychain.get(.token) ?? randomToken()
-        let data = try await rpc("ledger_claim", ["token": token], root: root, apiKey: key)
-        guard String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) == "true" else {
-            throw CloudSyncError.claimedByOther
+        let token = try deviceToken()
+        CloudKeychain.set(root, for: .draftURL)
+        CloudKeychain.set(key, for: .draftAPIKey)
+        let claim = try await rpc("ledger_claim", ["token": token], root: root, apiKey: key)
+        guard CloudBinding.isAccepted(claim) else {
+            throw CloudSyncError.notBound(try await bindingStatus(token: token, root: root, apiKey: key))
         }
         CloudKeychain.set(root, for: .url)
         CloudKeychain.set(key, for: .apiKey)
-        CloudKeychain.set(token, for: .token)
+        CloudKeychain.delete(.draftURL)
+        CloudKeychain.delete(.draftAPIKey)
         CloudState.uploaded = [:]
     }
 
-    /// 刪掉雲端所有交易、解除綁定，再忘掉這台的設定
-    static func disconnect() async throws {
-        if let token = CloudKeychain.get(.token), isConnected {
-            _ = try await rpc("ledger_disconnect", ["token": token])
+    private static func bindingStatus(token: String, root: String, apiKey: String) async throws -> CloudBinding {
+        do {
+            return CloudBinding(status: try await rpc("ledger_binding_status", ["token": token], root: root, apiKey: apiKey))
+        } catch CloudSyncError.missingFunction {
+            // 後端還沒加這個函式：照實說分不出來
+            return CloudBinding(status: nil)
         }
-        forget()
     }
 
-    /// 只在手機上忘掉（雲端資料不動）
-    static func forget() {
+    /// 刪掉雲端所有交易、解除綁定，再忘掉這台的設定。
+    /// 回傳 false：雲端已經不接受這支手機，只在手機上中斷，雲端資料沒有刪
+    static func disconnect() async throws -> Bool {
+        var cloudDeleted = true
+        if let token = CloudKeychain.get(.token), isConnected {
+            do {
+                _ = try await rpc("ledger_disconnect", ["token": token])
+            } catch CloudSyncError.unauthorized {
+                cloudDeleted = false
+            }
+        }
+        forget()
+        return cloudDeleted
+    }
+
+    /// 只在手機上忘掉連線（雲端資料不動）。Token 留著，登記碼才不會變
+    private static func forget() {
         CloudKeychain.delete(.url)
         CloudKeychain.delete(.apiKey)
-        CloudKeychain.delete(.token)
         CloudState.uploaded = [:]
         defaults.removeObject(forKey: lastSyncKey)
         defaults.removeObject(forKey: lastResultKey)
+    }
+
+    /// 這支手機固定的 Token：第一次用到時產生並存好，之後都是同一個。
+    /// 讀取失敗不能當成「沒有」，否則會蓋掉已經登記的 Token
+    private static func deviceToken() throws -> String {
+        if let token = try CloudKeychain.read(.token) { return token }
+        let token = try randomToken()
+        CloudKeychain.set(token, for: .token)
+        guard try CloudKeychain.read(.token) == token else { throw CloudSyncError.keychain }
+        return token
     }
 
     // MARK: 上傳
@@ -376,9 +422,9 @@ enum LedgerCloud {
         return root
     }
 
-    private static func randomToken() -> String {
+    private static func randomToken() throws -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { throw CloudSyncError.keychain }
         return bytes.map { String(format: "%02x", $0) }.joined()
     }
 
@@ -397,7 +443,9 @@ enum LedgerCloud {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         switch status {
         case 200..<300: return data
-        case 401, 403: throw CloudSyncError.unauthorized
+        case 401: throw CloudSyncError.invalidKey
+        case 403: throw CloudSyncError.unauthorized // ledger_* 的 errcode 28000
+        case 404: throw CloudSyncError.missingFunction
         default: throw CloudSyncError.server(status, String(data: data.prefix(300), encoding: .utf8) ?? "")
         }
     }
@@ -432,7 +480,7 @@ enum CloudState {
 // MARK: - 鑰匙圈（網址、key、Token 都不放 UserDefaults）
 
 enum CloudKeychain {
-    enum Item: String { case url, apiKey, token }
+    enum Item: String { case url, apiKey, token, draftURL, draftAPIKey }
 
     private static let service = "com.eason3436.ledger.supabase"
 
@@ -442,12 +490,17 @@ enum CloudKeychain {
          kSecAttrAccount as String: item.rawValue]
     }
 
-    static func get(_ item: Item) -> String? {
+    static func get(_ item: Item) -> String? { try? read(item) }
+
+    /// nil = 沒有這一項；讀不到（例如手機還沒解鎖）會丟錯，不會混在一起
+    static func read(_ item: Item) throws -> String? {
         var q = query(item)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        let status = SecItemCopyMatching(q as CFDictionary, &out)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = out as? Data else { throw CloudSyncError.keychain }
         let s = String(data: data, encoding: .utf8)
         return s?.isEmpty == false ? s : nil
     }
