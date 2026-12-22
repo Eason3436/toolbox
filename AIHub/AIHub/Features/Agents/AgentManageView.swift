@@ -109,6 +109,14 @@ struct AgentManageView: View {
             case .missingFields(let fields):
                 readOnlySection(agent, response: response, reason: "伺服器沒有回傳 \(fields.joined(separator: "、"))。為了避免覆蓋其他地方的修改，App 不提供編輯。")
             }
+            Section {
+                NavigationLink(value: MemoryAccessRoute.agent(agent.id)) {
+                    Label("記憶庫權限", systemImage: "books.vertical")
+                }
+                .accessibilityIdentifier("agentMemoryAccessLink")
+            } footer: {
+                Text("設定這個 AI 可以讀取或修改哪些記憶庫，跟上面的權限模式分開管理。")
+            }
             connectionSection(agent)
             capabilitiesSection(agent)
             auditSection(agent, response: response)

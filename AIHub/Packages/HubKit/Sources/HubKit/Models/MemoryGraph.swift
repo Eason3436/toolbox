@@ -344,8 +344,11 @@ public struct MemoryGraphQuery: Sendable, Hashable {
     public var query: String
     public var scope: String?
     public var visibility: MemoryVisibility?
+    public var libraryID: String?
 
-    public init(includePrivate: Bool = false, query: String = "", scope: String? = nil, visibility: MemoryVisibility? = nil) {
+    public init(includePrivate: Bool = false, query: String = "", scope: String? = nil, visibility: MemoryVisibility? = nil,
+                libraryID: String? = nil) {
+        self.libraryID = libraryID
         self.includePrivate = includePrivate
         self.query = query
         self.scope = scope
@@ -363,11 +366,12 @@ public struct MemoryGraphQuery: Sendable, Hashable {
         if !trimmed.isEmpty { args["query"] = .string(trimmed) }
         if let scope, !scope.isEmpty { args["scope"] = .string(scope) }
         if let visibility { args["visibility"] = .string(visibility.rawValue) }
+        if let libraryID { args["library_id"] = .string(libraryID) }
         return args
     }
 
     public var isFiltered: Bool {
-        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || scope != nil || visibility != nil
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || scope != nil || visibility != nil || libraryID != nil
     }
 }
 

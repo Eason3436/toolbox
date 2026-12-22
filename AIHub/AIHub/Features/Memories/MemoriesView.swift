@@ -6,6 +6,7 @@ import HubKit
 struct MemoriesView: View {
     @Environment(MemoryStore.self) private var store
     @Environment(AppRouter.self) private var router
+    @Environment(MemoryAccessStore.self) private var access
     @State private var mode: MemoryBrowseMode = .graph
     @State private var searchText = ""
     @State private var library = MemoryLibraryModel()
@@ -46,13 +47,15 @@ struct MemoriesView: View {
                 }
             }
             .sheet(isPresented: $showingCreate) {
-                MemoryEditorView(mode: .create) { result, title in
+                MemoryEditorView(mode: .create, libraryID: mode == .graph ? graph.query.libraryID : library.filters.libraryID) { result, title in
                     notice = HubNotice(tone: .success, title: "已新增記憶", message: "伺服器已建立這筆記憶，列表與圖譜已重新讀取。")
                     if let id = result.id {
                         router.memoriesPath.append(MemoryRoute(id: id, title: title))
                     }
                 }
             }
+            .task { await access.loadIfNeeded() }
+            .onChange(of: mode) { library.isSelecting = false }
             .hubNotice($notice)
             .sensoryFeedback(.selection, trigger: mode)
     }
@@ -80,6 +83,15 @@ struct MemoriesView: View {
             case .library, .timeline:
                 libraryFilters
             }
+            Divider()
+            if mode == .library, access.state.value != nil {
+                Button("選取並移動", systemImage: "checkmark.circle") { library.isSelecting = true }
+                    .accessibilityIdentifier("selectMemoriesButton")
+            }
+            Button("管理記憶庫與權限", systemImage: "books.vertical") {
+                router.memoriesPath.append(MemoryAccessRoute.libraries)
+            }
+            .accessibilityIdentifier("manageLibrariesButton")
         } label: {
             Image(systemName: isFiltered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
         }
@@ -89,8 +101,22 @@ struct MemoriesView: View {
 
     private var isFiltered: Bool {
         switch mode {
-        case .graph: return graph.query.scope != nil || graph.query.visibility != nil || graph.query.includePrivate
+        case .graph: return graph.query.scope != nil || graph.query.visibility != nil || graph.query.libraryID != nil || graph.query.includePrivate
         case .library, .timeline: return library.filters.isActive
+        }
+    }
+
+    /// 伺服器支援記憶庫才出現。
+    @ViewBuilder
+    private func libraryPicker(selection: Binding<String?>) -> some View {
+        if !access.libraries.isEmpty {
+            HubFilterPicker(
+                title: "記憶庫",
+                systemImage: "books.vertical",
+                allLabel: "全部記憶庫",
+                options: access.libraries.map { (value: $0.id, label: $0.name) },
+                selection: selection
+            )
         }
     }
 
@@ -103,6 +129,7 @@ struct MemoriesView: View {
             Label("狀態", systemImage: "archivebox")
         }
         .pickerStyle(.menu)
+        libraryPicker(selection: $library.filters.libraryID)
         HubFilterPicker(
             title: "分享範圍",
             systemImage: "person.2",
@@ -132,6 +159,7 @@ struct MemoriesView: View {
         Toggle(isOn: $graph.query.includePrivate) {
             Label("顯示私人記憶", systemImage: "lock")
         }
+        libraryPicker(selection: $graph.query.libraryID)
         HubFilterPicker(
             title: "分享範圍",
             systemImage: "person.2",

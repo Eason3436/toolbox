@@ -34,7 +34,7 @@ App 和外部（另一個 App、LiveContainer、後端、使用者的檔案）�
 
 | 後端 | 誰用 | 規格（正本） | 要注意 |
 |---|---|---|---|
-| `ai-hub-ios`（AI Hub 原生 API，action 形式：overview、workspace、agents、agent_update、記憶、任務…） | AI Hub | `AIHub/README.md`、`AIHub/Packages/HubKit/Sources/HubKit/Networking/`、未來功能 `AIHub/docs/WORKSPACE-2.0-BACKEND.md` | 401 刷新一次、403 不重試；寫入不自動重試；409 重新讀取不覆蓋；V3–V5 回應格式還沒比對過，解碼全部寬鬆 |
+| `ai-hub-ios`（AI Hub 原生 API，action 形式：overview、workspace、agents、agent_update、記憶、任務…） | AI Hub | `AIHub/README.md`、`AIHub/Packages/HubKit/Sources/HubKit/Networking/`、未來功能 `AIHub/docs/WORKSPACE-2.0-BACKEND.md`、記憶庫與權限（尚未部署）`AIHub/docs/MEMORY-LIBRARIES-BACKEND.md` | 401 刷新一次、403 不重試；寫入不自動重試；409 重新讀取不覆蓋；V3–V5 回應格式還沒比對過，解碼全部寬鬆 |
 | `recap-sync`（課堂同步到 AI Hub） | Recap | `Recap/Recap/Services/AIHubPayload.swift`（白名單欄位）、`docs/apps/recap.md` 1.8.0 | **只送課堂**，不送音檔、原文 `transcript`、日常錄音；校正版一定附 `transcript_version`；外層 `{"lectures":[…]}`，一批最多 20 堂 |
 | `recap_claim`（RPC，綁 Token） | Recap | `Recap/Recap/Services/AIHubSync.swift` | UserDefaults／鑰匙圈鍵名 `syncServerURL`、`syncAPIKey`、`syncToken` 不改 |
 | `enrecall-packs`（單字包下載） | EnRecall | `EnRecall/supabase/DEPLOY-6.md`、`DEPLOY-7.md` | 帶使用者輸入的下載密碼；單字庫只讀 iOS 後端自己的私有 bucket |

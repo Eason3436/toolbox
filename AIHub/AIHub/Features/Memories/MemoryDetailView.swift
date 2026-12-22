@@ -7,12 +7,14 @@ struct MemoryDetailView: View {
     let route: MemoryRoute
 
     @Environment(MemoryStore.self) private var store
+    @Environment(MemoryAccessStore.self) private var access
     @Environment(\.openURL) private var openURL
     @Environment(\.memoryPath) private var memoryPath
     @State private var detail = Loadable<MemoryDetail>()
     @State private var editing: EditingMemory?
     @State private var showingVersions = false
     @State private var archiveTarget: Bool?
+    @State private var moveTarget: MemoryMoveTarget?
     @State private var notice: HubNotice?
 
     var body: some View {
@@ -37,6 +39,12 @@ struct MemoryDetailView: View {
             }
         }
         .task(id: store.changeToken) { await load() }
+        .task { await access.loadIfNeeded() }
+        .sheet(item: $moveTarget) { target in
+            MemoryMoveView(target: target) { outcome in
+                notice = .from(outcome, success: "已移動", successMessage: "內容、版本與關聯都沒有改變。", subject: "記憶")
+            }
+        }
         .navigationDestination(isPresented: $showingVersions) {
             MemoryVersionsView(route: MemoryVersionsRoute(memoryID: route.id))
         }
@@ -116,6 +124,11 @@ struct MemoryDetailView: View {
                 .accessibilityIdentifier("memoryDetailTitle")
             HubFlowLayout(spacing: 6) {
                 MemoryVisibilityBadge(visibility: memory.visibility)
+                if let library = access.library(memory.libraryID) {
+                    HubBadge(text: library.name, systemImage: library.systemImage)
+                        .accessibilityLabel("記憶庫：\(library.name)")
+                        .accessibilityIdentifier("memoryLibraryBadge")
+                }
                 if let scope = memory.scope {
                     MemoryScopeBadge(title: store.scopeTitle(scope))
                 }
@@ -260,6 +273,10 @@ struct MemoryDetailView: View {
                     Button(current.memory.source?.isNotion == true ? "在 Notion 開啟" : "開啟原始來源", systemImage: "arrow.up.forward.square") {
                         openURL(url)
                     }
+                }
+                if let memory, access.state.value != nil, let target = MemoryMoveTarget([memory]) {
+                    Button("移動到其他記憶庫", systemImage: "folder") { moveTarget = target }
+                        .accessibilityIdentifier("moveMemoryButton")
                 }
                 Divider()
                 if let memory, memory.editable != false, memory.revision != nil {

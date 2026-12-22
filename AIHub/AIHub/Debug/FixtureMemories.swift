@@ -28,9 +28,12 @@ final class FixtureCollabBackend: @unchecked Sendable {
     private var requestKeys: [String: String] = [:]
     private var writes = 0
     private let conflictOnFirstWrite: Bool
+    /// 記憶庫與權限（FixtureMemoryAccess.swift）；nil＝舊後端。
+    let access: FixtureMemoryAccess?
 
-    init(conflictOnFirstWrite: Bool, now: Date = .now) {
+    init(conflictOnFirstWrite: Bool, supportsLibraries: Bool, now: Date = .now) {
         self.conflictOnFirstWrite = conflictOnFirstWrite
+        access = supportsLibraries ? FixtureMemoryAccess(conflictOnFirstWrite: conflictOnFirstWrite) : nil
         for seed in FixtureCollabData.memories(now: now) {
             memories[seed.record.id] = StoredMemory(record: seed.record, versions: seed.versions, summaries: seed.summaries)
         }
@@ -49,14 +52,30 @@ final class FixtureCollabBackend: @unchecked Sendable {
         lock.withLock { () -> MemoryListResponse in
             let all: [MemoryRecord] = memories.values.map(\.record)
             let matched: [MemoryRecord] = all
-                .filter { (record: MemoryRecord) -> Bool in Self.listIncludes(record, query: query) }
+                .filter { (record: MemoryRecord) -> Bool in Self.listIncludes(record, query: query) && inLibrary(record.id, query.libraryID) }
                 .sorted(by: Self.newerFirst)
             let slice: [MemoryRecord] = Array(matched.dropFirst(query.offset).prefix(query.limit))
-            let page: [MemoryRecord] = slice.map(Self.listed)
+            let page: [MemoryRecord] = slice.map { withLibrary(Self.listed($0)) }
             let end: Int = query.offset + query.limit
             let next: Int? = end < matched.count ? end : nil
             return MemoryListResponse(memories: page, total: matched.count, nextOffset: next, sources: groups(archived: query.archived))
         }
+    }
+
+    private func inLibrary(_ memoryID: String, _ libraryID: String?) -> Bool {
+        guard let libraryID, let access else { return true }
+        return access.library(of: memoryID) == libraryID
+    }
+
+    private func withLibrary(_ record: MemoryRecord) -> MemoryRecord {
+        var record = record
+        record.libraryID = access?.library(of: record.id)
+        return record
+    }
+
+    /// 沒有封存的記憶 ID（算各記憶庫筆數）。
+    func activeIDs() -> [String] {
+        lock.withLock { memories.values.filter { !$0.record.archived }.map(\.record.id) }
     }
 
     private static func listIncludes(_ record: MemoryRecord, query: MemoryListQuery) -> Bool {
@@ -97,7 +116,7 @@ final class FixtureCollabBackend: @unchecked Sendable {
             let shown = revision ?? stored.record.revision
             let version = stored.versions.first { $0.revision == shown }
             if revision != nil, version == nil { return .failure(.badRequest(serverMessage: "revision not found")) }
-            return .success(MemoryDetail(memory: stored.record, version: version, versions: stored.summaries))
+            return .success(MemoryDetail(memory: withLibrary(stored.record), version: version, versions: stored.summaries))
         }
         return try result.get()
     }
@@ -122,6 +141,7 @@ final class FixtureCollabBackend: @unchecked Sendable {
                 summaries: [MemoryVersionSummary(revision: 1, createdAt: now, actor: "fixture.user@example.com", action: "create")]
             )
             requestKeys[request.requestKey] = id
+            if let libraryID = request.libraryID { access?.assign(id, to: libraryID) }
             return .success(HubWriteResult(id: id, revision: 1))
         }
         return try result.get()
@@ -199,7 +219,7 @@ final class FixtureCollabBackend: @unchecked Sendable {
             let includePrivate = query.effectiveIncludePrivate
             let records: [MemoryRecord] = memories.values
                 .map(\.record)
-                .filter { (record: MemoryRecord) -> Bool in Self.graphIncludes(record, query: query) }
+                .filter { (record: MemoryRecord) -> Bool in Self.graphIncludes(record, query: query) && inLibrary(record.id, query.libraryID) }
                 .sorted { (lhs: MemoryRecord, rhs: MemoryRecord) -> Bool in lhs.id < rhs.id }
             let nodes: [MemoryGraphNode] = records.map(Self.graphNode)
             let ids = Set(nodes.map(\.id))
@@ -308,7 +328,7 @@ final class FixtureCollabBackend: @unchecked Sendable {
 
 extension FixtureHubAPI: MemoryAPI, TaskCenterAPI {
     /// 依情境決定要不要失敗；跟 overview 一樣的規則。
-    private func gate() async throws(HubAPIError) {
+    func gate() async throws(HubAPIError) {
         let elapsed = calls.elapsed()
         try? await Task.sleep(for: scenario == .slow ? .seconds(4) : .milliseconds(250))
         switch scenario {

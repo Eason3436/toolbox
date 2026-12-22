@@ -96,6 +96,10 @@ struct AgentManagementSection: View {
                     }
                 }
                 .accessibilityIdentifier("auditLogLink")
+                NavigationLink(value: MemoryAccessRoute.libraries) {
+                    Label("記憶庫與權限", systemImage: "books.vertical")
+                }
+                .accessibilityIdentifier("memoryLibrariesLink")
             } header: {
                 Text("Agent 管理")
             } footer: {
