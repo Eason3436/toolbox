@@ -119,6 +119,8 @@ language sql stable security definer set search_path = '' as $$
     'mode', t.mode,
     'acl_revision', t.acl_revision,
     'activated_at', t.activated_at,
+    -- 無法歸屬的記憶筆數：不是 0 就不能啟用（只回筆數，不回內容）。
+    'unowned_count', (select count(*) from ai_hub.memory_library_subjects s where s.owner_id is null),
     'libraries', (
       select jsonb_agg(jsonb_build_object('id', l.id, 'kind', l.kind, 'name', l.name, 'revision', l.revision,
                                           'count', coalesce(c.n, 0))

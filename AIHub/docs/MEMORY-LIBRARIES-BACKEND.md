@@ -3,6 +3,8 @@
 App 0.7.0 的介面已經做好，**正式後端還沒有部署**。這份給有正式後端權限的人或 AI 用；決定與原因在 `docs/adr/0010-memory-library-acl.md`。
 
 > 寫這份時讀不到正式資料庫的 schema 和函式原始碼。SQL 在本機 PostgreSQL 16 用虛構資料測過，但 `02_adapters.sql` 的表名、欄位名是**假設**，部署前一定要逐一核對。
+>
+> **2026-12-22 核對結果：`02_adapters.sql` 跟正式 schema 不符，不能照原樣套用。** 擁有者表、Agent 的欄位（擁有者、是否可管理、期限、`capabilities` 型別）與既有授權函式的參數都不同，要由看得到正式 schema 的人改寫並重跑測試。詳情在 AI Hub 的後端部署任務。
 
 ## 檔案（`AIHub/backend/memory-libraries/`）
 
@@ -21,6 +23,7 @@ App 0.7.0 的介面已經做好，**正式後端還沒有部署**。這份給有
 - 有效權限＝OAuth scope ∩ profile ∩ 身分 ∩ visibility ∩ 核准要求 ∩ 記憶庫權限。**新函式回傳允許之後，原本的檢查仍要全部通過。**
 - `write` 只含讀取、新增、修改、封存與還原；不含永久刪除、改分享範圍、移動分類、管理權限。
 - 沒有讀取權限時回「memory not found」，跟 ID 不存在一樣，不洩漏標題、筆數或是否存在。
+- 沒有擁有者的記憶：全部 `off` 時維持原行為；要啟用時只要還有任何一筆就回 409（`memory_access` 的 `unowned_count` 是筆數，App 會停用啟用按鈕並說明）；啟用後才出現的一律拒絕。歸屬要由使用者確認，不自動指定。
 - `mode = 'off'`（部署後的預設）：不限制，行為跟以前一樣。使用者在 App 檢查並啟用後變成 `enforce`。App 沒有關閉的功能。
 
 ## 整合到既有路徑
@@ -48,7 +51,7 @@ App 0.7.0 的介面已經做好，**正式後端還沒有部署**。這份給有
 
 | action | args | 回應 |
 |---|---|---|
-| `memory_access` | 無 | `mode`、`acl_revision`、`libraries[]`、`agents[]`、`audit[]`（最近 100 筆） |
+| `memory_access` | 無 | `mode`、`acl_revision`、`unowned_count`、`libraries[]`、`agents[]`、`audit[]`（最近 100 筆） |
 | `memory_library_create` | `request_key`、`name` | `id`、`revision` |
 | `memory_library_rename` | `library_id`、`name`、`expected_revision` | `id`、`revision` |
 | `memory_move` | `library_id`、`expected_acl_revision`、`items[]`：`memory_id`＋`expected_library_id`（1–100 筆，全部成功或全部失敗） | `ok` |

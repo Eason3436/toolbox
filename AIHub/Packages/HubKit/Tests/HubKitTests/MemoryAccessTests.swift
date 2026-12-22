@@ -36,6 +36,12 @@ final class MemoryAccessTests: XCTestCase {
         XCTAssertEqual(state.audit.first?.after, "write")
     }
 
+    func testUnownedCountIsOptional() throws {
+        XCTAssertEqual(try state().unownedCount, 0)
+        let blocked = json.replacingOccurrences(of: "\"acl_revision\":4,", with: "\"acl_revision\":4,\"unowned_count\":2,")
+        XCTAssertEqual(try HubDate.makeDecoder().decode(MemoryAccessState.self, from: Data(blocked.utf8)).unownedCount, 2)
+    }
+
     func testUnreadableStateIsNotGuessed() {
         for broken in [
             json.replacingOccurrences(of: "\"mode\":\"off\"", with: "\"mode\":\"other\""),

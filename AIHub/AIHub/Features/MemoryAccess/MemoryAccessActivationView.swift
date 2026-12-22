@@ -36,7 +36,7 @@ struct MemoryAccessActivationView: View {
             if !state.isEnforced {
                 Section {
                     Button("啟用權限限制", systemImage: "checkmark.shield") { isConfirming = true }
-                        .disabled(access.isWriting)
+                        .disabled(access.isWriting || state.unownedCount > 0)
                         .accessibilityIdentifier("activateMemoryAccessButton")
                         .confirmationDialog("啟用權限限制？", isPresented: $isConfirming, titleVisibility: .visible) {
                             Button("啟用", action: activate)
@@ -46,7 +46,11 @@ struct MemoryAccessActivationView: View {
                             Text(confirmation)
                         }
                 } footer: {
-                    Text("啟用後可以隨時調整各項權限，但不能在 App 裡整個關閉。")
+                    if state.unownedCount > 0 {
+                        Text("還不能啟用：伺服器上有 \(state.unownedCount.formatted()) 筆記憶沒有擁有者，無法套用權限。要先由後端確認歸屬。")
+                    } else {
+                        Text("啟用後可以隨時調整各項權限，但不能在 App 裡整個關閉。")
+                    }
                 }
             }
         }

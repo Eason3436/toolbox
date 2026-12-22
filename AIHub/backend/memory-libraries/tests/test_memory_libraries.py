@@ -218,6 +218,19 @@ class MemoryLibraryTests(unittest.TestCase):
         self.fails("AH400", self.admin_sql("memory_library_rename", {"library_id": "nope", "name": "x"}))
         self.fails("AH400", self.admin_sql("nope"))
 
+    def test_unowned_memories(self):
+        """沒有擁有者的記憶：啟用被擋下並說明筆數；啟用後才出現的一律拒絕（另在乾淨的資料庫跑隔離測試）。"""
+        self.assertEqual(self.snapshot()["unowned_count"], 0)
+        self.sql("alter table ai_hub.memories alter owner_id drop not null;"
+                 f"update ai_hub.memories set owner_id = null where id = '{SCHOOL2}'")
+        self.assertEqual(self.snapshot()["unowned_count"], 1)
+        self.fails("AH409", self.admin_sql("memory_access_activate", {"expected_acl_revision": self.snapshot()["acl_revision"]}))
+        self.assertEqual(self.snapshot()["mode"], "off")
+        self.sql("drop database if exists isolated with (force)", db="postgres")
+        self.sql("create database isolated", db="postgres")
+        result = subprocess.run([*self.args("isolated"), "-f", str(HERE / "null_owner_isolated.sql")], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_audit_is_complete_and_append_only(self):
         self.classify()
         self.grant("alpha", "development", "read")

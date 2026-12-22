@@ -225,8 +225,11 @@ public struct MemoryAccessState: Decodable, Sendable, Equatable {
     public var libraries: [MemoryLibrary]
     public var agents: [MemoryAccessAgent]
     public var audit: [MemoryAccessAuditEntry]
+    /// 伺服器上沒有擁有者的記憶筆數；處理完之前不能啟用。
+    public var unownedCount: Int
 
-    public init(isEnforced: Bool, revision: Int, libraries: [MemoryLibrary], agents: [MemoryAccessAgent], audit: [MemoryAccessAuditEntry] = []) {
+    public init(isEnforced: Bool, revision: Int, libraries: [MemoryLibrary], agents: [MemoryAccessAgent], audit: [MemoryAccessAuditEntry] = [], unownedCount: Int = 0) {
+        self.unownedCount = unownedCount
         self.isEnforced = isEnforced
         self.revision = revision
         self.libraries = libraries
@@ -248,7 +251,8 @@ public struct MemoryAccessState: Decodable, Sendable, Equatable {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "unreadable library or agent"))
         }
         self.init(isEnforced: mode == "enforce", revision: revision, libraries: libraries, agents: agents,
-                  audit: (root.array("audit") ?? []).compactMap { JSONReader($0).flatMap(MemoryAccessAuditEntry.init(reader:)) })
+                  audit: (root.array("audit") ?? []).compactMap { JSONReader($0).flatMap(MemoryAccessAuditEntry.init(reader:)) },
+                  unownedCount: root.int("unowned_count") ?? 0)
     }
 
     public func library(id: String?) -> MemoryLibrary? {
