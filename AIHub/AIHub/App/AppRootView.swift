@@ -79,6 +79,7 @@ struct MainTabView: View {
                 NavigationStack(path: $router.memoriesPath) {
                     MemoriesView()
                         .memoryDestinations()
+                        .memoryAccessDestinations()
                 }
                 .environment(\.memoryPath, $router.memoriesPath)
             }
@@ -92,6 +93,7 @@ struct MainTabView: View {
             Tab("設定", systemImage: "gearshape", value: AppTab.settings) {
                 NavigationStack {
                     SettingsView()
+                        .memoryAccessDestinations()
                 }
             }
             // 伺服器回傳的、還在等核准的要求數（沒提供就不顯示）。

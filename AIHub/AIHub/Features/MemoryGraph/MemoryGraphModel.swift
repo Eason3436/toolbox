@@ -176,7 +176,7 @@ final class MemoryGraphModel {
         loadedKey = key
         fetchedAt = .now
         isLoading = false
-        if key.query.scope == nil {
+        if key.query.scope == nil, key.query.libraryID == nil {
             knownGroups = graph.groups.isEmpty
                 ? newScene.groups.map { MemoryScopeGroup(scope: $0.scope, title: $0.title, count: $0.shownCount) }
                 : graph.groups

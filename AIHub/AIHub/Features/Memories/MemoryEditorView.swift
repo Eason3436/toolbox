@@ -10,6 +10,9 @@ struct MemoryEditorView: View {
     }
 
     let mode: Mode
+    @Environment(MemoryAccessStore.self) private var access
+    /// 新增時放進哪個記憶庫；nil＝未分類。
+    @State private var libraryID: String?
     /// 伺服器確認成功後呼叫（結果、標題）。
     let onSaved: (HubWriteResult, String) -> Void
 
@@ -33,8 +36,9 @@ struct MemoryEditorView: View {
     @State private var isSaving = false
     @State private var notice: HubNotice?
 
-    init(mode: Mode, onSaved: @escaping (HubWriteResult, String) -> Void) {
+    init(mode: Mode, libraryID: String? = nil, onSaved: @escaping (HubWriteResult, String) -> Void) {
         self.mode = mode
+        _libraryID = State(initialValue: libraryID)
         self.onSaved = onSaved
         switch mode {
         case .create:
@@ -87,6 +91,13 @@ struct MemoryEditorView: View {
         isCreate ? MemoryVisibility.creatable : MemoryVisibility.allowedTargets(from: originalVisibility)
     }
 
+    private var librarySelection: Binding<String> {
+        Binding(
+            get: { libraryID ?? access.libraries.first { $0.kind == .unclassified }?.id ?? "" },
+            set: { libraryID = $0 }
+        )
+    }
+
     private var validationIssue: String? {
         switch mode {
         case .create:
@@ -107,6 +118,18 @@ struct MemoryEditorView: View {
                     TextField("記憶標題", text: $title, axis: .vertical)
                         .lineLimit(1...3)
                         .accessibilityIdentifier("memoryTitleField")
+                }
+                if isCreate, !access.libraries.isEmpty {
+                    Section {
+                        Picker("記憶庫", selection: librarySelection) {
+                            ForEach(access.libraries) { library in
+                                Label(library.name, systemImage: library.systemImage).tag(library.id)
+                            }
+                        }
+                        .accessibilityIdentifier("memoryLibraryPicker")
+                    } footer: {
+                        Text("記憶庫決定哪些 AI 可以存取，之後可以再移動。")
+                    }
                 }
                 Section {
                     Picker("分享範圍", selection: $visibility) {
@@ -306,7 +329,7 @@ struct MemoryEditorView: View {
         defer { isSaving = false }
         switch mode {
         case .create:
-            let request = MemoryCreate(requestKey: requestKey, fields: fields)
+            let request = MemoryCreate(requestKey: requestKey, fields: fields, libraryID: libraryID)
             let outcome = await store.create(request)
             switch outcome {
             case .saved(let result):

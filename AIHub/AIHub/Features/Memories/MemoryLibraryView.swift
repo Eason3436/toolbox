@@ -10,7 +10,10 @@ struct MemoryLibraryView: View {
     @Environment(MemoryStore.self) private var store
     @Environment(AppRouter.self) private var router
     @Environment(\.openURL) private var openURL
+    @Environment(MemoryAccessStore.self) private var access
     @State private var archiveTarget: ArchiveTarget?
+    @State private var moveTarget: MemoryMoveTarget?
+    @State private var selection: Set<String> = []
     @State private var notice: HubNotice?
 
     struct ArchiveTarget: Identifiable {
@@ -20,9 +23,10 @@ struct MemoryLibraryView: View {
     }
 
     var body: some View {
-        List {
+        List(selection: model.isSelecting ? $selection : nil) {
             Section {
                 MemoryScopeChips(model: model)
+                    .selectionDisabled()
                     .listRowInsets(EdgeInsets(top: HubSpacing.xs, leading: 0, bottom: HubSpacing.xs, trailing: 0))
                     .listRowBackground(Color.clear)
             }
@@ -46,7 +50,7 @@ struct MemoryLibraryView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(model.countText)
                         MemoryPageFooter(model: model)
-                        Text("往左滑可以封存或解除封存（不會永久刪除），往右滑看歷史版本並還原。")
+                        Text("往左滑可以封存或解除封存（不會永久刪除），往右滑看歷史版本或移動到其他記憶庫。")
                     }
                 }
             }
@@ -72,8 +76,33 @@ struct MemoryLibraryView: View {
                  ? "「\(target.memory.displayTitle)」封存後不會出現在一般列表與圖譜，可以在「已封存」找到並解除封存。不會永久刪除。"
                  : "「\(target.memory.displayTitle)」會回到一般列表與圖譜。")
         }
+        .environment(\.editMode, .constant(model.isSelecting ? .active : .inactive))
+        .onChange(of: model.isSelecting) { selection = [] }
+        .safeAreaInset(edge: .bottom) {
+            if model.isSelecting {
+                MemorySelectionBar(count: selectedMemories.count, cancel: { model.isSelecting = false }) {
+                    moveTarget = MemoryMoveTarget(selectedMemories)
+                }
+            }
+        }
+        .sheet(item: $moveTarget) { target in
+            MemoryMoveView(target: target) { outcome in
+                if outcome.needsReload { model.isSelecting = false }
+                notice = .from(
+                    outcome,
+                    success: "已移動 \(target.items.count.formatted()) 筆",
+                    successMessage: "內容、版本與關聯都沒有改變。",
+                    subject: "記憶"
+                )
+            }
+        }
         .hubNotice($notice)
         .accessibilityIdentifier("memoryLibrary")
+    }
+
+    /// 只算目前列表上的：換了篩選之後，看不到的記憶不會被一起移動。
+    private var selectedMemories: [MemoryRecord] {
+        model.items.filter { selection.contains($0.id) }
     }
 
     /// 沒選分類時依分類分組（伺服器的分類順序）；選了分類就是一組。
@@ -132,10 +161,18 @@ struct MemoryLibraryView: View {
                 router.memoriesPath.append(MemoryVersionsRoute(memoryID: memory.id))
             }
             .tint(.indigo)
+            if access.state.value != nil, let target = MemoryMoveTarget([memory]) {
+                Button("移動", systemImage: "folder") { moveTarget = target }
+                    .tint(.blue)
+                    .accessibilityIdentifier("swipeMoveButton")
+            }
         }
         .contextMenu {
             Button("歷史版本", systemImage: "clock.arrow.circlepath") {
                 router.memoriesPath.append(MemoryVersionsRoute(memoryID: memory.id))
+            }
+            if access.state.value != nil, let target = MemoryMoveTarget([memory]) {
+                Button("移動到其他記憶庫", systemImage: "folder") { moveTarget = target }
             }
             if let url = memory.source?.url {
                 Button(memory.source?.isNotion == true ? "在 Notion 開啟" : "開啟原始來源", systemImage: "arrow.up.forward.square") {
@@ -487,6 +524,7 @@ private struct MemoryListStatusSection: View {
 /// 目前套用的篩選（可以一鍵清除）。
 private struct ActiveFilterLine: View {
     let model: MemoryLibraryModel
+    @Environment(MemoryAccessStore.self) private var access
 
     var body: some View {
         HStack(spacing: HubSpacing.xs) {
@@ -508,6 +546,7 @@ private struct ActiveFilterLine: View {
 
     private var description: String {
         var parts: [String] = []
+        if let library = access.library(model.filters.libraryID) { parts.append(library.name) }
         if model.filters.archived { parts.append("已封存") }
         if let visibility = model.filters.visibility { parts.append(visibility.label) }
         if let scope = model.filters.scope { parts.append(model.scopeTitle(scope) ?? scope) }

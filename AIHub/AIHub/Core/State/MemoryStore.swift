@@ -191,6 +191,11 @@ final class MemoryStore {
         return outcome
     }
 
+    /// 記憶被移到別的記憶庫（`MemoryAccessStore` 寫入）：列表與圖譜重讀。
+    func noteExternalChange() {
+        changeToken += 1
+    }
+
     // MARK: - 共用
 
     private func handle(_ error: HubAPIError) -> HubAPIError {

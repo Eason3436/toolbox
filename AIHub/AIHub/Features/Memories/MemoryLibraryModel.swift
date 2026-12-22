@@ -11,8 +11,9 @@ final class MemoryLibraryModel {
         var scope: String?
         var visibility: MemoryVisibility?
         var archived = false
+        var libraryID: String?
 
-        var isActive: Bool { scope != nil || visibility != nil || archived }
+        var isActive: Bool { scope != nil || visibility != nil || archived || libraryID != nil }
     }
 
     struct Key: Hashable {
@@ -22,6 +23,8 @@ final class MemoryLibraryModel {
     }
 
     var filters = Filters()
+    /// 批次移動的多選模式。
+    var isSelecting = false
     private(set) var items: [MemoryRecord] = []
     private(set) var total: Int?
     private(set) var nextOffset: Int?
@@ -80,7 +83,8 @@ final class MemoryLibraryModel {
             query: key.query,
             archived: key.filters.archived,
             scope: key.filters.scope,
-            visibility: key.filters.visibility
+            visibility: key.filters.visibility,
+            libraryID: key.filters.libraryID
         )
         do throws(HubAPIError) {
             let response = try await store.list(request)
@@ -89,7 +93,7 @@ final class MemoryLibraryModel {
             total = response.total
             nextOffset = Self.advancing(response.nextOffset, from: 0, received: response.memories.count)
             if !response.sources.isEmpty { sources = response.sources }
-            if key.filters.scope == nil, !key.filters.archived, !response.sources.isEmpty {
+            if key.filters.scope == nil, key.filters.libraryID == nil, !key.filters.archived, !response.sources.isEmpty {
                 knownSources = response.sources
             } else {
                 for group in response.sources where !knownSources.contains(where: { $0.scope == group.scope }) {

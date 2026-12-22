@@ -20,6 +20,7 @@ private struct EnvironmentHost: View {
             .environment(environment.hub)
             .environment(environment.memories)
             .environment(environment.taskCenter)
+            .environment(environment.memoryAccess)
             .environment(environment.router)
             .environment(environment.connectivity)
             .environment(environment.backend)

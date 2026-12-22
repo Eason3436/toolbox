@@ -13,6 +13,8 @@ final class AppEnvironment {
     let memories: MemoryStore
     /// 共用任務中心（V5）。
     let taskCenter: TaskCenterStore
+    /// 記憶庫分類與各 Agent 的記憶庫權限。
+    let memoryAccess: MemoryAccessStore
     let router: AppRouter
     let connectivity: ConnectivityMonitor
     /// 儲存後端設定前，用來確認網址和 key（只讀 Auth 的公開設定）。
@@ -26,6 +28,7 @@ final class AppEnvironment {
         api: any HubAPI,
         memoryAPI: any MemoryAPI,
         taskAPI: any TaskCenterAPI,
+        libraryAPI: any MemoryLibraryAPI,
         probeTransport: any HTTPTransport,
         isUsingFixtures: Bool
     ) {
@@ -38,18 +41,21 @@ final class AppEnvironment {
         hub = HubStore(api: api)
         memories = MemoryStore(api: memoryAPI)
         taskCenter = TaskCenterStore(api: taskAPI)
+        memoryAccess = MemoryAccessStore(api: libraryAPI)
         router = AppRouter()
         connectivity = ConnectivityMonitor()
 
         let hub = self.hub
         let memories = self.memories
         let taskCenter = self.taskCenter
+        let memoryAccess = self.memoryAccess
         let router = self.router
         let session = self.session
         session.onSignedOut = {
             hub.reset()
             memories.reset()
             taskCenter.reset()
+            memoryAccess.reset()
             router.reset()
         }
         let expire: @MainActor () -> Void = {
@@ -58,6 +64,8 @@ final class AppEnvironment {
         hub.onSessionExpired = expire
         memories.onSessionExpired = expire
         taskCenter.onSessionExpired = expire
+        memoryAccess.onSessionExpired = expire
+        memoryAccess.onMemoriesMoved = { memories.noteExternalChange() }
     }
 
     /// 正式設定：App 裡輸入的或 Info.plist 的後端值、Keychain、URLSession（ephemeral，不寫磁碟快取）。
@@ -73,6 +81,7 @@ final class AppEnvironment {
             api: api,
             memoryAPI: api,
             taskAPI: api,
+            libraryAPI: api,
             probeTransport: transport,
             isUsingFixtures: false
         )

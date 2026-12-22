@@ -50,3 +50,4 @@
 | [0006](0006-swiftdata-store-location.md) | SwiftData 一定指定檔案位置（補記） | 已採用 |
 | [0007](0007-impeccable-skill-scripts.md) | Impeccable Skill 連同上游腳本一起收進 repo | 已採用 |
 | [0009](0009-git-branch-pr-workflow.md) | 分支開發、Draft PR 與合併門檻 | 已採用 |
+| [0010](0010-memory-library-acl.md) | AI Hub 記憶庫權限用獨立的表、只縮限、由使用者啟用 | 提議中 |

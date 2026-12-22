@@ -154,13 +154,16 @@ public struct MemoryRecord: Decodable, Sendable, Hashable, Identifiable {
     public var source: MemorySource?
     /// 伺服器明確說不能編輯時是 false；沒說是 nil。
     public var editable: Bool?
+    /// 所屬記憶庫；伺服器不支援記憶庫時是 nil。
+    public var libraryID: String?
 
     public init(
         id: String, memoryKey: String? = nil, title: String, content: String? = nil, excerpt: String? = nil,
         searchTags: String? = nil, visibility: MemoryVisibility?, scope: String? = nil, revision: Int?,
         updatedAt: Date?, createdAt: Date? = nil, archived: Bool = false, archivedAt: Date? = nil,
-        source: MemorySource? = nil, editable: Bool? = nil
+        source: MemorySource? = nil, editable: Bool? = nil, libraryID: String? = nil
     ) {
+        self.libraryID = libraryID
         self.id = id
         self.memoryKey = memoryKey
         self.title = title
@@ -204,6 +207,7 @@ public struct MemoryRecord: Decodable, Sendable, Hashable, Identifiable {
         archived = reader.bool("archived", "is_archived") ?? (archivedAt != nil || status == "archived")
         source = MemorySource.parse(reader)
         editable = reader.bool("editable", "can_edit", "is_editable")
+        libraryID = reader.string("library_id")
     }
 
     /// 搜尋標籤：字串照原樣；陣列用「, 」接起來（之後送回去也是字串）。

@@ -25,6 +25,8 @@ enum FixtureEnvironment {
         case unconfigured
         /// Agent 管理、記憶編輯：第一次送出時「別的地方」剛好也改了 → 409。
         case conflict
+        /// 後端還沒有記憶庫功能（memory_access 回 400）。
+        case noLibraries
     }
 
     @MainActor
@@ -74,6 +76,7 @@ enum FixtureEnvironment {
             api: api,
             memoryAPI: api,
             taskAPI: api,
+            libraryAPI: api,
             probeTransport: FixtureProbeTransport(),
             isUsingFixtures: true
         )
@@ -212,7 +215,7 @@ struct FixtureHubAPI: HubAPI {
     init(scenario: FixtureEnvironment.Scenario) {
         self.scenario = scenario
         agentBackend = FixtureAgentBackend(conflictOnFirstWrite: scenario == .conflict)
-        collab = FixtureCollabBackend(conflictOnFirstWrite: scenario == .conflict)
+        collab = FixtureCollabBackend(conflictOnFirstWrite: scenario == .conflict, supportsLibraries: scenario != .noLibraries)
     }
 
     func agents() async throws(HubAPIError) -> AgentsResponse {
@@ -222,7 +225,7 @@ struct FixtureHubAPI: HubAPI {
         case .expired: throw .sessionExpired
         case .empty, .unconfigured:
             return AgentsResponse(agents: [], profiles: FixtureData.agentProfiles, audit: [], serverMaxRenewDays: 90, capturedAt: .now)
-        case .populated, .slow, .flaky, .conflict:
+        case .populated, .slow, .flaky, .conflict, .noLibraries:
             return agentBackend.snapshot()
         }
     }
@@ -248,7 +251,7 @@ struct FixtureHubAPI: HubAPI {
                 capturedAt: .now, workspaces: [], workspaceCount: 0, revisionCount: 0, memoryCount: 0,
                 taskCounts: [:], tasks: [], agents: [], preferences: nil, testGrants: []
             )
-        case .populated, .slow, .flaky, .conflict:
+        case .populated, .slow, .flaky, .conflict, .noLibraries:
             return FixtureData.overview()
         }
     }

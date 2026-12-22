@@ -8,11 +8,14 @@ public struct MemoryListQuery: Sendable, Hashable {
     public var archived: Bool
     public var scope: String?
     public var visibility: MemoryVisibility?
+    /// 記憶庫篩選。只有伺服器支援記憶庫時才能帶（舊後端會忽略，變成沒有篩選）。
+    public var libraryID: String?
 
     public static let pageSize = 30
 
     public init(query: String = "", limit: Int = MemoryListQuery.pageSize, offset: Int = 0, archived: Bool = false,
-                scope: String? = nil, visibility: MemoryVisibility? = nil) {
+                scope: String? = nil, visibility: MemoryVisibility? = nil, libraryID: String? = nil) {
+        self.libraryID = libraryID
         self.query = query
         self.limit = limit
         self.offset = offset
@@ -30,6 +33,7 @@ public struct MemoryListQuery: Sendable, Hashable {
         ]
         if let scope, !scope.isEmpty { args["scope"] = .string(scope) }
         if let visibility { args["visibility"] = .string(visibility.rawValue) }
+        if let libraryID { args["library_id"] = .string(libraryID) }
         return args
     }
 
@@ -89,8 +93,11 @@ public struct MemoryFields: Sendable, Hashable {
 public struct MemoryCreate: Sendable, Hashable {
     public var requestKey: String
     public var fields: MemoryFields
+    /// nil＝伺服器不支援記憶庫，或放在「未分類」。
+    public var libraryID: String?
 
-    public init(requestKey: String, fields: MemoryFields) {
+    public init(requestKey: String, fields: MemoryFields, libraryID: String? = nil) {
+        self.libraryID = libraryID
         self.requestKey = requestKey
         self.fields = fields
     }
@@ -98,6 +105,7 @@ public struct MemoryCreate: Sendable, Hashable {
     public var arguments: [String: JSONValue] {
         var args = fields.arguments
         args["request_key"] = .string(requestKey)
+        if let libraryID { args["library_id"] = .string(libraryID) }
         return args
     }
 

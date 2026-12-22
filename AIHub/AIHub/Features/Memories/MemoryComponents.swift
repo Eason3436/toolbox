@@ -18,7 +18,7 @@ enum MemoryBrowseMode: String, CaseIterable, Identifiable {
     var accessibilityName: String {
         switch self {
         case .graph: return "關聯圖"
-        case .library: return "記憶庫"
+        case .library: return "列表"
         case .timeline: return "時間軸"
         }
     }
