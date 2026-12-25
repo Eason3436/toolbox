@@ -133,6 +133,7 @@ final class DocumentProcessingViewModelTests: XCTestCase {
         model.start(source)
         await wait { model.state == .reviewing }
         XCTAssertTrue(FileManager.default.fileExists(atPath: copy.path))
+        await wait { model.thumbnail != nil }
         model.close()
         XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "原檔不能動")

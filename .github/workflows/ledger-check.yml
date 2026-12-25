@@ -92,7 +92,9 @@ jobs:
       - name: Unit tests
         env:
           UDID: ${{ steps.sim.outputs.udid }}
+          TEST_RUNNER_SCREENSHOT_DIR: ${{ github.workspace }}/Ledger/evidence
         run: |
+          mkdir -p evidence
           STATUS=0
           xcodebuild test-without-building \
             -project Ledger.xcodeproj -scheme LedgerCheck \

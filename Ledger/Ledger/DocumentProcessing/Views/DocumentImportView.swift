@@ -6,7 +6,6 @@ struct DocumentImportView: View {
     let source: DocumentSource
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var model = DocumentProcessingViewModel()
     @State private var assets: DocumentScanAssets?
@@ -58,7 +57,7 @@ struct DocumentImportView: View {
             // 沒有動畫要接（減少動態效果、空檔案）：直接進預覽
             if settled, let batch, reduceMotion || assets == nil || batch.rows.isEmpty { showPreview() }
         }
-        .task { model.start(source, displayScale: displayScale) }
+        .task { model.start(source) }
         .onDisappear { model.close() }
     }
 

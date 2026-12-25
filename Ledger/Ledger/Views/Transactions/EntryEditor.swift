@@ -9,7 +9,6 @@ struct EntryEditor: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Environment(\.entrySavedHandler) private var savedHandler
-    @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \Category.order) private var categories: [Category]
     @Query(sort: \Goal.order) private var goals: [Goal]
@@ -446,7 +445,7 @@ struct EntryEditor: View {
         captureAssets = nil
         isLanding = false
         withAnimation(.easeInOut(duration: 0.25)) { capture = model }
-        model.start(.photo(data), displayScale: displayScale)
+        model.start(.photo(data))
     }
 
     /// 停止辨識，回到原本的表單；表單內容沒有動過

@@ -21,6 +21,7 @@ final class DocumentProcessingViewModel {
     private(set) var runCount = 0
 
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var thumbnailTask: Task<Void, Never>?
     @ObservationIgnored private var runID = UUID()
     @ObservationIgnored private let parse: Parse
 
@@ -30,7 +31,7 @@ final class DocumentProcessingViewModel {
 
     // MARK: 開始、取消、重試
 
-    func start(_ source: DocumentSource, displayScale: Double = 3) {
+    func start(_ source: DocumentSource) {
         guard !state.isProcessing, state != .saving else { return }
         if let old = self.source, old.id != source.id {
             old.removeTemporaryCopy()
@@ -48,12 +49,15 @@ final class DocumentProcessingViewModel {
         runCount += 1
         let id = UUID()
         runID = id
-        task = Task {
-            if thumbnail == nil {
-                let image = await DocumentThumbnail.load(source, scale: displayScale)
+        // 縮圖和解析同時跑：縮圖只影響畫面，不能擋住真正的工作
+        if thumbnail == nil {
+            thumbnailTask = Task {
+                let image = await DocumentThumbnail.load(source)
                 guard isCurrent(id) else { return }
                 thumbnail = image
             }
+        }
+        task = Task {
             do {
                 let result = try await parse(source) { [weak self] stage in self?.advance(to: stage, run: id) }
                 guard isCurrent(id) else { return }
@@ -69,9 +73,9 @@ final class DocumentProcessingViewModel {
         }
     }
 
-    func retry(displayScale: Double = 3) {
+    func retry() {
         guard let source, state == .failed || state == .cancelled else { return }
-        start(source, displayScale: displayScale)
+        start(source)
     }
 
     /// 停止處理並丟掉結果。之後才回來的辨識結果不會被採用
@@ -147,6 +151,8 @@ final class DocumentProcessingViewModel {
         runID = UUID()
         task?.cancel()
         task = nil
+        thumbnailTask?.cancel()
+        thumbnailTask = nil
     }
 
     private func advance(to stage: DocumentProcessingState, run id: UUID) {

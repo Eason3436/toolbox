@@ -17,7 +17,6 @@ struct ReceiptBatchView: View {
     @State private var assets: DocumentScanAssets?
     @State private var motion = ScanMotion()
     @State private var clock = ScanClock()
-    @Environment(\.displayScale) private var displayScale
     @Environment(\.scenePhase) private var scenePhase
 
     struct Row: Identifiable {
@@ -200,7 +199,7 @@ struct ReceiptBatchView: View {
                 rows[i].state = .failed("讀不到這張照片")
                 continue
             }
-            let image = await DocumentThumbnail.load(.photo(data), scale: displayScale)
+            let image = await DocumentThumbnail.load(.photo(data))
             guard !Task.isCancelled else { return }
             withAnimation(.easeInOut(duration: 0.2)) { thumbnail = image }
             do {

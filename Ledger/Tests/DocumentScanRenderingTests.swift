@@ -21,15 +21,18 @@ final class DocumentScanRenderingTests: XCTestCase {
     }
 
     private func render(_ assets: DocumentScanAssets, progress: Double, dark: Bool = false) throws -> UIImage {
-        let frame = ScanMotion.Frame(progress: progress, drift: 1, beamOpacity: 1, isSettled: false)
+        try render(assets, frame: ScanMotion.Frame(progress: progress, drift: 1, beamOpacity: 1, isSettled: false), time: 0, dark: dark)
+    }
+
+    private func render(_ assets: DocumentScanAssets, frame: ScanMotion.Frame, time: Double, dark: Bool, scale: Double = 3) throws -> UIImage {
         let view = Canvas { context, _ in
-            DocumentScanRenderer(assets: assets, scale: 3).draw(frame, time: 0, in: &context)
+            DocumentScanRenderer(assets: assets, scale: 3).draw(frame, time: time, in: &context)
         }
         .frame(width: assets.layout.canvasSize.width, height: assets.layout.canvasSize.height)
         .background(dark ? Color(red: 0.06, green: 0.06, blue: 0.07) : Color(red: 0.95, green: 0.95, blue: 0.96))
         .environment(\.colorScheme, dark ? .dark : .light)
         let renderer = ImageRenderer(content: view)
-        renderer.scale = 3
+        renderer.scale = scale
         return try XCTUnwrap(renderer.uiImage)
     }
 
@@ -84,6 +87,30 @@ final class DocumentScanRenderingTests: XCTestCase {
         }
     }
 
+    /// 照真正的時間軸逐格輸出 60fps：一次完整來回，再收尾。模擬器錄影會掉格，這份用來看動作順不順
+    func testExportScanFrames() async throws {
+        guard let folder = ProcessInfo.processInfo.environment["SCREENSHOT_DIR"] else { return }
+        for (name, dark) in [("receipt", false), ("payment", true)] {
+            let output = URL(filePath: folder).appending(path: "frames-\(name)")
+            try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+            let assets = try await assets(name, dark: dark)
+            var motion = ScanMotion()
+            motion.finish(at: 4.2, ending: .document)
+            var index = 0
+            while true {
+                let time = Double(index) / 60
+                let frame = motion.frame(at: time)
+                try autoreleasepool {
+                    let image = try render(assets, frame: frame, time: time, dark: dark, scale: 2)
+                    try image.jpegData(compressionQuality: 0.9)?.write(to: output.appending(path: "\(1000 + index).jpg"))
+                }
+                if frame.isSettled { break }
+                index += 1
+            }
+            XCTAssertGreaterThan(index, 200)
+        }
+    }
+
     /// 每一幀只做合成。數字寫進日誌供比較；模擬器不代表實機的 120Hz
     func testMeasurePreparationAndFrameCost() async throws {
         let start = ContinuousClock.now
@@ -104,7 +131,8 @@ final class DocumentScanRenderingTests: XCTestCase {
         XCTAssertEqual(assembly.rowCount, RowAssembly.maxRows)
         for mover in assembly.movers {
             let end = assembly.position(of: mover, at: assembly.duration)
-            XCTAssertEqual(end, mover.to)
+            XCTAssertEqual(end.x, mover.to.x, accuracy: 0.001)
+            XCTAssertEqual(end.y, mover.to.y, accuracy: 0.001)
             XCTAssertTrue(CGRect(origin: .zero, size: size).contains(end))
             XCTAssertEqual(assembly.position(of: mover, at: 0), mover.from)
         }

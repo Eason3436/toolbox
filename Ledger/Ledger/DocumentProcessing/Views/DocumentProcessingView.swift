@@ -14,7 +14,6 @@ struct DocumentProcessingView<Footer: View>: View {
     @ViewBuilder var result: Footer
 
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         GeometryReader { proxy in
@@ -24,7 +23,7 @@ struct DocumentProcessingView<Footer: View>: View {
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(DocumentFlight.space)) } action: { documentFrame = $0 }
                 ZStack(alignment: .top) {
                     DocumentStatusView(state: model.state, text: model.statusText, errorText: model.errorText,
-                                       dismissTitle: dismissTitle, onRetry: { model.retry(displayScale: displayScale) },
+                                       dismissTitle: dismissTitle, onRetry: model.retry,
                                        onDismiss: onDismiss)
                         .opacity(showsResult ? 0 : 1)
                     if showsResult { result }
