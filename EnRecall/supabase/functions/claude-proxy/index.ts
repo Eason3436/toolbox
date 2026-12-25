@@ -2,19 +2,19 @@
 //
 // - Claude API key 只放在 Edge Function secrets（ANTHROPIC_API_KEY，選填 ANTHROPIC_API_KEY_BACKUP），不進 App、不進 repo
 // - 驗證呼叫者：跟 enrecall-packs 一樣要帶下載密碼（x-store-password，比對 STORE_PASSWORD），
-//   另外要帶 App 的配對碼（x-device-code），而且這台裝置要已經註冊在 ios_devices
+//   另外要帶 App 的配對碼（x-device-code），而且這台裝置須經管理員核准 claude_allowed，通過資料庫配額檢查
 // - App 組好 Messages API 的 body；這裡只檢查模型、beta 白名單，用官方 SDK 串流呼叫、等完整回覆再整份回傳
 // - 主要的 key 帳單或認證有問題時才改用備用的 key 重送一次（不輪流用）
 //
 // 部署：verify_jwt = false（App 帶的是 publishable／anon key，不靠它驗證）
 
 import Anthropic from "npm:@anthropic-ai/sdk@1.12.0";
-import { createClient } from "jsr:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 
 const MODELS = new Set(["claude-opus-5-5"]);
 const BETAS = new Set(["server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01"]);
 const MAX_BODY = 24 * 1024 * 1024;
-const MAX_TOKENS = 32000;
+const MAX_TOKENS = 16000;
 const CODE_RE = /^[A-Za-z0-9_-]{16,128}$/;
 
 const cors = {
@@ -56,7 +56,7 @@ function isKeyProblem(error: unknown): boolean {
 }
 
 async function callClaude(apiKey: string, params: Record<string, unknown>, betas: string[]) {
-  const client = new Anthropic({ apiKey, maxRetries: 2 });
+  const client = new Anthropic({ apiKey, maxRetries: 0 });
   // 串流等完整回覆：回覆很長時不會碰到 HTTP 逾時
   return await client.beta.messages
     // deno-lint-ignore no-explicit-any
@@ -79,7 +79,7 @@ Deno.serve(async (req) => {
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const codeHash = await sha256Hex(code);
   const { data: device, error: deviceError } = await supabase
-    .from("ios_devices").select("code_hash").eq("code_hash", codeHash).maybeSingle();
+    .from("ios_devices").select("code_hash").eq("code_hash", codeHash).eq("claude_allowed", true).maybeSingle();
   if (deviceError) {
     console.error("claude-proxy: device lookup failed", deviceError.code);
     return json(502, { error: { code: "upstream", message: "device lookup failed" } });
@@ -90,24 +90,45 @@ Deno.serve(async (req) => {
   const length = Number(req.headers.get("content-length") ?? "0");
   if (length > MAX_BODY) return json(413, { error: { code: "too_large", message: "請求太大" } });
   let payload: { request?: Record<string, unknown>; betas?: unknown };
+  let bytes = 0;
   try {
-    const raw = await req.text();
-    if (raw.length > MAX_BODY) return json(413, { error: { code: "too_large", message: "請求太大" } });
-    payload = JSON.parse(raw);
+    const reader = req.body?.getReader();
+    if (!reader) throw new Error("empty body");
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    const chunks: string[] = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_BODY) {
+        void reader.cancel().catch(() => {});
+        return json(413, { error: { code: "too_large", message: "請求太大" } });
+      }
+      chunks.push(decoder.decode(value, { stream: true }));
+    }
+    chunks.push(decoder.decode());
+    payload = JSON.parse(chunks.join(""));
   } catch {
     return json(400, { error: { code: "bad_json", message: "JSON 格式不對" } });
   }
-  const params = payload.request;
+  const params = payload?.request;
   if (!params || typeof params !== "object" || Array.isArray(params)) {
     return json(400, { error: { code: "bad_request", message: "少了 request" } });
   }
   const model = typeof params.model === "string" ? params.model : "";
   if (!MODELS.has(model)) return json(400, { error: { code: "model_not_allowed", message: `不支援的模型：${model}` } });
   const maxTokens = typeof params.max_tokens === "number" ? params.max_tokens : 0;
-  if (maxTokens < 1 || maxTokens > MAX_TOKENS) {
+  if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > MAX_TOKENS) {
     return json(400, { error: { code: "bad_request", message: `max_tokens 要 1–${MAX_TOKENS}` } });
   }
-  delete params.stream;
+  const allowed = new Set(["model","max_tokens","system","tools","messages","thinking","output_config","cache_control","fallbacks"]);
+  if (Object.keys(params).some(k => !allowed.has(k)) ||
+      !Array.isArray(params.messages) || params.messages.length === 0 ||
+      (params.fallbacks !== undefined && params.fallbacks !== "default") ||
+      (params.tools !== undefined && (!Array.isArray(params.tools) ||
+        params.tools.some(t => !t || typeof t !== "object" || (t.type !== undefined && t.type !== "custom"))))) {
+    return json(400, { error: { code: "bad_request", message: "不支援的參數" } });
+  }
   const betas = Array.isArray(payload.betas) ? payload.betas.filter((b): b is string => typeof b === "string") : [];
   const unknown = betas.filter((b) => !BETAS.has(b));
   if (unknown.length > 0) return json(400, { error: { code: "beta_not_allowed", message: `不支援的 beta：${unknown.join(", ")}` } });
@@ -115,6 +136,17 @@ Deno.serve(async (req) => {
   const primary = Deno.env.get("ANTHROPIC_API_KEY") ?? "";
   const backup = Deno.env.get("ANTHROPIC_API_KEY_BACKUP") ?? "";
   if (!primary && !backup) return json(500, { error: { code: "not_configured", message: "還沒設定 Claude API key" } });
+
+  // Reserve once before any upstream traffic. No refunds on ambiguous timeouts.
+  const { data: decision, error: quotaError } = await supabase.rpc("ios_reserve_claude", {
+    p_hash: codeHash, p_bytes: bytes, p_tokens: maxTokens,
+  });
+  if (quotaError) return json(503, { error: { code: "unavailable" } });
+  if (decision === "unauthorized") return unauthorized();
+  if (decision === "quota_exhausted" || decision === "rate_limited") {
+    return json(429, { error: { code: decision } });
+  }
+  if (decision !== "ok") return json(503, { error: { code: "unavailable" } });
 
   // 4. 先用主要的 key；帳單或認證有問題才換備用的 key 重送一次
   let used = primary ? "primary" : "backup";

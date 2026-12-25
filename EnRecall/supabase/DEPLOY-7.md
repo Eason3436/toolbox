@@ -1,3 +1,5 @@
+> **歷史文件**。目前的權限、配額和部署順序請依 [iOS 後端部署指南](README.md)。勿直接執行下方舊版部署步驟。
+
 # EnRecall iOS 後端：單字庫搬進 iOS 後端自己的 Storage（DEPLOY-7）
 
 給 Muse 的部署說明，接在 DEPLOY-6 後面。
