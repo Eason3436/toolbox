@@ -1,0 +1,113 @@
+name: Ledger Check
+
+# Ledger 的檢查：編譯、單元測試、在 iPhone 17 Pro Max 模擬器操作並錄影。**不發佈**（docs/adr/0012）。
+# ledger.yml 每個分支 push 都會更新 ledger-latest（TD-02），所以功能分支的 commit 加 [skip ci]，
+# 再手動觸發這一個。
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/ledger-check.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ledger-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # push 只是讓 GitHub 認得這個 workflow（不在 main 上時要先跑過一次才能手動觸發）
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: xcode-27
+    timeout-minutes: 50
+    defaults:
+      run:
+        working-directory: Ledger
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Generate Xcode project
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Pick simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          d = json.load(sys.stdin)['devices']
+          phones = [x for k, v in d.items() if 'iOS' in k for x in v if x['name'] == 'iPhone 17 Pro Max']
+          print(phones[-1]['udid'])
+          ")
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices available | grep "$UDID"
+          (xcrun simctl boot "$UDID" || true)
+
+      - name: Build for testing
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          STATUS=0
+          xcodebuild build-for-testing \
+            -project Ledger.xcodeproj -scheme LedgerCheck \
+            -destination "id=$UDID" -derivedDataPath build-test \
+            CODE_SIGNING_ALLOWED=NO > build-test.log 2>&1 || STATUS=$?
+          grep -E "error:|warning: .*DocumentProcessing" build-test.log | sort -u | head -80 || true
+          tail -3 build-test.log
+          exit $STATUS
+
+      - name: Unit tests
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          STATUS=0
+          xcodebuild test-without-building \
+            -project Ledger.xcodeproj -scheme LedgerCheck \
+            -destination "id=$UDID" -derivedDataPath build-test \
+            -only-testing:LedgerTests \
+            CODE_SIGNING_ALLOWED=NO > test.log 2>&1 || STATUS=$?
+          grep -E "error:|failed|Executed|\[measure\]" test.log | tail -60 || true
+          exit $STATUS
+
+      - name: UI tests on iPhone 17 Pro Max (light, then dark, recorded)
+        if: ${{ !cancelled() }}
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+          TEST_RUNNER_SCREENSHOT_DIR: ${{ github.workspace }}/Ledger/evidence
+        run: |
+          mkdir -p evidence
+          STATUS=0
+          for MODE in light dark; do
+            xcrun simctl ui "$UDID" appearance "$MODE"
+            xcrun simctl io "$UDID" recordVideo --codec=h264 --force "evidence/$MODE.mp4" &
+            RECORDER=$!
+            TEST_RUNNER_APPEARANCE="$MODE" xcodebuild test-without-building \
+              -project Ledger.xcodeproj -scheme LedgerCheck \
+              -destination "id=$UDID" -derivedDataPath build-test \
+              -only-testing:LedgerUITests \
+              CODE_SIGNING_ALLOWED=NO > "ui-$MODE.log" 2>&1 || STATUS=$?
+            kill -INT "$RECORDER" || true
+            wait "$RECORDER" || true
+            grep -E "error:|failed|passed|Executed" "ui-$MODE.log" | tail -30 || true
+          done
+          ls -la evidence
+          exit $STATUS
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ledger-check-logs
+          path: Ledger/*.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ledger-check-evidence
+          path: Ledger/evidence
+          if-no-files-found: ignore
