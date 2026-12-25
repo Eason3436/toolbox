@@ -1,6 +1,6 @@
 name: Ledger Check
 
-# Ledger 的檢查：編譯、單元測試、在 iPhone 17 Pro Max 模擬器操作並錄影。**不發佈**（docs/adr/0012）。
+# Ledger 的檢查：編譯、單元測試、在 iPhone 模擬器操作並錄影。**不發佈**（docs/adr/0012）。
 # ledger.yml 每個分支 push 都會更新 ledger-latest（TD-02），所以功能分支的 commit 加 [skip ci]，
 # 再手動觸發這一個。
 on:
@@ -39,21 +39,17 @@ jobs:
       - name: Pick simulator
         id: sim
         run: |
-          # 從最新的 iOS 開始，現有的沒有這個機型就建一台；太舊或還不支援的執行環境會建失敗，換下一個
+          # 最新 iOS 裡現成的 iPhone：有 iPhone 17 Pro Max 就用它，沒有就用任何一台（使用者 2026-12-25：機型不限）
           UDID=$(python3 - <<'PY'
           import json, subprocess, sys
-          def simctl(*args):
-              return subprocess.run(["xcrun", "simctl", *args], capture_output=True, text=True)
-          runtimes = [r for r in json.loads(simctl("list", "runtimes", "available", "-j").stdout)["runtimes"] if ".iOS-" in r["identifier"]]
-          devices = json.loads(simctl("list", "devices", "available", "-j").stdout)["devices"]
-          for r in sorted(runtimes, key=lambda r: [int(n) for n in r["version"].split(".")], reverse=True):
-              for d in devices.get(r["identifier"], []):
-                  if d["name"] == "iPhone 17 Pro Max":
-                      print(d["udid"]); sys.exit()
-              made = simctl("create", "iPhone 17 Pro Max", "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max", r["identifier"])
-              if made.returncode == 0:
-                  print(made.stdout.strip()); sys.exit()
-          sys.exit("沒有可用的 iPhone 17 Pro Max 模擬器")
+          out = subprocess.run(["xcrun", "simctl", "list", "devices", "available", "-j"], capture_output=True, text=True, check=True).stdout
+          phones = []
+          for runtime, devices in json.loads(out)["devices"].items():
+              if ".iOS-" not in runtime:
+                  continue
+              version = [int(n) for n in runtime.split("iOS-")[1].split("-")]
+              phones += [(version, d["name"] == "iPhone 17 Pro Max", "Pro Max" in d["name"], d["udid"]) for d in devices if d["name"].startswith("iPhone")]
+          sys.exit("沒有可用的 iPhone 模擬器") if not phones else print(max(phones)[3])
           PY
           )
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
@@ -89,7 +85,7 @@ jobs:
           grep -E "error:|failed|Executed|\[measure\]" test.log | tail -60 || true
           exit $STATUS
 
-      - name: UI tests on iPhone 17 Pro Max (light, then dark, recorded)
+      - name: UI tests on iPhone simulator (light, then dark, recorded)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           UDID: ${{ steps.sim.outputs.udid }}
