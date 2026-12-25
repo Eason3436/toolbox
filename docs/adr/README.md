@@ -50,4 +50,5 @@
 | [0006](0006-swiftdata-store-location.md) | SwiftData 一定指定檔案位置（補記） | 已採用 |
 | [0007](0007-impeccable-skill-scripts.md) | Impeccable Skill 連同上游腳本一起收進 repo | 已採用 |
 | [0009](0009-git-branch-pr-workflow.md) | 分支開發、Draft PR 與合併門檻 | 已採用 |
+| [0011](0011-ledger-ai-read-only.md) | AI 只透過限定的唯讀函式讀 Ledger | 提議中 |
 | [0012](0012-ledger-check-workflow.md) | Ledger 用不發佈的 workflow 驗證功能分支 | 已採用 |

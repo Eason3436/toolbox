@@ -91,6 +91,7 @@ DesignSystem（顏色、元件，給畫面用）     純 Swift 套件（最底�
 |---|---|---|
 | AI Hub 的 Supabase 後端（`ai-hub-ios`、`recap-sync` 等 Edge Function） | AI Hub、Recap | 使用者在 App 設定貼網址；token 在鑰匙圈 |
 | iOS 後端 Supabase（`enrecall-packs`、`enrecall-mcp`、`claude-proxy`） | EnRecall | 網址、anon key 在 Actions Secrets；下載密碼在鑰匙圈 |
+| 使用者自己的 Supabase（`ledger_*` RPC） | Ledger | 使用者在 App 設定貼網址；網址、key、Token 在鑰匙圈；手機要先由管理員登記 |
 | Claude API | Recap（使用者自己的 Key）、EnRecall（經 `claude-proxy`） | URLSession 直接打 Messages API |
 | Gemini、Groq | Recap | 免費額度，使用者自己的 Key |
 | Google Drive、TMDB | DrivePlayer | GoogleSignIn-iOS；TMDB Key 在鑰匙圈 |
