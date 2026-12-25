@@ -30,6 +30,8 @@ await check(401,payload,'wrong');
 permitted=false;await check(401);permitted=true;
 await check(400,{request:{...payload.request,max_tokens:16001}});
 await check(400,{request:{...payload.request,tools:[{type:'web_search'}]}});
+assert.equal((await check(400,{request:{...payload.request,model:'unsupported'}})).error.code,'model_not_allowed');
+assert.equal((await check(400,{...payload,betas:['unsupported']})).error.code,'beta_not_allowed');
 await check(400,null);
 assert.equal(reservations,0);
 for(const result of ['rate_limited','quota_exhausted']){decision=result;assert.equal((await check(429)).error.code,result)}
