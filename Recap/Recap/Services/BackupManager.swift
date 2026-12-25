@@ -2,7 +2,7 @@ import Foundation
 
 /// 整個 App 的備份：一個 .recapbackup 檔，裡面是每天的紀錄、學習記憶、設定（可選擇加上錄音檔）。
 /// 格式很單純：開頭 8 個字元「RECAPBK1」，接著一筆一筆的「路徑長度、路徑、資料長度、資料」。
-/// API Key 存在鑰匙圈，不會放進備份。
+/// API Key 存在鑰匙圈，不會放進備份；AI Hub 同步的連線設定也不放（見 `portableSettings`）。
 enum BackupManager {
     enum BackupError: LocalizedError {
         case notBackup
@@ -24,12 +24,21 @@ enum BackupManager {
     private static let magic = Data("RECAPBK1".utf8)
     private static let settingsPath = "__settings.plist"
 
+    /// 決定「資料送去哪裡、要不要自動送」的設定，不備份也不還原：
+    /// 備份檔可能是別人給的，套用裡面的網址會把鑰匙圈的 Token 和課堂內容送到對方的伺服器。
+    private static let connectionKeys: Set<String> = ["syncServerURL", "syncAPIKey", "aihubAutoSync"]
+
+    /// 可以放進備份、從備份套用的設定
+    static func portableSettings(_ settings: [String: Any]) -> [String: Any] {
+        settings.filter { !connectionKeys.contains($0.key) }
+    }
+
     private static var docs: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
 
     /// 做一份備份，回傳暫存檔位置。
     static func export(includeAudio: Bool) async throws -> URL {
         let settings = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "") ?? [:]
-        let settingsData = try PropertyListSerialization.data(fromPropertyList: settings, format: .binary, options: 0)
+        let settingsData = try PropertyListSerialization.data(fromPropertyList: portableSettings(settings), format: .binary, options: 0)
         let root = docs
         return try await Task.detached(priority: .userInitiated) {
             let stamp = Date().formatted(.iso8601.year().month().day())
@@ -97,7 +106,7 @@ enum BackupManager {
            let dict = try? PropertyListSerialization.propertyList(from: settingsData, format: nil) as? [String: Any],
            let id = Bundle.main.bundleIdentifier {
             var merged = UserDefaults.standard.persistentDomain(forName: id) ?? [:]
-            for (key, value) in dict { merged[key] = value }
+            for (key, value) in portableSettings(dict) { merged[key] = value }
             UserDefaults.standard.setPersistentDomain(merged, forName: id)
             result.restoredSettings = true
         }

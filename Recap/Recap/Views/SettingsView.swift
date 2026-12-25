@@ -367,7 +367,7 @@ struct StorageSettingsView: View {
                 if let backupMessage {
                     Text(backupMessage)
                 } else {
-                    Text("所有紀錄、課堂筆記、課表和設定存成一個檔案，可以存到「檔案」或 iCloud 雲碟。換手機或重裝後用「從備份還原」就能全部拿回來。API Key 不會放進備份，還原後要重新貼上。")
+                    Text("所有紀錄、課堂筆記、課表和設定存成一個檔案，可以存到「檔案」或 iCloud 雲碟。換手機或重裝後用「從備份還原」就能全部拿回來。API Key 和 AI Hub 同步的連線不會放進備份，換手機後要重新設定。")
                 }
             }
         }
@@ -628,6 +628,8 @@ struct VocabularyView: View {
 
 /// 選擇 AI：Apple Intelligence 或 Gemini（API Key、模型）。
 struct AIProviderView: View {
+    private static let geminiTerms = URL(string: "https://ai.google.dev/gemini-api/terms")
+
     @Environment(AppSettings.self) private var settings
     @State private var keyDraft = ""
     @State private var models: [GeminiModelInfo] = []
@@ -676,6 +678,16 @@ struct AIProviderView: View {
                     Text("API Key")
                 } footer: {
                     Text("到 Google AI Studio（aistudio.google.com）登入後按「Get API key」免費建立。Key 只存在這支手機的鑰匙圈。")
+                }
+
+                Section {
+                    if let terms = Self.geminiTerms {
+                        Link("Gemini API 服務條款", destination: terms)
+                    }
+                } header: {
+                    Text("隱私")
+                } footer: {
+                    Text("逐字稿文字會送到 Google，錄音檔不會。用免費額度時，Google 會用你送出的內容改進產品，也可能由人工閱讀，條款要求不要送出敏感或個人資料。錄音裡可能有其他人說的話，介意的話請改用 Apple Intelligence。")
                 }
 
                 Section {
