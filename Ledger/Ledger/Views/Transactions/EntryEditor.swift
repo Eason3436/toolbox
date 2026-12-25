@@ -9,6 +9,8 @@ struct EntryEditor: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Environment(\.entrySavedHandler) private var savedHandler
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \Category.order) private var categories: [Category]
     @Query(sort: \Goal.order) private var goals: [Goal]
     @State private var goal: Goal?
@@ -37,9 +39,25 @@ struct EntryEditor: View {
     @State private var receipt: Receipt?
     @State private var smartMessage: String?
     @State private var showScanner = false
+    @State private var showCamera = false
     @State private var saveWave: SaveWaveRequest?
+    /// 已經寫進帳本，之後的點擊都不再寫第二次
+    @State private var isCommitted = false
+
+    // 文件辨識
+    @State private var capture: DocumentProcessingViewModel?
+    @State private var captureAssets: DocumentScanAssets?
+    @State private var documentFrame: CGRect = .zero
+    @State private var isLanding = false
+    @State private var draft: EntryDraft?
+    @State private var attachment: UIImage?
+    @Namespace private var captureNamespace
 
     enum SmartMode { case sentence }
+
+    private var flight: DocumentFlight { DocumentFlight(namespace: captureNamespace, isLanding: isLanding) }
+    /// 面板蓋著表單、欄位還沒進場
+    private var isFormHidden: Bool { capture != nil && !isLanding }
 
     var body: some View {
         NavigationStack {
@@ -53,7 +71,13 @@ struct EntryEditor: View {
                     .frame(width: 200)
 
                     AmountHeader(amountText: $amountText, title: $title, titlePrompt: kind == .income ? "來源" : "商家",
-                                 currency: account?.currency ?? Prefs.mainCurrency, pad: $pad)
+                                 currency: account?.currency ?? Prefs.mainCurrency, pad: $pad,
+                                 flight: flight, isAmountHidden: capture != nil, isTitleHidden: isFormHidden)
+
+                    if let attachment {
+                        DocumentAttachmentRow(image: attachment, title: draft?.receipt == nil ? "付款截圖" : "發票照片",
+                                              flight: flight, isThumbnailHidden: capture != nil, onRemove: removeDraft)
+                    }
 
                     if entry == nil { smartCard } else { receiptButton }
 
@@ -70,6 +94,7 @@ struct EntryEditor: View {
                                 .offset(x: 10, y: -8)
                             }
                             .transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity))
+                            .modifier(CaptureReveal(isHidden: isFormHidden, order: 1))
                     }
 
                     VStack(alignment: .leading, spacing: 10) {
@@ -77,11 +102,13 @@ struct EntryEditor: View {
                         CategoryChips(income: kind == .income, selected: $category)
                             .autoCategory(from: title, income: kind == .income, selected: $category, enabled: entry == nil, date: date)
                     }
+                    .modifier(CaptureReveal(isHidden: isFormHidden, order: 2))
 
                     VStack(alignment: .leading, spacing: 10) {
                         sectionTitle("細節")
                         detailsCard
                     }
+                    .modifier(CaptureReveal(isHidden: isFormHidden, order: 3))
 
                     if let entry, let raw = entry.rawText {
                         VStack(alignment: .leading, spacing: 6) {
@@ -104,14 +131,21 @@ struct EntryEditor: View {
             .scrollEdgeEffectStyle(.soft, for: .top)
             .amountKeypad(text: $amountText, pad: $pad, submit: KeypadSubmit(
                 title: entry == nil ? "記下" : "儲存",
-                enabled: (Money.parse(amountText) ?? 0) > 0 && saveWave == nil,
+                enabled: (Money.parse(amountText) ?? 0) > 0 && saveWave == nil && capture == nil && !isCommitted,
                 action: { source, touch in saveWithWave(source: source, touch: touch) }))
             .scrollDismissesKeyboard(.interactively)
             .background(Palette.background)
-            .navigationTitle(entry == nil ? "記一筆" : "編輯記帳")
+            .overlay { capturePanel }
+            .navigationTitle(capture == nil || isLanding ? (entry == nil ? "記一筆" : "編輯記帳") : "辨識照片")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    if isFormHidden {
+                        Button("取消", role: .cancel, action: cancelCapture)
+                    } else {
+                        Button(role: .close) { dismiss() }
+                    }
+                }
             }
             .sensoryFeedback(.warning, trigger: parseFailed)
             .onChange(of: kind) { _, newKind in
@@ -119,8 +153,19 @@ struct EntryEditor: View {
             }
             .onChange(of: photo) { _, item in
                 guard let item else { return }
-                Task { await scanReceipt(item) }
+                photo = nil
+                Task { await loadPhoto(item) }
             }
+            .fullScreenCover(isPresented: $showCamera) {
+                DocumentCameraView { data in
+                    showCamera = false
+                    startCapture(data)
+                } onCancel: {
+                    showCamera = false
+                }
+                .ignoresSafeArea()
+            }
+            .onDisappear { capture?.close() }
             .confirmationDialog("確定刪除？", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("刪除", role: .destructive) {
                     if let entry { Haptics.shared.trash(); context.delete(entry); try? context.save() }
@@ -141,7 +186,10 @@ struct EntryEditor: View {
                     sentenceFocused = true
                 case .scan:
                     pad.visible = false
-                    showScanner = true
+                    showPhotoPicker()
+                case .camera:
+                    pad.visible = false
+                    showCamera = true
                 case .normal: break
                 }
             }
@@ -174,7 +222,10 @@ struct EntryEditor: View {
                         sentenceFocused = true
                     }
                 }
-                smartButton("掃發票", "doc.text.viewfinder", active: false) { showScanner = true }
+                if DocumentCameraView.isSupported {
+                    smartButton("拍發票", "doc.viewfinder", active: false) { showCamera = true }
+                }
+                smartButton("選照片", "photo", active: false) { showPhotoPicker() }
             }
 
             if smartMode == .sentence {
@@ -338,49 +389,127 @@ struct EntryEditor: View {
     /// 編輯時：匯入／重新匯入發票
     private var receiptButton: some View {
         VStack(spacing: 6) {
-            Button { showScanner = true } label: {
+            Button { showPhotoPicker() } label: {
                 HStack(spacing: 8) {
-                    if parsing {
-                        ProgressView().controlSize(.small)
-                        Text("正在讀發票…")
-                    } else {
-                        Image(systemName: receipt == nil ? "doc.text.viewfinder" : "arrow.triangle.2.circlepath")
-                        Text(receipt == nil ? "匯入發票" : "重新匯入發票")
-                    }
+                    Image(systemName: receipt == nil ? "doc.text.viewfinder" : "arrow.triangle.2.circlepath")
+                    Text(receipt == nil ? "匯入發票" : "重新匯入發票")
                 }
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 16).padding(.vertical, 10)
             }
             .buttonStyle(.glass)
-            .disabled(parsing)
             if let msg = smartMessage {
                 Text(msg).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
         }
     }
 
-    private func scanReceipt(_ item: PhotosPickerItem) async {
-        parsing = true
-        smartMessage = nil
-        defer { parsing = false; photo = nil }
+    // MARK: 文件辨識
+
+    @ViewBuilder
+    private var capturePanel: some View {
+        if let capture {
+            DocumentProcessingView(model: capture, dismissTitle: "手動輸入", flight: flight, assets: $captureAssets,
+                                   documentFrame: $documentFrame, onDismiss: cancelCapture) {
+                if case .entry(let draft) = capture.outcome {
+                    ExtractionTransitionView(draft: draft, currency: account?.currency ?? Prefs.mainCurrency,
+                                             documentFrame: documentFrame, flight: flight) { land(draft) }
+                }
+            }
+            .background(Palette.background.opacity(isLanding ? 0 : 1).ignoresSafeArea())
+            .allowsHitTesting(!isLanding)
+            .transition(.opacity)
+        }
+    }
+
+    private func showPhotoPicker() {
+        #if DEBUG
+        // UI 測試直接給一張虛構的照片，不經過系統的照片選擇器
+        if let data = UITestSupport.photo { return startCapture(data) }
+        #endif
+        showScanner = true
+    }
+
+    private func loadPhoto(_ item: PhotosPickerItem) async {
         guard let data = try? await item.loadTransferable(type: Data.self) else {
             smartMessage = "讀不到這張照片"
             return
         }
-        do {
-            let (r, catName) = try await ReceiptService.analyze(imageData: data, income: false)
-            withAnimation(Motion.layout) {
-                kind = .expense
-                receipt = r
-                if r.total > 0 { amountText = Money.format(r.total, currency: account?.currency ?? Prefs.mainCurrency).replacingOccurrences(of: ",", with: "") }
-                if !r.store.isEmpty { title = r.store }
-                if let c = Store.categories(income: false).first(where: { $0.name == catName }) { category = c }
-                if let d = r.parsedDate { date = d }
-                pad.visible = false
+        startCapture(data)
+    }
+
+    private func startCapture(_ data: Data) {
+        guard capture == nil else { return }
+        let model = DocumentProcessingViewModel()
+        smartMessage = nil
+        pad.visible = false
+        captureAssets = nil
+        isLanding = false
+        withAnimation(.easeInOut(duration: 0.25)) { capture = model }
+        model.start(.photo(data), displayScale: displayScale)
+    }
+
+    /// 停止辨識，回到原本的表單；表單內容沒有動過
+    private func cancelCapture() {
+        capture?.cancel()
+        withAnimation(.easeOut(duration: 0.25)) { capture = nil }
+    }
+
+    /// 結果都浮出來了：先在面板底下填好表單，再讓縮圖和金額飛到位
+    private func land(_ draft: EntryDraft) {
+        guard let model = capture else { return }
+        var quietly = Transaction()
+        quietly.disablesAnimations = true
+        withTransaction(quietly) {
+            attachment = model.thumbnail
+            apply(draft)
+        }
+        Task {
+            // 等表單把附件排好版，共用轉場才有終點
+            await Task.yield()
+            withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.6, dampingFraction: 0.88)) {
+                isLanding = true
+            } completion: {
+                // 飛行中的那份和表單裡的完全重疊，直接換掉
+                withTransaction(quietly) {
+                    capture = nil
+                    captureAssets = nil
+                    isLanding = false
+                }
+                model.close()
             }
-            smartMessage = "已從發票填好金額、商家和分類（照片不會存）"
-        } catch {
-            smartMessage = error.localizedDescription
+        }
+    }
+
+    private func apply(_ draft: EntryDraft) {
+        self.draft = draft
+        receipt = draft.receipt
+        kind = draft.isIncome ? .income : .expense
+        if draft.receipt == nil {
+            let matched = AccountMatcher.match(last4: draft.cardLast4, text: draft.text, in: Store.accounts().map(AccountInfo.init))
+            if let matched, let hit = Store.account(id: matched.id.uuidString) { account = hit }
+        }
+        let currency = account?.currency ?? Prefs.mainCurrency
+        if draft.amount > 0 { amountText = Money.plain(draft.amount, currency: currency) }
+        if !draft.merchant.isEmpty { title = draft.merchant }
+        if let c = Store.categories(income: draft.isIncome).first(where: { $0.name == draft.categoryName }) { category = c }
+        if let d = draft.date { date = d }
+        pad.visible = false
+        if let foreign = draft.currency, foreign != currency {
+            note = "原始金額 \(foreign) \(Money.format(draft.amount, currency: foreign))"
+            smartMessage = "照片上的幣別是 \(foreign)，請把金額換算成 \(currency)。"
+        } else {
+            smartMessage = draft.notice ?? "看一下內容再按「\(entry == nil ? "記下" : "儲存")」。"
+        }
+    }
+
+    /// 拿掉辨識用的照片和發票內容；已經填進欄位的字留著讓使用者改
+    private func removeDraft() {
+        withAnimation(Motion.layout) {
+            attachment = nil
+            receipt = nil
+            draft = nil
+            smartMessage = nil
         }
     }
 
@@ -447,6 +576,7 @@ struct EntryEditor: View {
     }
 
     private func save() {
+        guard !isCommitted else { return }
         let summary = commit()
         if entry == nil, let savedHandler {
             savedHandler(summary)
@@ -457,7 +587,7 @@ struct EntryEditor: View {
 
     /// 鍵盤上的「記下」：先拍表單快照，存好後播波浪；拍不到就照一般流程
     private func saveWithWave(source: CGRect, touch: CGPoint) {
-        guard saveWave == nil, (Money.parse(amountText) ?? 0) > 0 else { return }
+        guard saveWave == nil, !isCommitted, (Money.parse(amountText) ?? 0) > 0 else { return }
         guard let snapshot = SaveWave.snapshotTopSheet() else { save(); return }
         let editing = entry != nil
         let summary = commit()
@@ -470,6 +600,7 @@ struct EntryEditor: View {
     /// 把表單內容存進資料庫，回傳給動畫用的摘要
     @discardableResult
     private func commit() -> SavedEntrySummary {
+        isCommitted = true
         let amount = Money.parse(amountText) ?? 0
         let finalTitle = title.trimmingCharacters(in: .whitespaces).isEmpty ? (category?.name ?? kind.label) : title.trimmingCharacters(in: .whitespaces)
         if let entry {
@@ -498,6 +629,7 @@ struct EntryEditor: View {
             e.goal = goal
             e.receiptJSON = receipt?.json
             e.excludeFromBudget = excludeFromBudget
+            e.payMethod = draft?.payMethod
             context.insert(e)
             if let r = receipt {
                 let ctx = context

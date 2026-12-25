@@ -225,22 +225,10 @@ enum NoticeRecorder {
         if cleaned.count >= 1 { parsed.merchant = cleaned } else if PayMethod.isPayMethod(parsed.merchant) { parsed.merchant = "" }
         if parsed.merchant.isEmpty { parsed.merchant = "未命名" }
 
-        // 帳戶：指定名稱 → 卡號末四碼 → 預設帳戶 → 第一個帳戶
+        // 帳戶：指定名稱 → 卡號末四碼 → 文字裡的帳戶名稱 → 預設帳戶 → 第一個帳戶
         let accounts = Store.accounts()
-        var account: Account?
-        if let name = accountName?.trimmingCharacters(in: .whitespaces), !name.isEmpty {
-            account = accounts.first { $0.name == name } ?? accounts.first { $0.name.localizedCaseInsensitiveContains(name) }
-        }
-        if account == nil, !parsed.cardLast4.isEmpty {
-            account = accounts.first { !$0.cardLast4.isEmpty && $0.cardLast4 == parsed.cardLast4 }
-        }
-        if account == nil {
-            // 捷徑傳來的卡片名稱（例如「台新 VISA 金融卡」）裡有帳戶名稱
-            let flat = text.replacingOccurrences(of: " ", with: "").lowercased()
-            account = accounts
-                .filter { !$0.archived && $0.name.count >= 2 && flat.contains($0.name.replacingOccurrences(of: " ", with: "").lowercased()) }
-                .max { $0.name.count < $1.name.count }
-        }
+        let matched = AccountMatcher.match(name: accountName ?? "", last4: parsed.cardLast4, text: text, in: accounts.map(AccountInfo.init))
+        var account = accounts.first { $0.id == matched?.id }
         if account == nil {
             account = Store.account(id: Prefs.defaultAccountID) ?? accounts.first
         }

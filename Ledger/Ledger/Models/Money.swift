@@ -39,6 +39,11 @@ enum Money {
         return s
     }
 
+    /// 放進金額輸入框的字：沒有千分位
+    static func plain(_ value: Double, currency: String = Prefs.mainCurrency) -> String {
+        format(value, currency: currency).replacingOccurrences(of: ",", with: "")
+    }
+
     static func percent(_ ratio: Double, digits: Int = 0) -> String {
         let f = NumberFormatter()
         f.numberStyle = .percent

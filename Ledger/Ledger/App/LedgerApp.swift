@@ -62,6 +62,8 @@ struct RootView: View {
     @State private var showAdd = false
     @State private var locked = UserDefaults.standard.bool(forKey: "lockEnabled")
     @State private var openResult: String?
+    /// 從「檔案」或「分享」打開的備份檔：先看預覽，確認後才寫入
+    @State private var openedDocument: DocumentSource?
     @State private var shortcutResult: String?
 
     var body: some View {
@@ -138,7 +140,15 @@ struct RootView: View {
             }
         }
         .onOpenURL { url in
-            openResult = FileImport.handle(url)
+            do {
+                openedDocument = try DocumentSource.importing(url, fallback: .cashewBackup)
+            } catch {
+                openResult = error.localizedDescription
+            }
+        }
+        .sheet(item: $openedDocument) { source in
+            DocumentImportView(source: source)
+                .dynamicTypeSize(...DynamicTypeSize.large)
         }
         .alert("匯入", isPresented: Binding(get: { openResult != nil }, set: { if !$0 { openResult = nil } })) {
             Button("好") { openResult = nil }
@@ -229,7 +239,10 @@ struct AddFloatingButton: View {
         Menu {
             Button("記一筆", systemImage: "square.and.pencil") { pick(.normal) }
             Button("一句話記帳", systemImage: "text.bubble") { pick(.sentence) }
-            Button("掃發票", systemImage: "doc.viewfinder") { pick(.scan) }
+            if DocumentCameraView.isSupported {
+                Button("拍發票", systemImage: "doc.viewfinder") { pick(.camera) }
+            }
+            Button("選照片記帳", systemImage: "photo") { pick(.scan) }
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 22, weight: .semibold))

@@ -242,6 +242,11 @@ final class Haptics {
 }
 
 extension Haptics {
+    /// 匯入、填入完成：輕輕兩下
+    func success() {
+        play([HapticShapes.tap(0, 0.45, 0.6), HapticShapes.tap(0.11, 0.65, 0.8)], kind: .save, coalesce: "success", window: 0.4)
+    }
+
     /// 「記下」的波浪：先往按鈕吸一下，0.5 秒時送出，然後隨波浪往上慢慢退去
     func saveWave() {
         var events: [HEvent] = [HapticShapes.tap(0, 0.5, 0.6)]

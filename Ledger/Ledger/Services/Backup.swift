@@ -2,24 +2,6 @@ import Foundation
 import SwiftData
 import UniformTypeIdentifiers
 
-/// 從「分享」或「檔案」打開的檔案
-@MainActor
-enum FileImport {
-    static func handle(_ url: URL) -> String {
-        let ext = url.pathExtension.lowercased()
-        do {
-            if ext == "json" {
-                let n = try Backup.restore(from: url)
-                return "已從備份還原 \(n) 筆資料"
-            }
-            let report = try CashewImporter.importBackup(at: url)
-            return report.text
-        } catch {
-            return error.localizedDescription
-        }
-    }
-}
-
 /// App 自己的 JSON 備份（合併還原，不會刪除現有資料）
 @MainActor
 enum Backup {
@@ -91,11 +73,16 @@ enum Backup {
     static func restore(from url: URL) throws -> Int {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let data = try Data(contentsOf: url)
+        return try restore(decode(Data(contentsOf: url)))
+    }
+
+    nonisolated static func decode(_ data: Data) throws -> File {
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
-        let f = try dec.decode(File.self, from: data)
-        let ctx = Store.context
+        return try dec.decode(File.self, from: data)
+    }
+
+    static func restore(_ f: File, context ctx: ModelContext = Store.context) throws -> Int {
         var count = 0
 
         var accounts = Dictionary(((try? ctx.fetch(FetchDescriptor<Account>())) ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -164,6 +151,60 @@ enum Backup {
         }
         try ctx.save()
         return count
+    }
+
+    // MARK: 匯入預覽
+
+    /// 跟現有資料比對（依 id），列出會加入什麼；不寫入
+    static func preview(_ file: File, fileName: String, context ctx: ModelContext = Store.context) -> ImportBatch {
+        func ids<T: PersistentModel>(_ type: T.Type, _ id: (T) -> UUID) -> Set<UUID> {
+            Set(((try? ctx.fetch(FetchDescriptor<T>())) ?? []).map(id))
+        }
+        let entryIDs = ids(Entry.self) { $0.id }
+        let accountNames = Dictionary(file.accounts.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        let categoryNames = Dictionary(file.categories.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        let rows = file.entries.map { d -> ImportRow in
+            var row = ImportRow(id: d.id, sourceKey: d.id.uuidString, date: d.date, title: d.title, amount: d.amount,
+                                kind: EntryKind(rawValue: d.kind) ?? .expense)
+            row.note = d.note
+            row.accountName = d.account.flatMap { accountNames[$0] } ?? ""
+            row.categoryName = d.category.flatMap { categoryNames[$0] } ?? ""
+            if entryIDs.contains(d.id) { row.duplicateOf = d.title } else { row.isIncluded = true }
+            return row
+        }
+        .sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+
+        let accounts = ids(Account.self) { $0.id }, categories = ids(Category.self) { $0.id }, bills = ids(Bill.self) { $0.id }
+        let assets = ids(Asset.self) { $0.id }, budgets = ids(Budget.self) { $0.id }
+        let goals = ids(Goal.self) { $0.id }, loans = ids(Loan.self) { $0.id }
+        let counts: [(Int, String)] = [
+            (file.accounts.count { !accounts.contains($0.id) }, "個帳戶"),
+            (file.categories.count { !categories.contains($0.id) }, "個分類"),
+            (file.bills.count { !bills.contains($0.id) }, "個帳單或訂閱"),
+            (file.assets.count { !assets.contains($0.id) }, "項資產"),
+            (file.budgets.count { !budgets.contains($0.id) }, "個預算"),
+            (file.goals.count { !goals.contains($0.id) }, "個目標"),
+            (file.loans.count { !loans.contains($0.id) }, "筆借貸"),
+        ]
+        return ImportBatch(origin: .ledgerBackup(file), fileName: fileName, rows: rows,
+                           extras: counts.filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" })
+    }
+
+    /// 只留下使用者勾選的交易，並套用在預覽裡改過的欄位；帳戶、分類等其他資料不變
+    nonisolated static func applying(_ rows: [ImportRow], to file: File) -> File {
+        let selected = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var result = file
+        result.entries = file.entries.compactMap { entry in
+            guard let row = selected[entry.id] else { return nil }
+            guard row.isEdited else { return entry }
+            var edited = entry
+            edited.title = row.title
+            edited.amount = row.amount ?? entry.amount
+            edited.date = row.date ?? entry.date
+            edited.note = row.note
+            return edited
+        }
+        return result
     }
 
     /// 交易匯出成 CSV（Excel／Numbers 可開）
