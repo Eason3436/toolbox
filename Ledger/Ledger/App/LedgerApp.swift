@@ -59,9 +59,16 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("lockEnabled") private var lockEnabled = false
     @State private var tab: AppTab = AppTab(rawValue: UserDefaults.standard.string(forKey: HomeLayout.startTabKey) ?? "") ?? .accounts
-    @State private var showAdd = false
+    /// 要開的新增表單。跟開啟方式綁在一起：分成兩個狀態時，第一次打開會拿到舊的方式，變成一般表單
+    private struct AddRequest: Identifiable {
+        let id = UUID()
+        var start: AddStart
+    }
+    @State private var addRequest: AddRequest?
     @State private var locked = UserDefaults.standard.bool(forKey: "lockEnabled")
     @State private var openResult: String?
+    /// 從「檔案」或「分享」打開的備份檔：先看預覽，確認後才寫入
+    @State private var openedDocument: DocumentSource?
     @State private var shortcutResult: String?
 
     var body: some View {
@@ -78,11 +85,10 @@ struct RootView: View {
             }
         }
         .environment(\.openAddEntry, { start in
-            addStart = start
-            showAdd = true
+            addRequest = AddRequest(start: start)
         })
         .overlay(alignment: .bottomTrailing) {
-            AddFloatingButton { start in addStart = start; showAdd = true }
+            AddFloatingButton { start in addRequest = AddRequest(start: start) }
                 .padding(.trailing, 20)
                 .padding(.bottom, 64)
                 .ignoresSafeArea(.keyboard)
@@ -90,14 +96,14 @@ struct RootView: View {
         // 系統字級調很大時，卡片裡的字也不會跟著無限放大
         .dynamicTypeSize(...DynamicTypeSize.large)
         .selectionHaptic(trigger: tab)
-        .sheet(isPresented: $showAdd) {
+        .sheet(item: $addRequest) { request in
             // 一般的整頁卡片滑上／滑下：往下拉時整張卡片跟著手指走，不會縮成小方塊、內容也不會被裁掉
-            addSheet
+            addSheet(request.start)
                 .environment(\.entrySavedHandler, { summary in
                     // 表單直接消失（不滑下去），換成卡片吸進動態島的動畫
                     var t = Transaction()
                     t.disablesAnimations = true
-                    withTransaction(t) { showAdd = false }
+                    withTransaction(t) { addRequest = nil }
                     savedSummary = summary
                 })
                 .dynamicTypeSize(...DynamicTypeSize.large)
@@ -126,6 +132,8 @@ struct RootView: View {
                 // 舊的「只有品牌名／地址」分店，查出真正的店名
                 Task { await BranchMatcher.refineAll(context: context) }
                 CloudSync.run()
+                // 自己的 Supabase（給 AI 分析用，只傳去識別的欄位）
+                Task { await LedgerCloud.run() }
                 // 裝在 LiveContainer 時，捷徑動作會把記帳請求放進收件匣
                 Task {
                     let msgs = await LiveContainerInbox.process()
@@ -133,12 +141,22 @@ struct RootView: View {
                 }
             case .background:
                 if lockEnabled { locked = true }
+                LedgerCloud.runInBackground()
             default:
                 break
             }
         }
         .onOpenURL { url in
-            openResult = FileImport.handle(url)
+            do {
+                openedDocument = try DocumentSource.importing(url, fallback: .cashewBackup)
+            } catch {
+                openResult = error.localizedDescription
+            }
+        }
+        // 鎖定時先不打開：卡片會蓋在鎖定畫面上面，預覽裡看得到帳本的內容
+        .sheet(item: Binding(get: { locked ? nil : openedDocument }, set: { openedDocument = $0 })) { source in
+            DocumentImportView(source: source)
+                .dynamicTypeSize(...DynamicTypeSize.large)
         }
         .alert("匯入", isPresented: Binding(get: { openResult != nil }, set: { if !$0 { openResult = nil } })) {
             Button("好") { openResult = nil }
@@ -164,12 +182,11 @@ struct RootView: View {
     }
 
     @State private var savedSummary: SavedEntrySummary?
-    @State private var addStart: AddStart = .normal
 
     @ViewBuilder
-    private var addSheet: some View {
-        if addStart != .normal {
-            EntryEditor(entry: nil, start: addStart)
+    private func addSheet(_ start: AddStart) -> some View {
+        if start != .normal {
+            EntryEditor(entry: nil, start: start)
         } else {
             switch tab {
             case .bills: BillEditor(bill: nil)
@@ -229,7 +246,10 @@ struct AddFloatingButton: View {
         Menu {
             Button("記一筆", systemImage: "square.and.pencil") { pick(.normal) }
             Button("一句話記帳", systemImage: "text.bubble") { pick(.sentence) }
-            Button("掃發票", systemImage: "doc.viewfinder") { pick(.scan) }
+            if DocumentCameraView.isSupported {
+                Button("拍發票", systemImage: "doc.viewfinder") { pick(.camera) }
+            }
+            Button("選照片記帳", systemImage: "photo") { pick(.scan) }
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 22, weight: .semibold))

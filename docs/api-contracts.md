@@ -26,6 +26,7 @@ App 和外部（另一個 App、LiveContainer、後端、使用者的檔案）�
 | 足跡修復 GPX | `docs/apps/toolbox.md`、`Packages/FootprintCore` | 命名空間 `urn:toolbox:footprint-repair:v1`（可關掉標記）；**原始點的時間字串原樣寫回、絕不修改** |
 | Recap 完整備份 `.recapbackup` | `Recap/Recap/Services/BackupManager.swift` | 新版要能還原舊版的備份 |
 | Ledger Cashew `.sql` 匯入、`記帳同步.json` | `Ledger/Ledger/Services/` | 同步只合併新增 |
+| Ledger 帳單 CSV（含 App 自己匯出的 CSV） | `Ledger/Ledger/DocumentProcessing/Import/StatementParser.swift`、`Backup.exportCSV` | 認欄位名稱，名稱只加不減；App 匯出的格式要能原樣讀回來 |
 | EnRecall 單字包（`.json.gz`） | `EnRecall/EnRecall/Services/PackLibrary.swift`、`PackInstaller.contentFormat` | 改內容格式就把 `contentFormat` 加 1，App 會在背景重裝、不動 FSRS 進度 |
 
 ## 後端（Supabase Edge Function 與 RPC）
@@ -37,6 +38,7 @@ App 和外部（另一個 App、LiveContainer、後端、使用者的檔案）�
 | `ai-hub-ios`（AI Hub 原生 API，action 形式：overview、workspace、agents、agent_update、記憶、任務…） | AI Hub | `AIHub/README.md`、`AIHub/Packages/HubKit/Sources/HubKit/Networking/`、未來功能 `AIHub/docs/WORKSPACE-2.0-BACKEND.md` | 401 刷新一次、403 不重試；寫入不自動重試；409 重新讀取不覆蓋；V3–V5 回應格式還沒比對過，解碼全部寬鬆 |
 | `recap-sync`（課堂同步到 AI Hub） | Recap | `Recap/Recap/Services/AIHubPayload.swift`（白名單欄位）、`docs/apps/recap.md` 1.8.0 | **只送課堂**，不送音檔、原文 `transcript`、日常錄音；校正版一定附 `transcript_version`；外層 `{"lectures":[…]}`，一批最多 20 堂 |
 | `recap_claim`（RPC，綁 Token） | Recap | `Recap/Recap/Services/AIHubSync.swift` | UserDefaults／鑰匙圈鍵名 `syncServerURL`、`syncAPIKey`、`syncToken` 不改 |
+| `ledger_claim`、`ledger_binding_status`、`ledger_push`、`ledger_reset`、`ledger_disconnect`（RPC，綁 Token） | Ledger | `Ledger/supabase/schema.sql`、`Ledger/supabase/README.md` | `ledger_claim` 只查不登記，登記由管理員做；登記碼＝Token 的 SHA-256 小寫十六進位；`ledger_binding_status` 可能還沒部署，404 時 App 照樣能用；鑰匙圈服務名與項目 `url`、`apiKey`、`token` 不改 |
 | `enrecall-packs`（單字包下載） | EnRecall | `EnRecall/supabase/DEPLOY-6.md`、`DEPLOY-7.md` | 帶使用者輸入的下載密碼；單字庫只讀 iOS 後端自己的私有 bucket |
 | `enrecall-mcp`、`ios_inbox`、`ios_devices`、配對碼 RPC、`ios_push_snapshot` | EnRecall、Claude 的 MCP 連接器 | `EnRecall/supabase/DEPLOY.md`、`DEPLOY-3.md`～`DEPLOY-5.md` | MCP 工具名稱和參數是使用者在 Claude 用的介面，App 內助理的工具也同名同參數，不要改 |
 | `claude-proxy` | EnRecall 助理 | `EnRecall/supabase/DEPLOY-9.md`、`EnRecall/supabase/functions/claude-proxy/index.ts` | API Key 不在 App；對話紀錄只能往後加（thinking 區塊原樣送回） |

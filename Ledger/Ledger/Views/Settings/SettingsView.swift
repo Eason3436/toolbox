@@ -9,18 +9,19 @@ struct SettingsView: View {
     @AppStorage(Prefs.mainCurrencyKey) private var mainCurrency = "TWD"
     @AppStorage(Prefs.defaultAccountKey) private var defaultID = ""
 
+    /// 同一頁放兩個 fileImporter 只有一個會動，所以共用一個、用這個值分辨在選什麼
+    private enum FilePick { case syncFolder, backup, cashew, statement }
+    @State private var filePick: FilePick = .statement
     @State private var importing = false
-    @State private var restoring = false
+    @State private var importSource: DocumentSource?
     @State private var exportURL: URL?
     @State private var csvURL: URL?
     @AppStorage("lockEnabled") private var lockEnabled = false
     @AppStorage(Haptics.enabledKey) private var hapticsEnabled = true
-    @State private var importResult: String?
     @State private var importError: String?
     @State private var deletingAccount: Account?
     @State private var editingAccount: Account?
     @State private var addingAccount = false
-    @State private var pickingSyncFolder = false
     @State private var syncStatus: String? = UserDefaults.standard.string(forKey: CloudSync.lastResultKey)
     @State private var syncFolder: String? = CloudSync.folderName
     @State private var showGuide = false
@@ -154,10 +155,7 @@ struct SettingsView: View {
                         }
                     } else {
                         Button {
-                            // 跟匯入共用同一個檔案選擇器（同一頁放兩個 fileImporter 只有一個會動）
-                            restoring = false
-                            pickingSyncFolder = true
-                            importing = true
+                            pick(.syncFolder)
                         } label: {
                             SettingsRowLabel("選擇 iCloud 雲碟資料夾", "icloud")
                         }
@@ -174,6 +172,21 @@ struct SettingsView: View {
                 .settingsRow()
 
                 Section {
+                    NavigationLink { CloudSyncSettingsView() } label: {
+                        LabeledContent {
+                            Text(LedgerCloud.isConnected ? "已連線" : "未連線")
+                        } label: {
+                            SettingsRowLabel("同步到 Supabase", "server.rack")
+                        }
+                    }
+                } header: {
+                    SettingsHeader("分析用雲端")
+                } footer: {
+                    Text("把交易去掉精確時間、位置等資料後放到自己的 Supabase，讓 Claude 讀取分析。")
+                }
+                .settingsRow()
+
+                Section {
                     Button {
                         exportURL = try? Backup.export()
                     } label: {
@@ -182,11 +195,7 @@ struct SettingsView: View {
                     if let exportURL {
                         ShareLink(item: exportURL) { SettingsRowLabel("分享備份檔", "square.and.arrow.up") }
                     }
-                    Button {
-                        restoring = true
-                        pickingSyncFolder = false
-                        importing = true
-                    } label: {
+                    Button { pick(.backup) } label: {
                         SettingsRowLabel("從備份還原", "arrow.counterclockwise")
                     }
                     Button {
@@ -197,15 +206,11 @@ struct SettingsView: View {
                     if let csvURL {
                         ShareLink(item: csvURL) { SettingsRowLabel("分享 CSV", "square.and.arrow.up") }
                     }
-                    Button {
-                        restoring = false
-                        pickingSyncFolder = false
-                        importing = true
-                    } label: {
+                    Button { pick(.cashew) } label: {
                         SettingsRowLabel("從 Cashew 備份匯入", "square.and.arrow.down")
                     }
-                    if let importResult {
-                        Text(importResult).font(.footnote).foregroundStyle(.green)
+                    Button { pick(.statement) } label: {
+                        SettingsRowLabel("匯入帳單（CSV）", "tablecells.badge.ellipsis")
                     }
                     if let importError {
                         Text(importError).font(.footnote).foregroundStyle(.red)
@@ -213,7 +218,7 @@ struct SettingsView: View {
                 } header: {
                     SettingsHeader("備份與搬家")
                 } footer: {
-                    Text("還原會把備份合併進來，不會刪除現有資料。Cashew：在 Cashew 的「設定 → 備份 → 匯出資料」存成 .sql 檔再選取，重複匯入不會重複新增。")
+                    Text("匯入前都會先給你看要加入哪些交易，已經在帳本裡的不會重複新增，也不會刪除現有資料。帳單 CSV 要有日期、名稱、金額的欄位名稱；轉到電子支付、繳信用卡費會記成轉帳，不算支出。Cashew：在 Cashew 的「設定 → 備份 → 匯出資料」存成 .sql 檔再選取。")
                 }
                 .settingsRow()
 
@@ -240,52 +245,54 @@ struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } }
             }
-            .fileImporter(isPresented: $importing,
-                          allowedContentTypes: pickingSyncFolder ? [.folder] : (restoring ? [.json] : [.item])) { result in
-                let isRestore = restoring
-                if pickingSyncFolder {
-                    pickingSyncFolder = false
-                    importing = false
-                    switch result {
-                    case .success(let url):
-                        do {
-                            try CloudSync.setFolder(url)
-                            syncFolder = CloudSync.folderName
-                            syncStatus = CloudSync.run(force: true)
-                        } catch {
-                            syncStatus = "無法使用這個資料夾：\(error.localizedDescription)"
-                        }
-                    case .failure(let error):
-                        syncStatus = "無法使用這個資料夾：\(error.localizedDescription)"
-                    }
-                    return
-                }
-                switch result {
-                case .success(let url):
-                    do {
-                        if isRestore {
-                            let n = try Backup.restore(from: url)
-                            importResult = "已還原 \(n) 筆資料"
-                        } else {
-                            importResult = try CashewImporter.importBackup(at: url).text
-                        }
-                        importError = nil
-                    } catch {
-                        importError = error.localizedDescription
-                        importResult = nil
-                    }
-                case .failure(let error):
-                    importError = error.localizedDescription
-                }
-                importing = false
-                restoring = false
-            }
+            .fileImporter(isPresented: $importing, allowedContentTypes: allowedTypes, onCompletion: handlePick)
+            .sheet(item: $importSource) { DocumentImportView(source: $0) }
             .sheet(item: $editingAccount) { AccountEditor(account: $0) }
             .accountDeleteDialog($deletingAccount)
             .sheet(isPresented: $addingAccount) { AccountEditor(account: nil) }
         }
     }
 
+    // MARK: 選檔案
+
+    private var allowedTypes: [UTType] {
+        switch filePick {
+        case .syncFolder: [.folder]
+        case .backup: [.json]
+        case .cashew: [.item]
+        // Excel、PDF 也可以選：選了會說明要怎麼轉成 CSV，比灰掉不能點清楚
+        case .statement: [.commaSeparatedText, .tabSeparatedText, .plainText, .spreadsheet, .pdf]
+        }
+    }
+
+    private func pick(_ kind: FilePick) {
+        importError = nil
+        filePick = kind
+        #if DEBUG
+        if kind != .syncFolder, let url = UITestSupport.importFile { return handlePick(.success(url)) }
+        #endif
+        importing = true
+    }
+
+    private func handlePick(_ result: Result<URL, any Error>) {
+        do {
+            let url = try result.get()
+            switch filePick {
+            case .syncFolder:
+                try CloudSync.setFolder(url)
+                syncFolder = CloudSync.folderName
+                syncStatus = CloudSync.run(force: true)
+            case .backup, .statement: importSource = try DocumentSource.importing(url)
+            case .cashew: importSource = try DocumentSource.importing(url, fallback: .cashewBackup)
+            }
+        } catch {
+            if filePick == .syncFolder {
+                syncStatus = "無法使用這個資料夾：\(error.localizedDescription)"
+            } else {
+                importError = error.localizedDescription
+            }
+        }
+    }
 }
 
 struct ShortcutGuideView: View {

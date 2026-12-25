@@ -91,6 +91,7 @@ DesignSystem（顏色、元件，給畫面用）     純 Swift 套件（最底�
 |---|---|---|
 | AI Hub 的 Supabase 後端（`ai-hub-ios`、`recap-sync` 等 Edge Function） | AI Hub、Recap | 使用者在 App 設定貼網址；token 在鑰匙圈 |
 | iOS 後端 Supabase（`enrecall-packs`、`enrecall-mcp`、`claude-proxy`） | EnRecall | 網址、anon key 在 Actions Secrets；下載密碼在鑰匙圈 |
+| 使用者自己的 Supabase（`ledger_*` RPC） | Ledger | 使用者在 App 設定貼網址；網址、key、Token 在鑰匙圈；手機要先由管理員登記 |
 | Claude API | Recap（使用者自己的 Key）、EnRecall（經 `claude-proxy`） | URLSession 直接打 Messages API |
 | Gemini、Groq | Recap | 免費額度，使用者自己的 Key |
 | Google Drive、TMDB | DrivePlayer | GoogleSignIn-iOS；TMDB Key 在鑰匙圈 |
@@ -113,6 +114,7 @@ DesignSystem（顏色、元件，給畫面用）     純 Swift 套件（最底�
 | 小工具快照 | `EnRecall/EnRecall/Services/LiveContainer/HomeWidgetPublisher.swift`、`Atmos/Atmos/Services/WidgetPublisher.swift` |
 | 更新日誌頁 | 各 App 的 `ChangelogView.swift`（路徑在 `docs/apps/<app>.md`） |
 | 配色主題 | `Recap/Recap/Views/Theme.swift`、`EnRecall/EnRecall/DesignSystem/Theme.swift`、`Ledger/Ledger/Models/Theme.swift`（見 `docs/design-system.md`） |
+| 文件掃描動畫（字元矩陣＋掃描線）、匯入預覽 | `Ledger/Ledger/DocumentProcessing/`（說明見 `docs/apps/ledger.md`） |
 | 觸覺回饋 | `Ledger/Ledger/Services/Haptics.swift`、`Recap/Recap/Services/Haptics.swift` |
 | Claude Messages API（串流、背景傳輸） | `Recap/Recap/AI/ClaudeClient.swift`、`EnRecall/EnRecall/Features/Assistant/Claude/ClaudeClient.swift`、`AssistantTransport.swift` |
 | Markdown 顯示 | `AIHub/AIHub/DesignSystem/MarkdownView.swift` |

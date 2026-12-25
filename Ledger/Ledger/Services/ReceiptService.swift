@@ -107,13 +107,15 @@ enum ReceiptService {
 
     /// 用 Vision 在 iPhone 上辨識文字（照片用完就丟，不會存），保留每段文字的位置
     static func recognizeObservations(_ data: Data) async throws -> [ReceiptLayoutParser.Observation] {
-        guard let image = UIImage(data: data)?.cgImage else { throw ReceiptError.noText }
+        guard let photo = UIImage(data: data), let image = photo.cgImage else { throw ReceiptError.noText }
+        // 直拍的照片像素是橫的、靠方向標記轉正；沒帶方向 Vision 會看到躺著的字，座標也對不上縮圖
+        let orientation = CGImagePropertyOrientation(photo.imageOrientation)
         return try await Task.detached(priority: .userInitiated) {
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
             request.recognitionLanguages = ["zh-Hant", "en-US"]
             request.usesLanguageCorrection = true
-            try VNImageRequestHandler(cgImage: image).perform([request])
+            try VNImageRequestHandler(cgImage: image, orientation: orientation).perform([request])
             return (request.results ?? []).compactMap { o -> ReceiptLayoutParser.Observation? in
                 guard let t = o.topCandidates(1).first?.string else { return nil }
                 let b = o.boundingBox
@@ -125,7 +127,11 @@ enum ReceiptService {
     /// 照片 → 文字 → 版面解析品項／金額，Apple Intelligence 補店名＋建議分類
     @MainActor
     static func analyze(imageData: Data, income: Bool) async throws -> (Receipt, categoryName: String) {
-        let observations = try await recognizeObservations(imageData)
+        try await analyze(observations: recognizeObservations(imageData), income: income)
+    }
+
+    @MainActor
+    static func analyze(observations: [ReceiptLayoutParser.Observation], income: Bool) async throws -> (Receipt, categoryName: String) {
         // 把同一列（高度相近）的文字接成一行，品名、數量、金額才不會被拆開
         let lines = ReceiptLayoutParser.lines(from: observations)
         let text = lines.map { $0.map(\.text).joined(separator: "   ") }.joined(separator: "\n")
@@ -223,4 +229,20 @@ enum ReceiptService {
         return nil
     }
 
+}
+
+extension CGImagePropertyOrientation {
+    init(_ orientation: UIImage.Orientation) {
+        self = switch orientation {
+        case .up: .up
+        case .upMirrored: .upMirrored
+        case .down: .down
+        case .downMirrored: .downMirrored
+        case .left: .left
+        case .leftMirrored: .leftMirrored
+        case .right: .right
+        case .rightMirrored: .rightMirrored
+        @unknown default: .up
+        }
+    }
 }

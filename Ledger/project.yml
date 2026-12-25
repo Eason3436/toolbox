@@ -7,7 +7,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.17.0"
+    MARKETING_VERSION: "1.19.1"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
 packages:
@@ -51,6 +51,9 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: false
         NSFaceIDUsageDescription: 用 Face ID 解鎖記帳。
+        NSCameraUsageDescription: 拍攝紙本發票來辨識金額和品項。照片不會儲存或上傳。
+        # iPhone 要有這個鍵，掃描動畫才能用到 ProMotion 的 120Hz
+        CADisableMinimumFrameDurationOnPhone: true
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: com.eason3436.ledger.cashew-backup
             UTTypeDescription: Cashew 備份
@@ -83,6 +86,8 @@ targets:
     platform: iOS
     sources:
       - path: Tests
+      - path: UITests/Fixtures
+        buildPhase: resources
     dependencies:
       - target: Ledger
     settings:
@@ -92,7 +97,34 @@ targets:
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/Ledger.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Ledger
         BUNDLE_LOADER: $(TEST_HOST)
 
+  # 在模擬器操作整個流程並截圖；只有 LedgerCheck scheme 會跑（.github/workflows/ledger-check.yml）
+  LedgerUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+        excludes:
+          - "Fixtures/**"
+      - path: UITests/Fixtures
+        buildPhase: resources
+    dependencies:
+      - target: Ledger
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.eason3436.ledger.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Ledger
+
 schemes:
+  LedgerCheck:
+    build:
+      targets:
+        Ledger: all
+    test:
+      config: Debug
+      targets:
+        - LedgerTests
+        - LedgerUITests
   Ledger:
     build:
       targets:

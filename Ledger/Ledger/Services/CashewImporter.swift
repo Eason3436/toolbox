@@ -3,7 +3,6 @@ import SQLite3
 import SwiftData
 
 /// 讀取 Cashew 匯出的備份檔（設定 → 備份 → 匯出資料，檔名 cashew-xxxx.sql，實際是 SQLite 資料庫）
-@MainActor
 enum CashewImporter {
     struct Report {
         var accounts = 0
@@ -37,7 +36,25 @@ enum CashewImporter {
 
     private typealias Row = [String: Any]
 
-    static func importBackup(at url: URL) throws -> Report {
+    /// 看備份檔會加入哪些交易：在另一個不存檔的 context 跑一次真正的匯入，再丟掉
+    static func preview(_ url: URL, fileName: String, container: ModelContainer) throws -> ImportBatch {
+        let scratch = ModelContext(container)
+        scratch.autosaveEnabled = false
+        var rows: [ImportRow] = []
+        let report = try importBackup(at: url, context: scratch, selection: nil, dryRun: true) { rows.append($0) }
+        let counts = [(report.accounts, "個帳戶"), (report.categories, "個分類"), (report.bills, "個帳單或訂閱"),
+                      (report.budgets, "個預算"), (report.goals, "個目標"), (report.loans, "筆借貸")]
+        return ImportBatch(origin: .cashew(url), fileName: fileName,
+                           rows: rows.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) },
+                           extras: counts.filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" })
+    }
+
+    /// - Parameters:
+    ///   - selection: 只匯入這些交易（鍵是 transaction_pk），並套用使用者改過的欄位；nil 代表全部
+    ///   - dryRun: 不存檔，只回報
+    ///   - onTransaction: 每一筆交易會變成什麼（含已經匯入過的）
+    static func importBackup(at url: URL, context ctx: ModelContext, selection: [String: ImportRow]?, dryRun: Bool = false,
+                             onTransaction: (ImportRow) -> Void = { _ in }) throws -> Report {
         // 先複製到暫存資料夾，避免直接讀 iCloud 或其他 App 的檔案
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("cashew-import-\(UUID().uuidString).sqlite")
         let scoped = url.startAccessingSecurityScopedResource()
@@ -53,7 +70,6 @@ enum CashewImporter {
         let tables = Set(query(db, "SELECT name FROM sqlite_master WHERE type='table'").compactMap { $0["name"] as? String })
         guard tables.contains("transactions") else { throw ImportError.notCashew }
 
-        let ctx = Store.context
         var report = Report()
 
         // 已存在的資料（重複匯入時略過）
@@ -278,18 +294,33 @@ enum CashewImporter {
                 report.loans += 1
             }
 
-            if existingEntryIDs.contains(pk) { report.skipped += 1; continue }
             let isIncome = amountRaw > 0
-            let entry = Entry(title: name.isEmpty ? (cat?.name ?? "交易") : name,
-                              amount: abs(amountRaw), kind: isIncome ? .income : .expense,
-                              date: date, category: cat, account: acc, note: str(t["note"]), source: .cashew)
+            var row = ImportRow(sourceKey: pk, date: date, title: name.isEmpty ? (cat?.name ?? "交易") : name,
+                                amount: abs(amountRaw), kind: isIncome ? .income : .expense)
+            row.note = str(t["note"])
+            row.accountName = acc?.name ?? ""
+            row.categoryName = cat?.name ?? ""
+            if existingEntryIDs.contains(pk) {
+                report.skipped += 1
+                row.duplicateOf = row.title
+                onTransaction(row)
+                continue
+            }
+            row.isIncluded = true
+            onTransaction(row)
+            if let selection {
+                guard let chosen = selection[pk] else { continue }
+                row = chosen
+            }
+            let entry = Entry(title: row.title, amount: row.amount ?? abs(amountRaw), kind: row.kind,
+                              date: row.date ?? date, category: cat, account: acc, note: row.note, source: .cashew)
             entry.cashewID = pk
             if let gpk = t["objective_fk"] as? String { entry.goal = goalMap[gpk] }
             ctx.insert(entry)
             report.entries += 1
         }
 
-        try ctx.save()
+        if !dryRun { try ctx.save() }
         return report
     }
 

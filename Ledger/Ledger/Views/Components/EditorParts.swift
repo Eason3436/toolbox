@@ -10,6 +10,11 @@ struct AmountHeader: View {
     var titlePrompt: String = "名稱"
     var currency: String = Prefs.mainCurrency
     @Binding var pad: AmountPad
+    /// 辨識結果飛進表單時的終點
+    var flight: DocumentFlight?
+    /// 金額還在飛，先不畫，免得疊成兩個
+    var isAmountHidden = false
+    var isTitleHidden = false
 
     @FocusState private var titleFocused: Bool
 
@@ -28,12 +33,19 @@ struct AmountHeader: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint(pad.visible ? "收合數字鍵盤" : "展開數字鍵盤")
+            .opacity(isAmountHidden ? 0 : 1)
+            .background {
+                if let flight {
+                    Color.clear.matchedGeometryEffect(id: DocumentFlight.Anchor.amount, in: flight.namespace, properties: .position)
+                }
+            }
 
             TextField(titlePrompt, text: $title)
                 .font(.title2)
                 .multilineTextAlignment(.center)
                 .focused($titleFocused)
                 .submitLabel(.done)
+                .modifier(CaptureReveal(isHidden: isTitleHidden, order: 0))
         }
         .padding(.top, 8)
         .onChange(of: titleFocused) { _, focused in

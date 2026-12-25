@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 import PhotosUI
 
-/// 設定 → 匯入發票照片：一次選很多張，辨識後用時間＋金額找到原本的記帳填進去
+/// 設定 → 匯入發票照片：一次選很多張，辨識後用時間＋金額找到原本的記帳，確認後填進去
 struct ReceiptBatchView: View {
     @Environment(\.modelContext) private var context
     @AppStorage(Prefs.hideAmountsKey) private var hidden = false
@@ -10,11 +10,21 @@ struct ReceiptBatchView: View {
     @State private var picked: [PhotosPickerItem] = []
     @State private var rows: [Row] = []
     @State private var running = false
+    @State private var runTask: Task<Void, Never>?
+
+    // 掃描動畫：整批共用一條時間軸，換下一張時掃描線不會重頭來
+    @State private var thumbnail: UIImage?
+    @State private var assets: DocumentScanAssets?
+    @State private var motion = ScanMotion()
+    @State private var clock = ScanClock()
+    @Environment(\.scenePhase) private var scenePhase
 
     struct Row: Identifiable {
         enum Status {
             case waiting, working
-            case matched(Entry)
+            /// 找到對應的記帳，還沒寫入
+            case matched(Entry, Receipt)
+            case filled(Entry)
             case added(Entry)
             case unmatched(Receipt, category: String)
             case failed(String)
@@ -23,6 +33,8 @@ struct ReceiptBatchView: View {
         var item: PhotosPickerItem
         var state: Status = .waiting
     }
+
+    private var pendingCount: Int { rows.count { if case .matched = $0.state { true } else { false } } }
 
     private var doneCount: Int {
         rows.filter { if case .waiting = $0.state { return false }; if case .working = $0.state { return false }; return true }.count
@@ -36,17 +48,31 @@ struct ReceiptBatchView: View {
                 }
                 .disabled(running)
             } footer: {
-                Text("在 iPhone 上辨識，照片不會存起來。用發票上的金額和前後一兩天內的時間找對應的記帳（店名對得上的優先），找到就把發票內容和分店填進去；找不到的可以直接新增一筆。")
+                Text("在 iPhone 上辨識，照片不會存起來。用發票上的金額和前後一兩天內的時間找對應的記帳（店名對得上的優先），找到的按「填入」才會寫進記帳；找不到的可以直接新增一筆。")
             }
 
             if !rows.isEmpty {
                 Section {
                     if running {
-                        ProgressView(value: Double(doneCount), total: Double(rows.count)) {
-                            Text("辨識中 \(doneCount)/\(rows.count)").font(.subheadline)
+                        VStack(spacing: 14) {
+                            DocumentStageView(image: thumbnail, bounds: CGSize(width: 190, height: 230), motion: motion, clock: clock,
+                                              assets: $assets, onReady: { if !clock.isRunning { clock.start(at: .now) } })
+                                .padding(.top, 10)
+                            Text("正在辨識第 \(min(doneCount + 1, rows.count)) 張，共 \(rows.count) 張")
+                                .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                                .accessibilityAddTraits(.updatesFrequently)
+                            Button("停止", action: stop).buttonStyle(.glass)
                         }
+                        .frame(maxWidth: .infinity, minHeight: 330)
                     } else {
                         summary
+                    }
+                }
+                if !running, pendingCount > 0 {
+                    Section {
+                        Button(action: fillAll) {
+                            Text("填入 \(pendingCount) 筆記帳").font(.headline).frame(maxWidth: .infinity)
+                        }
                     }
                 }
                 Section("結果") {
@@ -62,17 +88,31 @@ struct ReceiptBatchView: View {
             guard !items.isEmpty else { return }
             rows = items.map { Row(item: $0) }
             picked = []
-            Task { await runAll() }
+            motion = ScanMotion()
+            clock = ScanClock()
+            runTask = Task { await runAll() }
         }
+        .onChange(of: scenePhase) { _, phase in
+            guard running else { return }
+            if phase == .background { clock.pause(at: .now) } else if assets != nil { clock.resume(at: .now) }
+        }
+        // 離開這一頁就停：之後才回來的結果不會再寫進記帳
+        .onDisappear(perform: stop)
     }
 
     private var summary: some View {
-        let matched = rows.filter { if case .matched = $0.state { return true }; return false }.count
-        let added = rows.filter { if case .added = $0.state { return true }; return false }.count
+        let matched = pendingCount
+        let added = rows.count { row in
+            switch row.state {
+            case .filled, .added: true
+            default: false
+            }
+        }
         let unmatched = rows.filter { if case .unmatched = $0.state { return true }; return false }.count
         let failed = rows.filter { if case .failed = $0.state { return true }; return false }.count
         return HStack(spacing: 0) {
-            stat("填入", matched + added, .green)
+            stat("可填入", matched, .primary)
+            stat("已寫入", added, .green)
             stat("找不到", unmatched, .orange)
             stat("失敗", failed, .secondary)
         }
@@ -93,14 +133,15 @@ struct ReceiptBatchView: View {
             Label("等待中", systemImage: "clock").foregroundStyle(.secondary)
         case .working:
             HStack(spacing: 10) { ProgressView(); Text("辨識中…").foregroundStyle(.secondary) }
-        case .matched(let e), .added(let e):
+        case .matched(let e, _), .filled(let e), .added(let e):
             HStack(spacing: 12) {
                 MerchantLogo(name: e.title, size: 32) {
-                    Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(.green)
+                    Image(systemName: isPending(row.wrappedValue) ? "circle.dotted" : "checkmark.circle.fill")
+                        .font(.title2).foregroundStyle(isPending(row.wrappedValue) ? Color.secondary : .green)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(e.title).lineLimit(1)
-                    Text(e.date.formatted(.dateTime.month().day().hour().minute()) + (isAdded(row.wrappedValue) ? "・新增" : "・已填入"))
+                    Text(e.date.formatted(.dateTime.month().day().hour().minute()) + "・" + label(for: row.wrappedValue))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -132,9 +173,17 @@ struct ReceiptBatchView: View {
         }
     }
 
-    private func isAdded(_ row: Row) -> Bool {
-        if case .added = row.state { return true }
+    private func isPending(_ row: Row) -> Bool {
+        if case .matched = row.state { return true }
         return false
+    }
+
+    private func label(for row: Row) -> String {
+        switch row.state {
+        case .matched: "可以填入"
+        case .added: "新增"
+        default: "已填入"
+        }
     }
 
     // MARK: 處理
@@ -144,25 +193,63 @@ struct ReceiptBatchView: View {
         defer { running = false }
         var used: Set<UUID> = []
         for i in rows.indices {
+            guard !Task.isCancelled else { return }
             rows[i].state = .working
             guard let data = try? await rows[i].item.loadTransferable(type: Data.self) else {
                 rows[i].state = .failed("讀不到這張照片")
                 continue
             }
+            let image = await DocumentThumbnail.load(.photo(data))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.2)) { thumbnail = image }
             do {
                 let (r, cat) = try await ReceiptService.analyze(imageData: data, income: false)
+                guard !Task.isCancelled else { return }
                 if let e = findEntry(for: r, excluding: used) {
                     used.insert(e.id)
-                    await fill(e, with: r)
-                    rows[i].state = .matched(e)
+                    rows[i].state = .matched(e, r)
                 } else {
                     rows[i].state = .unmatched(r, category: cat)
                 }
             } catch {
+                guard !Task.isCancelled else { return }
                 rows[i].state = .failed(error.localizedDescription)
             }
         }
-        try? context.save()
+    }
+
+    private func stop() {
+        guard running else { return }
+        runTask?.cancel()
+        runTask = nil
+        clock = ScanClock()
+        for i in rows.indices {
+            switch rows[i].state {
+            case .waiting, .working: rows[i].state = .failed("已停止，沒有辨識")
+            default: break
+            }
+        }
+    }
+
+    /// 使用者確認後才把發票寫進對到的記帳。先全部標成已填入再補分店，連點兩下也只會寫一次
+    private func fillAll() {
+        var pending: [(Entry, Receipt)] = []
+        for i in rows.indices {
+            guard case .matched(let e, let r) = rows[i].state else { continue }
+            // 等待確認時那筆記帳可能已經被刪掉
+            guard !e.isDeleted, e.modelContext != nil else {
+                rows[i].state = .failed("對應的記帳已經刪除")
+                continue
+            }
+            pending.append((e, r))
+            rows[i].state = .filled(e)
+        }
+        guard !pending.isEmpty else { return }
+        Haptics.shared.success()
+        Task {
+            for (e, r) in pending { await fill(e, with: r) }
+            try? context.save()
+        }
     }
 
     /// 找對應的記帳（放寬：記帳時間常常跟發票時間對不上）
@@ -171,7 +258,7 @@ struct ReceiptBatchView: View {
     /// - 分數越小越好：時間差＋金額差，店名對得上大幅加分，已經有發票的排後面
     private func findEntry(for r: Receipt, excluding used: Set<UUID>) -> Entry? {
         guard r.total > 0 else { return nil }
-        let parsed = Self.parseDate(r.date)
+        let parsed = StatementValue.date(r.date)
         let slack: Double = max(1, r.total * 0.03)
         let lo = r.total - slack, hi = r.total + slack
         let expense = EntryKind.expense.rawValue
@@ -196,7 +283,7 @@ struct ReceiptBatchView: View {
             if amountDiff > 1 && !store { return nil }
             var s: Double = amountDiff * 600
             if let p = parsed {
-                let date = p.0, hasTime = p.1
+                let date = p.date, hasTime = p.hasTime
                 let diff = abs(e.date.timeIntervalSince(date))
                 if hasTime {
                     guard diff <= 36 * 3600 else { return nil }
@@ -231,7 +318,7 @@ struct ReceiptBatchView: View {
     private func add(_ r: Receipt, category: String) -> Entry {
         let cat = Store.categories(income: false).first { $0.name == category }
         let account = Store.account(id: Prefs.defaultAccountID) ?? Store.accounts().first
-        let date = Self.parseDate(r.date)?.0 ?? .now
+        let date = StatementValue.date(r.date)?.date ?? .now
         let e = Entry(title: r.store.isEmpty ? "未命名" : r.store, amount: r.total, kind: .expense, date: date,
                       category: cat, account: account)
         e.receiptJSON = r.json
@@ -243,30 +330,5 @@ struct ReceiptBatchView: View {
             try? context.save()
         }
         return e
-    }
-
-    /// 「2026/11/6 11:02:00」「115/11/06 11:02」「2026-11-06」→ 日期（以及有沒有時間）
-    static func parseDate(_ text: String) -> (Date, Bool)? {
-        let t = text.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? text
-        let pattern = #"(\d{2,4})\s*[/\-.年]\s*(\d{1,2})\s*[/\-.月]\s*(\d{1,2})日?(?:\D{0,3}?(\d{1,2}):(\d{2})(?::(\d{2}))?)?"#
-        guard let re = try? NSRegularExpression(pattern: pattern),
-              let m = re.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) else { return nil }
-        func int(_ i: Int) -> Int? {
-            guard let r = Range(m.range(at: i), in: t) else { return nil }
-            return Int(t[r])
-        }
-        guard var y = int(1), let mo = int(2), let d = int(3) else { return nil }
-        if y < 1911 { y += 1911 }   // 民國年
-        var c = DateComponents(year: y, month: mo, day: d)
-        let hasTime = int(4) != nil
-        if hasTime {
-            c.hour = int(4)
-            c.minute = int(5)
-            c.second = int(6) ?? 0
-        } else {
-            c.hour = 12
-        }
-        guard let date = Calendar.current.date(from: c) else { return nil }
-        return (date, hasTime)
     }
 }
