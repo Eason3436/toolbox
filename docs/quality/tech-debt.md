@@ -129,5 +129,5 @@
 
 修好的項目移到這裡，寫「YYYY-MM-DD，PR #NN」。
 
-- TD-02　分支 push 會覆蓋正式 release：2026-12-25，PR #46。10 個 workflow 只從 `main` 發佈（`docs/adr/0012-release-only-from-main.md`）。
-- TD-06　第三方套件釘在分支：2026-12-25，PR #46。`Libraries.dev` 釘 commit。
+- TD-02　分支 push 會覆蓋正式 release：2026-12-25，PR #47。10 個 workflow 只從 `main` 發佈（`docs/adr/0012-release-only-from-main.md`）。
+- TD-06　第三方套件釘在分支：2026-12-25，PR #47。`Libraries.dev` 釘 commit。
