@@ -5,6 +5,12 @@ name: Ledger Check
 # 再手動觸發這一個。
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "xcode-27 是正式結果；macos-26 只有 iOS 26 SDK，排不到 xcode-27 時先抓編譯錯誤、先看畫面"
+        type: choice
+        options: [xcode-27, macos-26]
+        default: xcode-27
   push:
     paths:
       - ".github/workflows/ledger-check.yml"
@@ -13,15 +19,18 @@ permissions:
   contents: read
 
 concurrency:
-  group: ledger-check-${{ github.ref }}
+  group: ledger-check-${{ github.ref }}-${{ inputs.runner }}
   cancel-in-progress: true
 
 jobs:
   check:
     # push 只是讓 GitHub 認得這個 workflow（不在 main 上時要先跑過一次才能手動觸發）
     if: github.event_name == 'workflow_dispatch'
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 50
+    env:
+      # macos-26 沒有 iOS 27 SDK，把最低版本暫時降到 26 才編得過；只影響這次檢查，不改專案設定
+      TARGET_OVERRIDE: ${{ inputs.runner == 'macos-26' && 'IPHONEOS_DEPLOYMENT_TARGET=26.0' || 'CODE_SIGNING_REQUIRED=NO' }}
     defaults:
       run:
         working-directory: Ledger
@@ -32,6 +41,9 @@ jobs:
 
       - name: Generate Xcode project
         run: |
+          if [ ! -d "$(xcode-select -p)" ] || ls -d /Applications/Xcode_26*.app > /dev/null 2>&1; then
+            sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)/Contents/Developer"
+          fi
           xcodebuild -version
           brew install xcodegen
           xcodegen generate
@@ -57,7 +69,7 @@ jobs:
           xcodebuild build-for-testing \
             -project Ledger.xcodeproj -scheme LedgerCheck \
             -destination "id=$UDID" -derivedDataPath build-test \
-            CODE_SIGNING_ALLOWED=NO > build-test.log 2>&1 || STATUS=$?
+            CODE_SIGNING_ALLOWED=NO "$TARGET_OVERRIDE" > build-test.log 2>&1 || STATUS=$?
           grep -E "error:|warning: .*DocumentProcessing" build-test.log | sort -u | head -80 || true
           tail -3 build-test.log
           exit $STATUS
@@ -71,7 +83,7 @@ jobs:
             -project Ledger.xcodeproj -scheme LedgerCheck \
             -destination "id=$UDID" -derivedDataPath build-test \
             -only-testing:LedgerTests \
-            CODE_SIGNING_ALLOWED=NO > test.log 2>&1 || STATUS=$?
+            CODE_SIGNING_ALLOWED=NO "$TARGET_OVERRIDE" > test.log 2>&1 || STATUS=$?
           grep -E "error:|failed|Executed|\[measure\]" test.log | tail -60 || true
           exit $STATUS
 
@@ -91,7 +103,7 @@ jobs:
               -project Ledger.xcodeproj -scheme LedgerCheck \
               -destination "id=$UDID" -derivedDataPath build-test \
               -only-testing:LedgerUITests \
-              CODE_SIGNING_ALLOWED=NO > "ui-$MODE.log" 2>&1 || STATUS=$?
+              CODE_SIGNING_ALLOWED=NO "$TARGET_OVERRIDE" > "ui-$MODE.log" 2>&1 || STATUS=$?
             kill -INT "$RECORDER" || true
             wait "$RECORDER" || true
             grep -E "error:|failed|passed|Executed" "ui-$MODE.log" | tail -30 || true
@@ -102,12 +114,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ledger-check-logs
+          name: ledger-check-logs-${{ inputs.runner }}
           path: Ledger/*.log
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ledger-check-evidence
+          name: ledger-check-evidence-${{ inputs.runner }}
           path: Ledger/evidence
           if-no-files-found: ignore
