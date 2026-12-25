@@ -28,9 +28,6 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 50
-    env:
-      # macos-26 沒有 iOS 27 SDK，把最低版本暫時降到 26 才編得過；只影響這次檢查，不改專案設定
-      TARGET_OVERRIDE: ${{ inputs.runner == 'macos-26' && 'IPHONEOS_DEPLOYMENT_TARGET=26.0' || 'CODE_SIGNING_REQUIRED=NO' }}
     defaults:
       run:
         working-directory: Ledger
@@ -45,6 +42,10 @@ jobs:
             sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)/Contents/Developer"
           fi
           xcodebuild -version
+          if ! xcodebuild -showsdks | grep -q iphoneos27; then
+            # 沒有 iOS 27 SDK：這台機器上的設定檔暫時降到 26 才編得過，不進 repo
+            sed -i '' 's/iOS: "27.0"/iOS: "26.0"/' project.yml
+          fi
           brew install xcodegen
           xcodegen generate
 
@@ -54,14 +55,16 @@ jobs:
           UDID=$(xcrun simctl list devices available -j | python3 -c "
           import json, sys
           d = json.load(sys.stdin)['devices']
-          phones = [x for k, v in d.items() if 'iOS' in k for x in v if x['name'] == 'iPhone 17 Pro Max']
-          print(phones[-1]['udid'])
+          version = lambda k: [int(n) for n in k.split('iOS-')[1].split('-')]
+          phones = sorted((version(k), x['udid']) for k, v in d.items() if '.iOS-' in k for x in v if x['name'] == 'iPhone 17 Pro Max')
+          print(phones[-1][1])
           ")
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           xcrun simctl list devices available | grep "$UDID"
           (xcrun simctl boot "$UDID" || true)
 
       - name: Build for testing
+        id: build
         env:
           UDID: ${{ steps.sim.outputs.udid }}
         run: |
@@ -69,7 +72,7 @@ jobs:
           xcodebuild build-for-testing \
             -project Ledger.xcodeproj -scheme LedgerCheck \
             -destination "id=$UDID" -derivedDataPath build-test \
-            CODE_SIGNING_ALLOWED=NO "$TARGET_OVERRIDE" > build-test.log 2>&1 || STATUS=$?
+            CODE_SIGNING_ALLOWED=NO > build-test.log 2>&1 || STATUS=$?
           grep -E "error:|warning: .*DocumentProcessing" build-test.log | sort -u | head -80 || true
           tail -3 build-test.log
           exit $STATUS
@@ -83,12 +86,12 @@ jobs:
             -project Ledger.xcodeproj -scheme LedgerCheck \
             -destination "id=$UDID" -derivedDataPath build-test \
             -only-testing:LedgerTests \
-            CODE_SIGNING_ALLOWED=NO "$TARGET_OVERRIDE" > test.log 2>&1 || STATUS=$?
+            CODE_SIGNING_ALLOWED=NO > test.log 2>&1 || STATUS=$?
           grep -E "error:|failed|Executed|\[measure\]" test.log | tail -60 || true
           exit $STATUS
 
       - name: UI tests on iPhone 17 Pro Max (light, then dark, recorded)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           UDID: ${{ steps.sim.outputs.udid }}
           TEST_RUNNER_SCREENSHOT_DIR: ${{ github.workspace }}/Ledger/evidence
@@ -103,7 +106,7 @@ jobs:
               -project Ledger.xcodeproj -scheme LedgerCheck \
               -destination "id=$UDID" -derivedDataPath build-test \
               -only-testing:LedgerUITests \
-              CODE_SIGNING_ALLOWED=NO "$TARGET_OVERRIDE" > "ui-$MODE.log" 2>&1 || STATUS=$?
+              CODE_SIGNING_ALLOWED=NO > "ui-$MODE.log" 2>&1 || STATUS=$?
             kill -INT "$RECORDER" || true
             wait "$RECORDER" || true
             grep -E "error:|failed|passed|Executed" "ui-$MODE.log" | tail -30 || true
