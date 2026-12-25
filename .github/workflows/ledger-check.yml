@@ -52,15 +52,25 @@ jobs:
       - name: Pick simulator
         id: sim
         run: |
-          UDID=$(xcrun simctl list devices available -j | python3 -c "
-          import json, sys
-          d = json.load(sys.stdin)['devices']
-          version = lambda k: [int(n) for n in k.split('iOS-')[1].split('-')]
-          phones = sorted((version(k), x['udid']) for k, v in d.items() if '.iOS-' in k for x in v if x['name'] == 'iPhone 17 Pro Max')
-          print(phones[-1][1])
-          ")
+          # 從最新的 iOS 開始，現有的沒有這個機型就建一台；太舊或還不支援的執行環境會建失敗，換下一個
+          UDID=$(python3 - <<'PY'
+          import json, subprocess, sys
+          def simctl(*args):
+              return subprocess.run(["xcrun", "simctl", *args], capture_output=True, text=True)
+          runtimes = [r for r in json.loads(simctl("list", "runtimes", "available", "-j").stdout)["runtimes"] if ".iOS-" in r["identifier"]]
+          devices = json.loads(simctl("list", "devices", "available", "-j").stdout)["devices"]
+          for r in sorted(runtimes, key=lambda r: [int(n) for n in r["version"].split(".")], reverse=True):
+              for d in devices.get(r["identifier"], []):
+                  if d["name"] == "iPhone 17 Pro Max":
+                      print(d["udid"]); sys.exit()
+              made = simctl("create", "iPhone 17 Pro Max", "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max", r["identifier"])
+              if made.returncode == 0:
+                  print(made.stdout.strip()); sys.exit()
+          sys.exit("沒有可用的 iPhone 17 Pro Max 模擬器")
+          PY
+          )
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
-          xcrun simctl list devices available | grep "$UDID"
+          xcrun simctl list devices available | grep -B30 "$UDID" | grep -E "^--|$UDID" | tail -2
           (xcrun simctl boot "$UDID" || true)
 
       - name: Build for testing

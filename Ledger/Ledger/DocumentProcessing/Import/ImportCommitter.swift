@@ -10,7 +10,8 @@ enum ImportCommitter {
         var detail = ""
     }
 
-    static func commit(_ batch: ImportBatch, context: ModelContext = Store.context) throws -> Summary {
+    static func commit(_ batch: ImportBatch, context other: ModelContext? = nil) throws -> Summary {
+        let context = other ?? Store.context
         // 先存好其他還沒存的修改，還原時才不會連它們一起丟掉
         try context.save()
         do {

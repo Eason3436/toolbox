@@ -82,7 +82,8 @@ enum Backup {
         return try dec.decode(File.self, from: data)
     }
 
-    static func restore(_ f: File, context ctx: ModelContext = Store.context) throws -> Int {
+    static func restore(_ f: File, context: ModelContext? = nil) throws -> Int {
+        let ctx = context ?? Store.context
         var count = 0
 
         var accounts = Dictionary(((try? ctx.fetch(FetchDescriptor<Account>())) ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -156,7 +157,8 @@ enum Backup {
     // MARK: 匯入預覽
 
     /// 跟現有資料比對（依 id），列出會加入什麼；不寫入
-    static func preview(_ file: File, fileName: String, context ctx: ModelContext = Store.context) -> ImportBatch {
+    static func preview(_ file: File, fileName: String, context: ModelContext? = nil) -> ImportBatch {
+        let ctx = context ?? Store.context
         func ids<T: PersistentModel>(_ type: T.Type, _ id: (T) -> UUID) -> Set<UUID> {
             Set(((try? ctx.fetch(FetchDescriptor<T>())) ?? []).map(id))
         }
