@@ -45,6 +45,8 @@ jobs:
           if ! xcodebuild -showsdks | grep -q iphoneos27; then
             # 沒有 iOS 27 SDK：這台機器上的設定檔暫時降到 26 才編得過，不進 repo
             sed -i '' 's/iOS: "27.0"/iOS: "26.0"/' project.yml
+            # Xcode 26 的編譯器不接受這種寫法，Xcode 27 可以
+            sed -i '' 's/withAnimation(.snappy) { CategoryStyle.applyAll/withAnimation(.snappy) { _ = CategoryStyle.applyAll/' Ledger/Views/Settings/SettingsView.swift
           fi
           brew install xcodegen
           xcodegen generate
