@@ -14,6 +14,10 @@ enum Changelog {
     static var current: String { releases.first?.version ?? "" }
 
     static let releases: [Release] = [
+        Release(version: "1.17.1", date: "2026-12-25", title: "Face ID 鎖定修正", items: [
+            "修正：開著設定、記一筆等畫面離開再回來時，鎖定畫面蓋不住，沒解鎖也能繼續看和操作",
+            "鎖定畫面改成不透明，也會蓋住 App 切換器裡的預覽",
+        ]),
         Release(version: "1.17.0", date: "2026-12-02", title: "發票辨識更準", items: [
             "掃發票時照發票的版面讀品名、數量、小計，不會再把小計看成數量",
             "折扣（例如促銷折扣 -4）照負數記；品項加起來會跟合計對一下",

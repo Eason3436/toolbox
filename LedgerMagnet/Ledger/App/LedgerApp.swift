@@ -1,6 +1,5 @@
 import SwiftUI
 import SwiftData
-import LocalAuthentication
 
 @main
 struct LedgerApp: App {
@@ -59,10 +58,9 @@ enum AppTab: String, CaseIterable, Hashable {
 struct RootView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage("lockEnabled") private var lockEnabled = false
     @State private var tab: AppTab = AppTab(rawValue: UserDefaults.standard.string(forKey: HomeLayout.startTabKey) ?? "") ?? .accounts
     @State private var showAdd = false
-    @State private var locked = UserDefaults.standard.bool(forKey: "lockEnabled")
+    private let lock = AppLock.shared
     @State private var openResult: String?
     @State private var shortcutResult: String?
 
@@ -116,12 +114,17 @@ struct RootView: View {
             }
         }
         .overlay {
-            if locked { LockView { locked = false } .transition(.opacity) }
+            // 鎖定畫面在自己的視窗（AppLock），這層只擋冷啟動時視窗還沒出現的那一下
+            if lock.isLocked { Palette.background.ignoresSafeArea().accessibilityHidden(true) }
         }
-        .animation(.easeInOut(duration: 0.25), value: locked)
+        // 用通知不用 scenePhase：要在系統拍 App 切換器的快照之前就蓋好
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            lock.lockIfEnabled()
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active:
+                lock.activate()
                 BillService.processAutoPay(context: context)
                 // 全家／FamilyMart、萊爾富／Hi-Life 統一成同一個店名
                 BrandLogo.normalizeTitles(in: context)
@@ -133,8 +136,6 @@ struct RootView: View {
                     let msgs = await LiveContainerInbox.process()
                     if !msgs.isEmpty { shortcutResult = msgs.joined(separator: "\n") }
                 }
-            case .background:
-                if lockEnabled { locked = true }
             default:
                 break
             }
@@ -181,46 +182,6 @@ struct RootView: View {
         }
     }
 }
-
-/// Face ID 鎖定畫面
-struct LockView: View {
-    var onUnlock: () -> Void
-    @State private var error: String?
-
-    var body: some View {
-        ZStack {
-            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
-            VStack(spacing: 18) {
-                Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(.secondary)
-                Text("記帳已鎖定").font(.title2.weight(.semibold))
-                Button {
-                    authenticate()
-                } label: {
-                    Label("用 Face ID 解鎖", systemImage: "faceid")
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                }
-                .buttonStyle(.glassProminent)
-                if let error { Text(error).font(.footnote).foregroundStyle(.secondary) }
-            }
-        }
-        .onAppear(perform: authenticate)
-    }
-
-    private func authenticate() {
-        let ctx = LAContext()
-        var err: NSError?
-        guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else {
-            onUnlock()
-            return
-        }
-        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "解鎖記帳") { ok, e in
-            DispatchQueue.main.async {
-                if ok { onUnlock() } else { error = e?.localizedDescription }
-            }
-        }
-    }
-}
-
 
 /// 分頁列右上方的小玻璃 ＋：點開再選要怎麼記
 struct AddFloatingButton: View {
