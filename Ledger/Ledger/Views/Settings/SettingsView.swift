@@ -13,7 +13,7 @@ struct SettingsView: View {
     @State private var restoring = false
     @State private var exportURL: URL?
     @State private var csvURL: URL?
-    @AppStorage("lockEnabled") private var lockEnabled = false
+    @AppStorage(AppLock.enabledKey) private var lockEnabled = false
     @AppStorage(Haptics.enabledKey) private var hapticsEnabled = true
     @State private var importResult: String?
     @State private var importError: String?

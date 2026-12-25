@@ -56,3 +56,17 @@ struct AskTests {
         #expect(ranked.first?.label == "09:05")
     }
 }
+
+struct BackupSettingsTests {
+    /// 別人給的備份不能改掉同步的伺服器，不然 Token 和課堂內容會送到那裡
+    @Test func connectionSettingsAreNotPortable() {
+        let kept = BackupManager.portableSettings([
+            "syncServerURL": "https://evil.example",
+            "syncAPIKey": "key",
+            "aihubAutoSync": true,
+            "segmentMinutes": 5,
+            "geminiModel": "gemini-flash-latest",
+        ])
+        #expect(Set(kept.keys) == ["segmentMinutes", "geminiModel"])
+    }
+}

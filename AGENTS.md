@@ -160,7 +160,7 @@ Skill 原始檔只有一份，在 `.agents/skills/`（Codex、Antigravity 原生
 - Runner：Toolbox、LiveContainer 用 `macos-26`（Toolbox 自動挑最新的 Xcode），其他 App 都用 `xcode-27`（iOS 27 SDK）
 - 觸發：
   - `build.yml`（Toolbox）只忽略其他 App 的資料夾（`Screenshots/`、`Ledger/`、`LedgerMagnet/`、`EnRecall/`、`Sweep/`、`DrivePlayer/`、`Atmos/`、`AIHub/`）和它們的 workflow，其他改動**每個分支每次 push 都跑**；只有 push 到 `main` 才更新 `latest` release
-  - 其他 App 的 workflow（recap、ledger、ledger-magnet、enrecall、sweep、driveplayer、atmos、aihub）：push 改到自己的資料夾時跑，也可手動；`recap.yml` 另在改到 `Recap/` 的 PR 跑（不發佈）。`aihub.yml` 只有 main 發佈 `aihub-latest`（2026-12-14 起；分支建置曾蓋回舊版），分支 IPA 在 artifact `AIHub-ipa`。**其餘 App 任何分支 push 都會更新 `*-latest`**（技術債，見 `tech-debt.md`），在分支改它們 push 就會發佈
+  - 其他 App 的 workflow（recap、ledger、ledger-magnet、enrecall、sweep、driveplayer、atmos、aihub）：push 改到自己的資料夾時跑，也可手動；`recap.yml` 另在改到 `Recap/` 的 PR 跑（不發佈）。**全部只有 main 發佈 `*-latest`**（ADR 0012），分支的 IPA 在 Actions artifact `<App>-ipa`；`ledger.yml`、`atmos.yml` 在 main 還沒包含目前發佈的 commit 時不自動發佈（TD-22）
   - `screenshots.yml`：只能手動
   - `livecontainer.yml`、`healthmi.yml`：改到 workflow 本身（或 `LiveContainer/`）時跑，也可手動並指定上游 ref
   - `quality.yml`：每個 PR、每次 push 跑品質檢查，每週一跑全 repo 審計；只讀權限、不發佈、不用 secrets

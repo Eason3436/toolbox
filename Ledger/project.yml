@@ -7,7 +7,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.17.0"
+    MARKETING_VERSION: "1.17.1"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
 packages:
@@ -17,7 +17,7 @@ packages:
   # DistortionWavesKit（MIT）：記一筆「記下」的彩色波浪。整個 repo 只有 main 分支有 Package.swift
   Libraries.dev:
     url: https://github.com/Jakubantalik/Libraries.dev
-    branch: main
+    revision: d25a1ec56affa146096b509626b2eb87ce8d1587 # 2026-12-21，更新時先看過 diff 再換（ADR 0012）
 targets:
   Ledger:
     type: application

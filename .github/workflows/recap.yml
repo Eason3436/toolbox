@@ -93,8 +93,9 @@ jobs:
           name: Recap-ipa
           path: Recap/Recap.ipa
 
+      # 只有 main 發佈，分支的建置不能蓋掉使用者在裝的版本（ADR 0012）。分支的 IPA 在上面的 artifact。
       - name: Publish to "recap-latest" release
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

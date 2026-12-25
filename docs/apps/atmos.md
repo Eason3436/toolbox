@@ -17,3 +17,4 @@
 - 即時動態用 LC 的 `LCLiveActivityAttributes`（`bars`／`barsStart`／`barStep` 畫接下來每 10 分鐘的雨，2026-12-10 為 Atmos 加的欄位，LiveContainer 的 widget 一起改）；小工具用 `LCWidgetSnapshot`（`Services/WidgetPublisher.swift`）
 - iOS 26 起、Swift 5 語言模式（AtmosCore 是 Swift 6 套件）；地點清單存 `Application Support/Atmos/places.json`，沒用 SwiftData
 - 更新日誌：`Atmos/Atmos/Features/Settings/ChangelogView.swift`，每次更新加一筆並同步改 `Atmos/project.yml` 的 `MARKETING_VERSION`
+- 使用者手機上的是 2.0.0（從分支 `claude/optimistic-hypatia-ary67f` 發佈），`main` 還是 0.1.0；合併前 `atmos.yml` 不會自動發佈 `main` 的版本（TD-22）

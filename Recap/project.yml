@@ -7,7 +7,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.9.0"
+    MARKETING_VERSION: "1.9.1"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
 packages:
@@ -15,7 +15,7 @@ packages:
   # 跟 Ledger 的 DistortionWavesKit 同一個 repo，只有 main 分支有 Package.swift
   Libraries.dev:
     url: https://github.com/Jakubantalik/Libraries.dev
-    branch: main
+    revision: d25a1ec56affa146096b509626b2eb87ce8d1587 # 2026-12-21，更新時先看過 diff 再換（ADR 0012）
 targets:
   Recap:
     type: application
@@ -47,7 +47,7 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        NSMicrophoneUsageDescription: 用來錄下你身邊的聲音，在手機上轉成文字並整理成每日 Recap。錄音與分析都在裝置上完成，不會上傳。
+        NSMicrophoneUsageDescription: 用來錄下你身邊的聲音，在手機上轉成文字並整理成每日 Recap。只有你在設定打開雲端功能時，才會把部分錄音或文字稿送到你選的服務。
         NSSpeechRecognitionUsageDescription: 用來在裝置上把錄音轉成文字。
         NSCalendarsWriteOnlyAccessUsageDescription: 用來把錄音中提到的行程加到行事曆。
         NSSupportsLiveActivities: true

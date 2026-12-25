@@ -105,8 +105,9 @@ jobs:
           name: EnRecall-ipa
           path: EnRecall/EnRecall.ipa
 
+      # 只有 main 發佈，分支的建置不能蓋掉使用者在裝的版本（ADR 0012）。分支的 IPA 在上面的 artifact。
       - name: Publish to "enrecall-latest" release
-        if: steps.config.outputs.configured == 'true'
+        if: github.ref == 'refs/heads/main' && steps.config.outputs.configured == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

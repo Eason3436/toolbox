@@ -16,12 +16,6 @@
 - 影響：在 LiveContainer 裡，App 的預設位置是 LC 的 App Group。兩個 App 都叫 `Ledger`，會開到**同一個檔案**；跟 2026-11-18 EnRecall、Sweep 掉資料是同一類問題（`docs/adr/0006-swiftdata-store-location.md`）。
 - 建議：照 `EnRecall/EnRecall/App/AppDatabase.swift` 改成 Application Support 裡的 `Ledger.store`、`LedgerMagnet.store`，啟動時從舊位置搬家（先確認舊檔屬於哪個 App）。要使用者同意、先備份、實機確認資料還在；兩個 App 分開處理。
 
-### TD-02　分支 push 會覆蓋正式 release
-
-- 位置：`recap.yml`、`ledger.yml`、`ledger-magnet.yml`、`enrecall.yml`、`sweep.yml`、`driveplayer.yml`、`atmos.yml`、`screenshots.yml`、`livecontainer.yml`、`healthmi.yml` 的發佈步驟沒有限制分支（`build.yml`、`aihub.yml` 已經限 main）。
-- 影響：在任何分支 push 那個 App 的改動，`*-latest` 就變成那個分支的版本；使用者更新時會裝到還沒合併的程式。2026-12-14 AI Hub 發生過。
-- 建議：照 `aihub.yml` 在發佈步驟加 `if: github.ref == 'refs/heads/main'`，分支的 IPA 改放 Actions artifact。一次改一個 workflow，改完確認 main 的 release 正常（`docs/adr/0004-leave-release-workflows.md`）。
-
 ## P2
 
 ### TD-03　單元測試失敗也會發佈
@@ -42,12 +36,6 @@
 - 影響：建置過程中任何步驟（包括上游的 build script）都拿得到能寫 repo 的 token。
 - 建議：最上層 `contents: read`，只有發佈 release 的 job 給 `contents: write`；checkout 加 `persist-credentials: false`（發佈用 `gh` 時另外給 `GH_TOKEN`）。
 
-### TD-06　第三方套件釘在分支
-
-- 位置：`Jakubantalik/Libraries.dev`（`branch: main`）：`EnRecall/project.yml`、`Ledger/project.yml`、`LedgerMagnet/project.yml`、`Recap/project.yml`。repo 沒有提交 `Package.resolved`。
-- 影響：上游一改，下一次建置就用新版，無法重現舊版本，也可能突然編譯失敗或行為改變。
-- 建議：改成 `revision: <commit SHA>`（上游只有 main 分支有 `Package.swift`，所以釘 commit 而不是版本號），要更新時手動換 SHA。
-
 ### TD-07　Ledger 和 LedgerMagnet 越分越遠
 
 - 位置：`Ledger/`、`LedgerMagnet/`：共有 67 個同名檔案、約 1.8 萬行；8 個已經不同，`Ledger/Ledger/Services/ReceiptLayoutParser.swift` 只有 Ledger 有。2026-11-13 複製後修正沒有同步。
@@ -67,6 +55,12 @@
   3. .github/ios-test/ 的 Swift 工具：二選一並寫進 PR 說明：有 `print` 的那幾行加 `quality-ignore: SW307 <原因>`；或在 `scripts/quality/check.py` 把 .github/ios-test/ 當成測試輔助路徑（要加測試，會出現 Q105 要人工審查）。
   4. TD-03：合併後 `aihub.yml` 的 UI 測試不再 `continue-on-error`，從 TD-03 拿掉 `aihub.yml` 那一項，其他 App 的單元測試照舊列著。改發佈 workflow 前先問使用者。
   5. 新 workflow 照 `docs/quality/README.md` 的 W7xx 規則改到 CI 全綠；發佈 `ios-test-reports` 前先問使用者。
+
+### TD-22　Ledger、Atmos 發佈的版本不在 main
+
+- 位置：`ledger-latest`（1.18.1，PR #45）、`atmos-latest`（2.0.0，分支 `claude/optimistic-hypatia-ary67f`）；`screenshots-latest` 的 commit 也不在 `main`（workflow 只能手動）。
+- 影響：`main` 比使用者手機上的舊。`ledger.yml`、`atmos.yml` 有「Check main is newer than the release」擋著，所以這兩個 App 在 `main` 的修正暫時不會自動發佈。
+- 建議：合併那兩個分支，確認發佈正常後，拿掉那一步，條件改回 `github.ref == 'refs/heads/main'`（`docs/adr/0012-release-only-from-main.md`）。
 
 ## P3
 
@@ -133,4 +127,7 @@
 
 ## 已處理
 
-（還沒有。修好的項目移到這裡，寫「YYYY-MM-DD，PR #NN」。）
+修好的項目移到這裡，寫「YYYY-MM-DD，PR #NN」。
+
+- TD-02　分支 push 會覆蓋正式 release：2026-12-25，PR #47。10 個 workflow 只從 `main` 發佈（`docs/adr/0012-release-only-from-main.md`）。
+- TD-06　第三方套件釘在分支：2026-12-25，PR #47。`Libraries.dev` 釘 commit。

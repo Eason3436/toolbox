@@ -14,6 +14,10 @@ enum Changelog {
     static var current: String { releases.first?.version ?? "" }
 
     static let releases: [Release] = [
+        Release(version: "1.17.2", date: "2026-12-25", title: "Face ID 鎖定修正", items: [
+            "修正：開著設定、記一筆等畫面離開再回來時，鎖定畫面蓋不住，沒解鎖也能繼續看和操作",
+            "鎖定畫面改成不透明，也會蓋住 App 切換器裡的預覽",
+        ]),
         Release(version: "1.17.1", date: "2026-11-13", title: "磁鐵位置更穩", items: [
             "修正：附近沒有磁鐵時，磁鐵位置還是一直亂飄",
             "手機只是轉動、磁場大小沒變時，不再當成有磁鐵",

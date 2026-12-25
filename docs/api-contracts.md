@@ -24,7 +24,7 @@ App 和外部（另一個 App、LiveContainer、後端、使用者的檔案）�
 |---|---|---|
 | Toolbox 功能包（JSON） | 根目錄 `README.md`「功能包格式」、`Toolbox/Engine/` | 已發出去的功能包要繼續能裝；積木的 id 和參數名不改 |
 | 足跡修復 GPX | `docs/apps/toolbox.md`、`Packages/FootprintCore` | 命名空間 `urn:toolbox:footprint-repair:v1`（可關掉標記）；**原始點的時間字串原樣寫回、絕不修改** |
-| Recap 完整備份 `.recapbackup` | `Recap/Recap/Services/BackupManager.swift` | 新版要能還原舊版的備份 |
+| Recap 完整備份 `.recapbackup` | `Recap/Recap/Services/BackupManager.swift` | 新版要能還原舊版的備份；`syncServerURL`、`syncAPIKey`、`aihubAutoSync` 不寫進備份，舊備份裡有也不套用（1.9.1） |
 | Ledger Cashew `.sql` 匯入、`記帳同步.json` | `Ledger/Ledger/Services/` | 同步只合併新增 |
 | EnRecall 單字包（`.json.gz`） | `EnRecall/EnRecall/Services/PackLibrary.swift`、`PackInstaller.contentFormat` | 改內容格式就把 `contentFormat` 加 1，App 會在背景重裝、不動 FSRS 進度 |
 

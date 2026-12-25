@@ -14,3 +14,4 @@
 - 程式在 `LedgerMagnet/Ledger/Magnet/`：`MagnetMath`（純數學、有單元測試）、`MagnetField`（感測器）、`Magnetic`（`.magnetic()` modifier、光暈）、`MagnetSettingsView`（設定 → 磁力、校正）
 - Bundle ID `com.eason3436.ledger.magnet`、顯示名稱 Magnet；資料跟原本的記帳分開。原本 `Ledger/` 的修正不會自動同步過來
 - `MARKETING_VERSION` 從 1.17.0 起算，更新日誌一樣在 `Views/Settings/ChangelogView.swift`
+- 1.17.2（2026-12-25，跟 Ledger 1.17.1 一樣的修正）：Face ID 鎖定在 `App/AppLock.swift`：鎖定畫面放在自己的 `UIWindow`（`.alert` 之上），才蓋得住已經打開的 sheet；不要改回 RootView 的 overlay。進背景的通知一到就鎖，App 切換器的預覽也看不到金額。測試 `Tests/AppLockTests.swift`
