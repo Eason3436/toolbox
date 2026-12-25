@@ -7,7 +7,7 @@
 - 先認領 AI Hub 任務，查現有分支／PR／checkpoint，避免同題另開。接續既有任務時使用其已確認的分支；新任務才從最新的 `origin/main` 建獨立分支。
 - 一個任務一個分支；命名可用 `feat/<主題>`、`fix/<主題>`、`docs/<主題>`。保留工具自動建立的獨立分支亦可。
 - 禁止直接提交或 push 至 `main`，禁止 force push、繞過分支保護或覆蓋他人修改。若本機已有未提交變更，先確認歸屬，不自行清除或混入。
-- **先確認分支 push 的發佈影響**：TD-02（見 `docs/quality/tech-debt.md`）記錄部分 App 的 workflow 會在非 main 分支更新正式 Release。若尚未修正，推送或手動建置可能發佈的變更前，先取得使用者同意或另開任務修正發佈隔離；不得把 Draft PR 當作發佈防護。不得自行改正式部署流程。
+- **發佈只在 `main`**（`docs/adr/0012-release-only-from-main.md`）：分支 push 只產生 Actions artifact。從 2026-12-25 以前的 `main` 分出的舊分支還帶著舊 workflow，push 仍會更新正式 Release：先合併最新的 `main` 再 push。不得自行改正式部署流程。
 
 ## 2. PR 與開發
 

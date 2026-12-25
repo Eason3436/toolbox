@@ -50,5 +50,5 @@
 
 - [ ] `docs/apps/<app>.md` 的現況有更新；有使用者看得到的改變就有更新日誌＋`MARKETING_VERSION`
 - [ ] 重大決定有 ADR；這次不修的問題寫進 `docs/quality/tech-debt.md`
-- [ ] CI：`quality.yml` 通過；改到的 App 的 workflow 編譯（和測試）通過。注意那些 App 在分支 push 就會更新 `*-latest`（TD-02）
+- [ ] CI：`quality.yml` 通過；改到的 App 的 workflow 編譯（和測試）通過。發佈只在 main（ADR 0012），分支的 IPA 在 artifact
 - [ ] AI Hub 任務的 checkpoint 有更新，PR 有用 `register_artifact` 登記

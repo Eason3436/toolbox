@@ -45,8 +45,9 @@
 | [0001](0001-agents-md-single-source.md) | `AGENTS.md` 是所有 AI 共用規範的唯一來源 | 已採用 |
 | [0002](0002-diff-based-quality-gate.md) | 品質檢查只擋新的技術債 | 已採用 |
 | [0003](0003-quality-tooling.md) | 品質工具的選擇 | 已採用 |
-| [0004](0004-leave-release-workflows.md) | 這次不改既有的發佈 workflow | 已採用 |
+| [0004](0004-leave-release-workflows.md) | 這次不改既有的發佈 workflow | 部分已取代（見 0012） |
 | [0005](0005-independent-apps.md) | 各 App 是獨立專案，不建共用模組（補記） | 已採用 |
 | [0006](0006-swiftdata-store-location.md) | SwiftData 一定指定檔案位置（補記） | 已採用 |
 | [0007](0007-impeccable-skill-scripts.md) | Impeccable Skill 連同上游腳本一起收進 repo | 已採用 |
 | [0009](0009-git-branch-pr-workflow.md) | 分支開發、Draft PR 與合併門檻 | 已採用 |
+| [0012](0012-release-only-from-main.md) | 正式 release 只從 main 發佈，套件釘 commit | 已採用 |
