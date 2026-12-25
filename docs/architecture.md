@@ -113,6 +113,7 @@ DesignSystem（顏色、元件，給畫面用）     純 Swift 套件（最底�
 | 小工具快照 | `EnRecall/EnRecall/Services/LiveContainer/HomeWidgetPublisher.swift`、`Atmos/Atmos/Services/WidgetPublisher.swift` |
 | 更新日誌頁 | 各 App 的 `ChangelogView.swift`（路徑在 `docs/apps/<app>.md`） |
 | 配色主題 | `Recap/Recap/Views/Theme.swift`、`EnRecall/EnRecall/DesignSystem/Theme.swift`、`Ledger/Ledger/Models/Theme.swift`（見 `docs/design-system.md`） |
+| 文件掃描動畫（字元矩陣＋掃描線）、匯入預覽 | `Ledger/Ledger/DocumentProcessing/`（說明見 `docs/apps/ledger.md`） |
 | 觸覺回饋 | `Ledger/Ledger/Services/Haptics.swift`、`Recap/Recap/Services/Haptics.swift` |
 | Claude Messages API（串流、背景傳輸） | `Recap/Recap/AI/ClaudeClient.swift`、`EnRecall/EnRecall/Features/Assistant/Claude/ClaudeClient.swift`、`AssistantTransport.swift` |
 | Markdown 顯示 | `AIHub/AIHub/DesignSystem/MarkdownView.swift` |

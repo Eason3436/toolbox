@@ -146,7 +146,8 @@ struct RootView: View {
                 openResult = error.localizedDescription
             }
         }
-        .sheet(item: $openedDocument) { source in
+        // 鎖定時先不打開：卡片會蓋在鎖定畫面上面，預覽裡看得到帳本的內容
+        .sheet(item: Binding(get: { locked ? nil : openedDocument }, set: { openedDocument = $0 })) { source in
             DocumentImportView(source: source)
                 .dynamicTypeSize(...DynamicTypeSize.large)
         }

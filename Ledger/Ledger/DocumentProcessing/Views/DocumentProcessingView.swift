@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 共用的解析面板：文件＋掃描動畫＋狀態文字，下方的位置留給結果。
-/// 記一筆、交易詳情、帳單匯入都用這個；自己不做解析，也不寫入。
+/// 記一筆、檔案匯入都用這個；自己不做解析，也不寫入。
 struct DocumentProcessingView<Footer: View>: View {
     let model: DocumentProcessingViewModel
     var dismissTitle: String

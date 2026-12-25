@@ -26,6 +26,7 @@ App 和外部（另一個 App、LiveContainer、後端、使用者的檔案）�
 | 足跡修復 GPX | `docs/apps/toolbox.md`、`Packages/FootprintCore` | 命名空間 `urn:toolbox:footprint-repair:v1`（可關掉標記）；**原始點的時間字串原樣寫回、絕不修改** |
 | Recap 完整備份 `.recapbackup` | `Recap/Recap/Services/BackupManager.swift` | 新版要能還原舊版的備份 |
 | Ledger Cashew `.sql` 匯入、`記帳同步.json` | `Ledger/Ledger/Services/` | 同步只合併新增 |
+| Ledger 帳單 CSV（含 App 自己匯出的 CSV） | `Ledger/Ledger/DocumentProcessing/Import/StatementParser.swift`、`Backup.exportCSV` | 認欄位名稱，名稱只加不減；App 匯出的格式要能原樣讀回來 |
 | EnRecall 單字包（`.json.gz`） | `EnRecall/EnRecall/Services/PackLibrary.swift`、`PackInstaller.contentFormat` | 改內容格式就把 `contentFormat` 加 1，App 會在背景重裝、不動 FSRS 進度 |
 
 ## 後端（Supabase Edge Function 與 RPC）
