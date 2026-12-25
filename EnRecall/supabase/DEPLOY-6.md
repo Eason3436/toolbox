@@ -1,3 +1,5 @@
+> **歷史文件**。目前的權限、配額和部署順序請依 [iOS 後端部署指南](README.md)。勿直接執行下方舊版部署步驟。
+
 # EnRecall iOS 後端：單字包改成私有（DEPLOY-6）
 
 給 Muse 的部署說明。單字包原本放在使用者 EnRecall 專案的**公開** Storage bucket `packs`，任何人知道網址就能整包下載。

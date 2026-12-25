@@ -51,3 +51,4 @@
 | [0007](0007-impeccable-skill-scripts.md) | Impeccable Skill 連同上游腳本一起收進 repo | 已採用 |
 | [0009](0009-git-branch-pr-workflow.md) | 分支開發、Draft PR 與合併門檻 | 已採用 |
 | [0012](0012-release-only-from-main.md) | 正式 release 只從 main 發佈，套件釘 commit | 已採用 |
+| [0013](0013-enrecall-device-approval.md) | EnRecall iOS 將配對註冊與裝置授權分開 | 已採用 |

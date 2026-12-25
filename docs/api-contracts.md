@@ -38,8 +38,8 @@ App 和外部（另一個 App、LiveContainer、後端、使用者的檔案）�
 | `recap-sync`（課堂同步到 AI Hub） | Recap | `Recap/Recap/Services/AIHubPayload.swift`（白名單欄位）、`docs/apps/recap.md` 1.8.0 | **只送課堂**，不送音檔、原文 `transcript`、日常錄音；校正版一定附 `transcript_version`；外層 `{"lectures":[…]}`，一批最多 20 堂 |
 | `recap_claim`（RPC，綁 Token） | Recap | `Recap/Recap/Services/AIHubSync.swift` | UserDefaults／鑰匙圈鍵名 `syncServerURL`、`syncAPIKey`、`syncToken` 不改 |
 | `enrecall-packs`（單字包下載） | EnRecall | `EnRecall/supabase/DEPLOY-6.md`、`DEPLOY-7.md` | 帶使用者輸入的下載密碼；單字庫只讀 iOS 後端自己的私有 bucket |
-| `enrecall-mcp`、`ios_inbox`、`ios_devices`、配對碼 RPC、`ios_push_snapshot` | EnRecall、Claude 的 MCP 連接器 | `EnRecall/supabase/DEPLOY.md`、`DEPLOY-3.md`～`DEPLOY-5.md` | MCP 工具名稱和參數是使用者在 Claude 用的介面，App 內助理的工具也同名同參數，不要改 |
-| `claude-proxy` | EnRecall 助理 | `EnRecall/supabase/DEPLOY-9.md`、`EnRecall/supabase/functions/claude-proxy/index.ts` | API Key 不在 App；對話紀錄只能往後加（thinking 區塊原樣送回） |
+| `enrecall-mcp`、`ios_inbox`、`ios_devices`、配對碼 RPC、`ios_push_snapshot` | EnRecall、Claude 的 MCP 連接器 | `EnRecall/supabase/README.md`（快照需核准裝置，句型寫入另需 pattern_editor） | MCP 工具名稱和參數是使用者在 Claude 用的介面，App 內助理的工具也同名同參數，不要改 |
+| `claude-proxy` | EnRecall 助理 | `EnRecall/supabase/README.md`（下載密碼、claude_allowed 與配額）、`EnRecall/supabase/functions/claude-proxy/index.ts` | API Key 不在 App；對話紀錄只能往後加（thinking 區塊原樣送回） |
 
 使用者既有的 EnRecall Supabase 專案（網頁／Android 版）**不屬於任何契約**：不能讀、不能寫。
 

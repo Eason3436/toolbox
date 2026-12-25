@@ -1,3 +1,5 @@
+> **歷史文件**。目前的權限、配額和部署順序請依 [iOS 後端部署指南](README.md)。勿直接執行下方舊版部署步驟。
+
 # EnRecall iOS 後端：助理改用 Claude（DEPLOY-9）
 
 給 Muse 的部署說明，取代 DEPLOY-8（`gemini-proxy`）。使用者 2026-11-23 決定助理改用 Claude API：
